@@ -9,6 +9,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg?style=flat-square)](./tsconfig.base.json)
 
+<br/>
+
+<a href="https://spreadradar.ailabs.it.com"><img src="assets/receipts-preview.png" width="780" alt="SpreadRadar live receipts log" /></a>
+
+<br/>
+
+<sub>The public receipts log — every entry detected live and timestamped. <a href="https://spreadradar.ailabs.it.com">See it live →</a></sub>
+
 </div>
 
 Polls both venues' public APIs **every minute**, matches markets on the same event, and publishes every
