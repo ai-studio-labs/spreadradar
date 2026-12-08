@@ -1,0 +1,765 @@
+{
+  "type": "signal",
+  "signalId": "sig_699aa71df7a0ea45",
+  "firstSeenAt": "2026-12-04T13:24:06.718Z",
+  "signal": {
+    "signalId": "sig_699aa71df7a0ea45",
+    "eventKey": "FED-DEC-2026-HIKE50",
+    "detectedAt": "2026-12-04T13:24:06.489Z",
+    "direction": {
+      "cheapVenue": "kalshi",
+      "expensiveVenue": "polymarket",
+      "cheapYesAsk": 0.01,
+      "expensiveNoAsk": 0.942
+    },
+    "grossCost": 0.952,
+    "fees": 0.0002,
+    "netCost": 0.9522,
+    "grossEdgePct": 0.048,
+    "netEdgePct": 0.0478,
+    "estContracts": 1050,
+    "maxContracts": 1300,
+    "maxProfitUsd": 62.17,
+    "pair": {
+      "eventKey": "FED-DEC-2026-HIKE50",
+      "quotes": [
+        {
+          "venue": "kalshi",
+          "eventKey": "FED-DEC-2026-HIKE50",
+          "marketId": "KXFED-26DEC-T4.50",
+          "marketQuestion": "Will the upper bound of the federal funds rate be above 4.50% following the Fed's Dec 9, 2026 meeting?",
+          "outcome": "YES",
+          "bidPrice": 0,
+          "askPrice": 0.01,
+          "bidSize": 0,
+          "askSize": 1028502.34,
+          "marketUrl": "https://kalshi.com/markets/KXFED-26DEC-T4.50",
+          "closeTime": "2026-12-09T18:55:00Z",
+          "resolutionSource": "FOMC statement, December 8-9 2026 meeting (federalreserve.gov)",
+          "asOf": "2026-12-04T13:24:06.029Z",
+          "raw": {
+            "can_close_early": true,
+            "close_time": "2026-12-09T18:55:00Z",
+            "created_time": "2025-08-06T14:29:24.100134Z",
+            "event_ticker": "KXFED-26DEC",
+            "exchange_index": 0,
+            "expected_expiration_time": "2026-12-09T19:05:00Z",
+            "expiration_value": "",
+            "floor_strike": 4.5,
+            "last_price_dollars": "0.0100",
+            "latest_expiration_time": "2026-12-16T19:05:00Z",
+            "market_type": "binary",
+            "no_ask_dollars": "1.0000",
+            "no_bid_dollars": "0.9900",
+            "no_sub_title": "Above 4.50%",
+            "notional_value_dollars": "1.0000",
+            "open_interest_fp": "181206.77",
+            "open_time": "2025-08-06T14:30:00Z",
+            "previous_price_dollars": "0.0100",
+            "previous_yes_ask_dollars": "0.0100",
+            "previous_yes_bid_dollars": "0.0000",
+            "price_level_structure": "linear_cent",
+            "price_ranges": [
+              {
+                "end": "1.0000",
+                "start": "0.0000",
+                "step": "0.0100"
+              }
+            ],
+            "result": "",
+            "rules_primary": "If the upper bound of the target federal funds rate published on the Federal Reserve's official website is greater than 4.50% following the Federal Reserve's Dec 9, 2026 meeting, then the market resolves to Yes.",
+            "rules_secondary": "This market will expire the first 2:05 PM ET following the release of a Federal Reserve statement for their Dec 9, 2026 meeting or one week following the last day of that meeting.",
+            "settlement_bounds_type": "default",
+            "settlement_timer_seconds": 300,
+            "status": "active",
+            "strike_type": "greater",
+            "subtitle": "4.50%",
+            "ticker": "KXFED-26DEC-T4.50",
+            "title": "Will the upper bound of the federal funds rate be above 4.50% following the Fed's Dec 9, 2026 meeting?",
+            "updated_time": "2026-11-30T23:35:44.015357Z",
+            "volume_24h_fp": "1764.34",
+            "volume_fp": "328643.90",
+            "yes_ask_dollars": "0.0100",
+            "yes_ask_size_fp": "1028502.34",
+            "yes_bid_dollars": "0.0000",
+            "yes_bid_size_fp": "0.00",
+            "yes_sub_title": "Above 4.50%"
+          }
+        },
+        {
+          "venue": "polymarket",
+          "eventKey": "FED-DEC-2026-HIKE50",
+          "marketId": "0xa5f8a44504de30fa36fff2406b2b27b3d15476ed50448e4fc3ead4861d8a5e3e",
+          "marketQuestion": "Will the Fed increase interest rates by 50+ bps after the December 2026 meeting?",
+          "outcome": "YES",
+          "bidPrice": 0.058,
+          "askPrice": 0.06,
+          "bidSize": 1300,
+          "askSize": 1000,
+          "marketUrl": "https://polymarket.com/event/fed-decision-in-december-20260729232808632",
+          "closeTime": "2026-12-09T23:59:00Z",
+          "resolutionSource": "FOMC statement, December 8-9 2026 meeting (federalreserve.gov)",
+          "asOf": "2026-12-04T13:24:06.029Z",
+          "raw": {
+            "market": "0xa5f8a44504de30fa36fff2406b2b27b3d15476ed50448e4fc3ead4861d8a5e3e",
+            "asset_id": "35090254409399344650860070211816464534198960801264823587796928404808383727584",
+            "timestamp": "1796390645995",
+            "hash": "63d2f729a05318748b640d132e0c326ef98384d9",
+            "bids": [
+              {
+                "price": "0.001",
+                "size": "307066.23"
+              },
+              {
+                "price": "0.002",
+                "size": "212343.25"
+              },
+              {
+                "price": "0.003",
+                "size": "92465.86"
+              },
+              {
+                "price": "0.004",
+                "size": "33363.08"
+              },
+              {
+                "price": "0.005",
+                "size": "249006.49"
+              },
+              {
+                "price": "0.006",
+                "size": "40516.94"
+              },
+              {
+                "price": "0.007",
+                "size": "17167.8"
+              },
+              {
+                "price": "0.008",
+                "size": "10880"
+              },
+              {
+                "price": "0.009",
+                "size": "14666.62"
+              },
+              {
+                "price": "0.01",
+                "size": "23961.38"
+              },
+              {
+                "price": "0.011",
+                "size": "19116.3"
+              },
+              {
+                "price": "0.012",
+                "size": "6391.64"
+              },
+              {
+                "price": "0.013",
+                "size": "3086.9"
+              },
+              {
+                "price": "0.014",
+                "size": "5260.74"
+              },
+              {
+                "price": "0.015",
+                "size": "3336.6"
+              },
+              {
+                "price": "0.016",
+                "size": "18490.23"
+              },
+              {
+                "price": "0.017",
+                "size": "18475.01"
+              },
+              {
+                "price": "0.018",
+                "size": "4295.68"
+              },
+              {
+                "price": "0.019",
+                "size": "4527.05"
+              },
+              {
+                "price": "0.02",
+                "size": "3110.49"
+              },
+              {
+                "price": "0.021",
+                "size": "999.99"
+              },
+              {
+                "price": "0.022",
+                "size": "10"
+              },
+              {
+                "price": "0.023",
+                "size": "50"
+              },
+              {
+                "price": "0.024",
+                "size": "1025"
+              },
+              {
+                "price": "0.025",
+                "size": "60"
+              },
+              {
+                "price": "0.026",
+                "size": "1000"
+              },
+              {
+                "price": "0.027",
+                "size": "445.29"
+              },
+              {
+                "price": "0.028",
+                "size": "8200"
+              },
+              {
+                "price": "0.03",
+                "size": "5100"
+              },
+              {
+                "price": "0.031",
+                "size": "6664.86"
+              },
+              {
+                "price": "0.032",
+                "size": "7572"
+              },
+              {
+                "price": "0.033",
+                "size": "5205"
+              },
+              {
+                "price": "0.034",
+                "size": "2254.99"
+              },
+              {
+                "price": "0.035",
+                "size": "205"
+              },
+              {
+                "price": "0.036",
+                "size": "5205"
+              },
+              {
+                "price": "0.037",
+                "size": "315"
+              },
+              {
+                "price": "0.038",
+                "size": "205"
+              },
+              {
+                "price": "0.039",
+                "size": "1703.24"
+              },
+              {
+                "price": "0.04",
+                "size": "7898.19"
+              },
+              {
+                "price": "0.041",
+                "size": "1019.57"
+              },
+              {
+                "price": "0.042",
+                "size": "2101.99"
+              },
+              {
+                "price": "0.043",
+                "size": "1400"
+              },
+              {
+                "price": "0.046",
+                "size": "15440"
+              },
+              {
+                "price": "0.048",
+                "size": "300"
+              },
+              {
+                "price": "0.049",
+                "size": "15000"
+              },
+              {
+                "price": "0.05",
+                "size": "1000"
+              },
+              {
+                "price": "0.051",
+                "size": "8017"
+              },
+              {
+                "price": "0.052",
+                "size": "1225.35"
+              },
+              {
+                "price": "0.053",
+                "size": "1700"
+              },
+              {
+                "price": "0.054",
+                "size": "400"
+              },
+              {
+                "price": "0.055",
+                "size": "9022.87"
+              },
+              {
+                "price": "0.056",
+                "size": "200"
+              },
+              {
+                "price": "0.057",
+                "size": "5040"
+              },
+              {
+                "price": "0.058",
+                "size": "1300"
+              }
+            ],
+            "asks": [
+              {
+                "price": "0.999",
+                "size": "21017376.89"
+              },
+              {
+                "price": "0.998",
+                "size": "9671.12"
+              },
+              {
+                "price": "0.997",
+                "size": "65497.64"
+              },
+              {
+                "price": "0.996",
+                "size": "1755.55"
+              },
+              {
+                "price": "0.995",
+                "size": "1400"
+              },
+              {
+                "price": "0.994",
+                "size": "1166.66"
+              },
+              {
+                "price": "0.993",
+                "size": "1005.71"
+              },
+              {
+                "price": "0.992",
+                "size": "875"
+              },
+              {
+                "price": "0.991",
+                "size": "777.77"
+              },
+              {
+                "price": "0.99",
+                "size": "6133.91"
+              },
+              {
+                "price": "0.989",
+                "size": "64840.54"
+              },
+              {
+                "price": "0.988",
+                "size": "416.66"
+              },
+              {
+                "price": "0.987",
+                "size": "8.8"
+              },
+              {
+                "price": "0.98",
+                "size": "1000"
+              },
+              {
+                "price": "0.97",
+                "size": "734.07"
+              },
+              {
+                "price": "0.969",
+                "size": "20665"
+              },
+              {
+                "price": "0.968",
+                "size": "5.76"
+              },
+              {
+                "price": "0.954",
+                "size": "7140.12"
+              },
+              {
+                "price": "0.953",
+                "size": "12765.95"
+              },
+              {
+                "price": "0.95",
+                "size": "245.41"
+              },
+              {
+                "price": "0.939",
+                "size": "9000"
+              },
+              {
+                "price": "0.929",
+                "size": "7.35"
+              },
+              {
+                "price": "0.91",
+                "size": "10"
+              },
+              {
+                "price": "0.899",
+                "size": "174.44"
+              },
+              {
+                "price": "0.896",
+                "size": "5360"
+              },
+              {
+                "price": "0.89",
+                "size": "6021.8"
+              },
+              {
+                "price": "0.889",
+                "size": "800"
+              },
+              {
+                "price": "0.88",
+                "size": "16516.31"
+              },
+              {
+                "price": "0.857",
+                "size": "5380"
+              },
+              {
+                "price": "0.849",
+                "size": "9000"
+              },
+              {
+                "price": "0.809",
+                "size": "5.29"
+              },
+              {
+                "price": "0.799",
+                "size": "166"
+              },
+              {
+                "price": "0.79",
+                "size": "1000"
+              },
+              {
+                "price": "0.766",
+                "size": "5"
+              },
+              {
+                "price": "0.75",
+                "size": "40"
+              },
+              {
+                "price": "0.749",
+                "size": "5000"
+              },
+              {
+                "price": "0.748",
+                "size": "992.06"
+              },
+              {
+                "price": "0.74",
+                "size": "38.46"
+              },
+              {
+                "price": "0.68",
+                "size": "399.99"
+              },
+              {
+                "price": "0.65",
+                "size": "1500"
+              },
+              {
+                "price": "0.649",
+                "size": "1000"
+              },
+              {
+                "price": "0.55",
+                "size": "22.22"
+              },
+              {
+                "price": "0.54",
+                "size": "21.73"
+              },
+              {
+                "price": "0.5",
+                "size": "66.93"
+              },
+              {
+                "price": "0.47",
+                "size": "1000"
+              },
+              {
+                "price": "0.45",
+                "size": "1500"
+              },
+              {
+                "price": "0.449",
+                "size": "1300"
+              },
+              {
+                "price": "0.4",
+                "size": "37.25"
+              },
+              {
+                "price": "0.38",
+                "size": "3869.07"
+              },
+              {
+                "price": "0.36",
+                "size": "5"
+              },
+              {
+                "price": "0.335",
+                "size": "15.03"
+              },
+              {
+                "price": "0.32",
+                "size": "96.74"
+              },
+              {
+                "price": "0.319",
+                "size": "1000"
+              },
+              {
+                "price": "0.318",
+                "size": "4900"
+              },
+              {
+                "price": "0.317",
+                "size": "439"
+              },
+              {
+                "price": "0.3",
+                "size": "16.03"
+              },
+              {
+                "price": "0.28",
+                "size": "5"
+              },
+              {
+                "price": "0.25",
+                "size": "5"
+              },
+              {
+                "price": "0.22",
+                "size": "155"
+              },
+              {
+                "price": "0.219",
+                "size": "1000"
+              },
+              {
+                "price": "0.193",
+                "size": "33.56"
+              },
+              {
+                "price": "0.19",
+                "size": "5"
+              },
+              {
+                "price": "0.18",
+                "size": "5.61"
+              },
+              {
+                "price": "0.17",
+                "size": "5"
+              },
+              {
+                "price": "0.169",
+                "size": "400"
+              },
+              {
+                "price": "0.16",
+                "size": "1000"
+              },
+              {
+                "price": "0.15",
+                "size": "110"
+              },
+              {
+                "price": "0.14",
+                "size": "5"
+              },
+              {
+                "price": "0.137",
+                "size": "5000"
+              },
+              {
+                "price": "0.135",
+                "size": "10000"
+              },
+              {
+                "price": "0.131",
+                "size": "1000"
+              },
+              {
+                "price": "0.13",
+                "size": "985"
+              },
+              {
+                "price": "0.129",
+                "size": "25"
+              },
+              {
+                "price": "0.124",
+                "size": "5053.12"
+              },
+              {
+                "price": "0.121",
+                "size": "5000"
+              },
+              {
+                "price": "0.12",
+                "size": "40.38"
+              },
+              {
+                "price": "0.117",
+                "size": "11.42"
+              },
+              {
+                "price": "0.116",
+                "size": "100"
+              },
+              {
+                "price": "0.11",
+                "size": "405"
+              },
+              {
+                "price": "0.109",
+                "size": "1000"
+              },
+              {
+                "price": "0.106",
+                "size": "5000"
+              },
+              {
+                "price": "0.1",
+                "size": "5"
+              },
+              {
+                "price": "0.099",
+                "size": "5299"
+              },
+              {
+                "price": "0.094",
+                "size": "200"
+              },
+              {
+                "price": "0.09",
+                "size": "105"
+              },
+              {
+                "price": "0.089",
+                "size": "2614.27"
+              },
+              {
+                "price": "0.088",
+                "size": "100"
+              },
+              {
+                "price": "0.087",
+                "size": "50"
+              },
+              {
+                "price": "0.08",
+                "size": "2981.37"
+              },
+              {
+                "price": "0.078",
+                "size": "332"
+              },
+              {
+                "price": "0.077",
+                "size": "5200"
+              },
+              {
+                "price": "0.076",
+                "size": "200"
+              },
+              {
+                "price": "0.075",
+                "size": "15200"
+              },
+              {
+                "price": "0.074",
+                "size": "14883.5"
+              },
+              {
+                "price": "0.072",
+                "size": "806"
+              },
+              {
+                "price": "0.07",
+                "size": "353.2"
+              },
+              {
+                "price": "0.069",
+                "size": "250"
+              },
+              {
+                "price": "0.066",
+                "size": "5300"
+              },
+              {
+                "price": "0.065",
+                "size": "844.03"
+              },
+              {
+                "price": "0.064",
+                "size": "250"
+              },
+              {
+                "price": "0.063",
+                "size": "20"
+              },
+              {
+                "price": "0.062",
+                "size": "47"
+              },
+              {
+                "price": "0.061",
+                "size": "39.99"
+              },
+              {
+                "price": "0.06",
+                "size": "1000"
+              }
+            ],
+            "min_order_size": "5",
+            "tick_size": "0.001",
+            "neg_risk": true,
+            "last_trade_price": "0.942"
+          }
+        }
+      ],
+      "resolutionAudit": {
+        "audited": true,
+        "auditor": "kimi-m1 (pending dana spot-check)",
+        "auditedAt": "2026-11-29T00:00:00Z",
+        "notes": "Equivalence: pre-meeting upper bound is 4.25% (derived from Kalshi pricing: T4.00 ~0.95, T4.25 ~0.035). A +50bp hike -> 4.75% > 4.50% (Kalshi YES); +25bp -> 4.50%, not > 4.50% (Kalshi NO). PM rounds non-25bp changes to nearest 25, consistent at the boundary. Both resolve on the FOMC statement at federalreserve.gov. Residual nuance: PM resolves \"No change\" bracket if no statement by next meeting; Kalshi expires 2:05pm ET after statement or 1 week post-meeting. Timing only, same source."
+      },
+      "active": true
+    }
+  },
+  "dissemination": {
+    "telegramFreeSentAt": "2026-12-04T14:45:43.600Z",
+    "telegramPaidSentAt": "2026-12-04T13:44:48.283Z",
+    "xPostedAt": "2026-12-04T13:44:48.540Z"
+  }
+}

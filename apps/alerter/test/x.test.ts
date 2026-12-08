@@ -1,0 +1,112 @@
+import { createHmac } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import type { ArbSignal } from '@spreadradar/domain'
+import { buildOAuth1Header, formatTweet, type XCredentials } from '../src/x.js'
+
+const CREDS: XCredentials = {
+  apiKey: 'test-api-key',
+  apiSecret: 'test-api-secret',
+  accessToken: 'test-access-token',
+  accessTokenSecret: 'test-access-secret',
+}
+
+describe('buildOAuth1Header', () => {
+  it('produces a deterministic, correctly-structured OAuth 1.0a header', () => {
+    const header = buildOAuth1Header('POST', 'https://api.x.com/2/tweets', CREDS, 'fixed-nonce', '1700000000')
+
+    expect(header.startsWith('OAuth ')).toBe(true)
+    for (const field of [
+      'oauth_consumer_key="test-api-key"',
+      'oauth_nonce="fixed-nonce"',
+      'oauth_signature_method="HMAC-SHA1"',
+      'oauth_timestamp="1700000000"',
+      'oauth_token="test-access-token"',
+      'oauth_version="1.0"',
+      'oauth_signature="',
+    ]) {
+      expect(header).toContain(field)
+    }
+
+    // Independently recompute the signature from first principles.
+    const paramString = [
+      'oauth_consumer_key=test-api-key',
+      'oauth_nonce=fixed-nonce',
+      'oauth_signature_method=HMAC-SHA1',
+      'oauth_timestamp=1700000000',
+      'oauth_token=test-access-token',
+      'oauth_version=1.0',
+    ].join('&')
+    const baseString = `POST&${encodeURIComponent('https://api.x.com/2/tweets')}&${encodeURIComponent(paramString)}`
+    const expected = createHmac('sha1', 'test-api-secret&test-access-secret')
+      .update(baseString)
+      .digest('base64')
+    expect(header).toContain(`oauth_signature="${encodeURIComponent(expected)}"`)
+  })
+
+  it('percent-encodes special characters per RFC 3986', () => {
+    const header = buildOAuth1Header(
+      'POST',
+      'https://api.x.com/2/tweets',
+      { ...CREDS, apiKey: 'key!with*special(s)' },
+      'n',
+      '1',
+    )
+    expect(header).toContain('key%21with%2Aspecial%28s%29')
+  })
+})
+
+const SIGNAL: ArbSignal = {
+  signalId: 'sig_abc',
+  eventKey: 'NFL-KC-LAR-2026-12-03',
+  detectedAt: '2026-11-29T21:42:00.000Z',
+  direction: { cheapVenue: 'kalshi', expensiveVenue: 'polymarket', cheapYesAsk: 0.5, expensiveNoAsk: 0.46 },
+  grossCost: 0.96,
+  fees: 0.01,
+  netCost: 0.97,
+  grossEdgePct: 0.04,
+  netEdgePct: 0.031,
+  estContracts: 1030,
+  pair: {
+    eventKey: 'NFL-KC-LAR-2026-12-03',
+    quotes: [
+      {
+        venue: 'kalshi', eventKey: 'X', marketId: 'K', marketQuestion: 'q', outcome: 'YES',
+        bidPrice: 0.49, askPrice: 0.5, closeTime: '2026-12-06T01:15:00Z', resolutionSource: 'Official NFL result', asOf: '2026-11-29T21:42:00Z',
+      },
+      {
+        venue: 'polymarket', eventKey: 'X', marketId: 'P', marketQuestion: 'q', outcome: 'YES',
+        bidPrice: 0.53, askPrice: 0.54, closeTime: '2026-12-04T01:15:00Z', resolutionSource: 'Official NFL result', asOf: '2026-11-29T21:42:00Z',
+      },
+    ],
+    resolutionAudit: { audited: true, auditor: 't', auditedAt: '2026-11-29T00:00:00Z', notes: 'ok' },
+    active: true,
+  },
+}
+
+describe('formatTweet', () => {
+  it('is compact, informative, and within the 280-char limit', () => {
+    const tweet = formatTweet(SIGNAL, 'https://example.com/log')
+    expect(tweet.length).toBeLessThanOrEqual(280)
+    expect(tweet).toContain('3.1% cross-venue edge')
+    expect(tweet).toContain('NFL-KC-LAR-2026-12-03')
+    expect(tweet).toContain('YES Kalshi @ 0.500 + NO Polymarket @ 0.460')
+    expect(tweet).toContain('https://example.com/log')
+  })
+
+  it('stays within the limit even with a very long event key', () => {
+    const tweet = formatTweet({ ...SIGNAL, eventKey: 'A'.repeat(200) }, 'https://example.com/log')
+    expect(tweet.length).toBeLessThanOrEqual(280)
+  })
+
+  it('includes compact depth when sizes are known', () => {
+    const tweet = formatTweet({ ...SIGNAL, maxContracts: 531069, maxProfitUsd: 16461.14 }, 'https://example.com/log')
+    expect(tweet).toContain('max ~531k ct')
+    expect(tweet.length).toBeLessThanOrEqual(280)
+
+    const millions = formatTweet({ ...SIGNAL, maxContracts: 1_234_567 }, undefined)
+    expect(millions).toContain('max ~1.2M ct')
+
+    const noDepth = formatTweet(SIGNAL, undefined)
+    expect(noDepth).not.toContain('max ~')
+  })
+})

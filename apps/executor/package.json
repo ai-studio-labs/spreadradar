@@ -1,0 +1,17 @@
+{
+  "name": "@spreadradar/executor",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "run": "tsx src/runner.ts"
+  },
+  "dependencies": {
+    "@spreadradar/domain": "*",
+    "@spreadradar/ingest": "*",
+    "@spreadradar/kalshi-client": "*"
+  }
+}

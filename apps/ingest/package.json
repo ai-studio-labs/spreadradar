@@ -1,0 +1,26 @@
+{
+  "name": "@spreadradar/ingest",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "tick": "tsx src/tick.ts",
+    "poll": "tsx src/poller.ts"
+  },
+  "dependencies": {
+    "@spreadradar/domain": "*",
+    "@spreadradar/kalshi-client": "*",
+    "@spreadradar/polyclob-client": "*",
+    "@spreadradar/storage": "*"
+  }
+}

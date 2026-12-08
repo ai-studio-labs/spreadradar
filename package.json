@@ -1,0 +1,26 @@
+{
+  "name": "spreadradar",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Cross-venue prediction market spread scanner (Kalshi x Polymarket). Detection-only.",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "infra"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

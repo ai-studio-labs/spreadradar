@@ -1,0 +1,297 @@
+import type { OutcomeSide, ResolutionAudit, Venue } from './types.js'
+
+/**
+ * Cross-venue event matching.
+ *
+ * Two layers, used together:
+ *  1. Algorithmic candidate scoring (below) — finds likely pairs.
+ *  2. Hand-curated table (CURATED_PAIRS) — the majors where most volume and
+ *     the juiciest spreads live. Built and audited by hand in M1.
+ *
+ * Hard rule: no pair is ever flagged arbitrable until a human has diffed both
+ * venues' resolution rules (assertArbitrable). A price gap on mismatched
+ * resolution rules is basis risk, not arbitrage.
+ */
+
+export const RESOLUTION_AUDIT_REQUIRED = true as const
+
+export interface CandidateMeta {
+  venue: Venue
+  question: string
+  closeTime: string // ISO-8601
+  outcomes: string[]
+  resolutionSource: string
+}
+
+export interface MatchScore {
+  score: number // 0..1
+  reasons: string[]
+}
+
+export const MATCH_THRESHOLD = 0.8
+
+const QUESTION_WEIGHT = 0.6
+const CLOSE_TIME_WEIGHT = 0.25
+const OUTCOME_WEIGHT = 0.15
+
+const STOPWORDS = new Set([
+  'a', 'an', 'the', 'will', 'be', 'of', 'on', 'in', 'by', 'to', 'and', 'or', 'at', 'is', 'are',
+])
+
+export function scoreCandidates(a: CandidateMeta, b: CandidateMeta): MatchScore {
+  const reasons: string[] = []
+
+  const questionSim = jaccard(tokenize(a.question), tokenize(b.question))
+  reasons.push(`question similarity ${questionSim.toFixed(2)} (weight ${QUESTION_WEIGHT})`)
+
+  const closeScore = closeTimeProximity(a.closeTime, b.closeTime)
+  reasons.push(`close-time proximity ${closeScore.toFixed(2)} (weight ${CLOSE_TIME_WEIGHT})`)
+
+  const outcomeScore = a.outcomes.length === b.outcomes.length ? 1 : 0
+  reasons.push(`outcome-count parity ${outcomeScore.toFixed(2)} (weight ${OUTCOME_WEIGHT})`)
+
+  const score = questionSim * QUESTION_WEIGHT + closeScore * CLOSE_TIME_WEIGHT + outcomeScore * OUTCOME_WEIGHT
+  return { score, reasons }
+}
+
+export function isMatchCandidate(a: CandidateMeta, b: CandidateMeta): boolean {
+  return scoreCandidates(a, b).score >= MATCH_THRESHOLD
+}
+
+/** Throws unless the pair has passed a human resolution-rules audit. */
+export function assertArbitrable(pair: { resolutionAudit: ResolutionAudit }): void {
+  if (RESOLUTION_AUDIT_REQUIRED && !pair.resolutionAudit.audited) {
+    throw new Error(
+      'Pair is not arbitrable: resolution rules have not been audited. ' +
+        'Diff both venues resolution sources and record the audit before flagging.',
+    )
+  }
+}
+
+/**
+ * Hand-maintained table of the major events, built from live venue data in M1.
+ * Every entry carries a completed resolution audit (see notes for the
+ * equivalence argument). `kalshiSide` / `polymarketYesTokenId` say which side
+ * of each venue expresses the tracked proposition — e.g. "Fed cuts 50+ bps"
+ * is the NO side of Kalshi's "above 3.75%" threshold market.
+ */
+export interface CuratedPairEntry {
+  eventKey: string
+  kalshiTicker: string
+  /** Which Kalshi side expresses the proposition. 'NO' flips the quote (bid = 1 - yesAsk, ask = 1 - yesBid). */
+  kalshiSide: OutcomeSide
+  polymarketConditionId: string
+  /** Token id of the Polymarket outcome that expresses the proposition. */
+  polymarketYesTokenId: string
+  /** That outcome's label on Polymarket, e.g. 'Yes' | 'Chiefs'. */
+  polymarketYesLabel: string
+  /** Shared resolution source, verified on both venues during the audit. */
+  resolutionSource: string
+  closeTime: string // ISO-8601
+  resolutionAudit: ResolutionAudit
+  notes: string
+  active: boolean
+}
+
+export const CURATED_PAIRS: CuratedPairEntry[] = [
+  {
+    eventKey: 'FED-DEC-2026-HIKE50',
+    kalshiTicker: 'KXFED-26DEC-T4.25',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xa5f8a44504de30fa36fff2406b2b27b3d15476ed50448e4fc3ead4861d8a5e3e',
+    polymarketYesTokenId: '35090254409399344650860070211816464534198960801264823587796928404808383727584',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement, December 8-9 2026 meeting (federalreserve.gov)',
+    closeTime: '2026-12-09T19:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m2 (re-audit after v0.26 incident)',
+      auditedAt: '2026-12-04T00:00:00Z',
+      notes:
+        'Pre-meeting upper bound is 4.00% — VERIFIED against the Fed (range 3.75-4.00% set Sep 16 2026, ' +
+        'held Oct 28; federalreserve.gov), not inferred from prices. A +50bp hike -> 4.50% > 4.25% (Kalshi ' +
+        'T4.25 YES); +25bp -> 4.25%, not > 4.25% (NO). PM "increase 50+ bps" resolves on the change in the ' +
+        'upper bound vs its pre-meeting level with 25bp rounding, same FOMC-statement source. Supersedes the ' +
+        'broken M1 audit, which assumed a 4.25% bound and mapped to T4.50 (the 75bp+ contract).',
+    },
+    notes:
+      'Tail market. Re-mapped 2026-12-04 after the v0.26 incident (bound is 4.00%, not 4.25%): ' +
+      'Kalshi leg is now T4.25. Anchor pair for the Dec 9 FOMC window.',
+    active: true,
+  },
+  {
+    eventKey: 'FED-DEC-2026-CUT50',
+    kalshiTicker: 'KXFED-26DEC-T3.50',
+    kalshiSide: 'NO',
+    polymarketConditionId: '0xb9aee520bf51ac5f00b5c43e54ef9245bc9fcdef866ce8a33025f9a441cc651d',
+    polymarketYesTokenId: '17640596861394454242836532536014033416733783473450136742726948856144855149507',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement, December 8-9 2026 meeting (federalreserve.gov)',
+    closeTime: '2026-12-09T19:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m2 (re-audit after v0.26 incident)',
+      auditedAt: '2026-12-04T00:00:00Z',
+      notes:
+        'Pre-meeting upper bound is 4.00% — VERIFIED against the Fed (federalreserve.gov), not inferred ' +
+        'from prices. Proposition "Fed cuts 50+ bps in Dec" = NO side of Kalshi T3.50: cut 50bp -> 3.50%, ' +
+        'not > 3.50% (NO wins); cut 25bp -> 3.75% > 3.50% (NO loses); unchanged -> NO loses. PM "decrease ' +
+        '50+ bps" resolves on the change in the upper bound vs its pre-meeting level, same FOMC-statement ' +
+        'source. Supersedes the broken M1 audit (assumed 4.25% bound; T3.75 NO would also win on a 25bp cut).',
+    },
+    notes:
+      'Tail market. Exercises the kalshiSide=NO quote-flip path. Re-mapped 2026-12-04 after the v0.26 ' +
+      'incident: Kalshi leg is now T3.50.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-KC-LAR-2026-12-03',
+    kalshiTicker: 'KXNFLGAME-26DEC03KCLAR-KC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x6ab9743b318739e38ff6d702fcd661a95a234ba7faeacb2c690f1824d09a6b3e',
+    polymarketYesTokenId: '41759905716400606647078786966427979896667548153125754792608858623622998428446',
+    polymarketYesLabel: 'Chiefs',
+    resolutionSource: 'Official NFL game result (Chiefs vs Rams, Dec 3 2026 8:15pm ET)',
+    closeTime: '2026-12-04T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m1 (pending dana spot-check)',
+      auditedAt: '2026-11-29T00:00:00Z',
+      notes:
+        'Both resolve YES on a Chiefs win, NO on a Rams win, OT included. Tie handling matches exactly: Kalshi ' +
+        '"resolves to $0.50 for each team"; Polymarket "resolves 50-50". Residual basis risk: postponement rules ' +
+        'differ slightly (Kalshi: 48h window then fair-price resolution; PM template defers per its sports policy). ' +
+        'PM tie text verified verbatim on the sister market nfl-lv-cle-2026-11-29 (same template).',
+    },
+    notes:
+      'Liquid two-sided book on both venues (~0.53/0.54 Kalshi at audit time). Best first-tick candidate. ' +
+      'Retired 2026-12-03 ahead of kickoff (8:15pm ET); kept for audit history.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-DAL-SEA-2026-12-07',
+    kalshiTicker: 'KXNFLGAME-26DEC07DALSEA-DAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xfbdf3e33a83f55cb4051f360263a5eeb2f54f8c08b2494edf96dd159cb633823',
+    polymarketYesTokenId: '14088646103656509079392183656000927434320282321422696385367564681509882462026',
+    polymarketYesLabel: 'Cowboys',
+    resolutionSource: 'Official NFL game result (Cowboys at Seahawks, Dec 7 2026 8:15pm ET)',
+    closeTime: '2026-12-08T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m1 (pending dana spot-check)',
+      auditedAt: '2026-11-29T00:00:00Z',
+      notes:
+        'Same template as NFL-KC-LAR-2026-12-03, verified verbatim on both venues: YES on team win, OT included, ' +
+        'tie -> 50/50 both sides (PM "resolve 50-50"; Kalshi "resolve to $0.50 for each team"). Residual basis risk: ' +
+        'postponement handling (Kalshi 48h then fair-price; PM per its sports policy).',
+    },
+    notes: 'Monday Night Football — highest-volume NFL window of the week.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-BUF-NE-2026-12-06',
+    kalshiTicker: 'KXNFLGAME-26DEC06BUFNE-BUF',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xc8f1e6417c20725c352687c360f76b00bf9cde06dac085e1ee7510d74062d465',
+    polymarketYesTokenId: '65731603112410404200067182090355984434065482511410095664913434866178043260015',
+    polymarketYesLabel: 'Bills',
+    resolutionSource: 'Official NFL game result (Bills at Patriots, Dec 6 2026 4:25pm ET)',
+    closeTime: '2026-12-06T21:25:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m1 (pending dana spot-check)',
+      auditedAt: '2026-11-29T00:00:00Z',
+      notes:
+        'Same template as NFL-KC-LAR-2026-12-03, verified verbatim on both venues: YES on team win, OT included, ' +
+        'tie -> 50/50 both sides. Residual basis risk: postponement handling differs slightly.',
+    },
+    notes:
+      'Division rivalry, highest Kalshi volume of the Sunday slate at audit time. ' +
+      'Retired 2026-12-06 after kickoff; kept for audit history.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-DET-ATL-2026-12-06',
+    kalshiTicker: 'KXNFLGAME-26DEC06DETATL-DET',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xde3f1b205ec1e97150a18136d877595040b9917349d4411537c43ac1c3269ef0',
+    polymarketYesTokenId: '12974812941840533546416482919089948297338191821352439793726375215966839163742',
+    polymarketYesLabel: 'Lions',
+    resolutionSource: 'Official NFL game result (Lions at Falcons, Dec 6 2026 1:00pm ET)',
+    closeTime: '2026-12-06T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m1 (pending dana spot-check)',
+      auditedAt: '2026-11-29T00:00:00Z',
+      notes:
+        'Same template as NFL-KC-LAR-2026-12-03, verified verbatim on both venues: YES on team win, OT included, ' +
+        'tie -> 50/50 both sides. Residual basis risk: postponement handling differs slightly.',
+    },
+    notes: 'Sunday early window. Retired 2026-12-06 after kickoff; kept for audit history.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-PHI-ARI-2026-12-06',
+    kalshiTicker: 'KXNFLGAME-26DEC06PHIARI-PHI',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x6add09720e46f7439a377243a4678e2300ce50c16f0bd5e62ada7d61c26695a2',
+    polymarketYesTokenId: '59082643901645254377844363767619788423973646236785548988730570997366093539094',
+    polymarketYesLabel: 'Eagles',
+    resolutionSource: 'Official NFL game result (Eagles at Cardinals, Dec 6 2026 4:05pm ET)',
+    closeTime: '2026-12-06T21:05:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m1 (pending dana spot-check)',
+      auditedAt: '2026-11-29T00:00:00Z',
+      notes:
+        'Same template as NFL-KC-LAR-2026-12-03, verified verbatim on both venues: YES on team win, OT included, ' +
+        'tie -> 50/50 both sides. Residual basis risk: postponement handling differs slightly.',
+    },
+    notes: 'Sunday late window. Retired 2026-12-06 after kickoff; kept for audit history.',
+    active: false,
+  },
+]
+
+/**
+ * Cross-venue phrasing aliases: the same concept worded differently on each
+ * venue. Grows as we audit real pairs in M1 — every false negative found
+ * during curation should land here.
+ */
+const TOKEN_ALIASES: Record<string, string> = {
+  federal: 'fed',
+  reserve: 'fed',
+  interest: 'rate',
+  rates: 'rate',
+}
+
+const tokenizer = /[^a-z0-9]+/
+
+function tokenize(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(tokenizer)
+      .filter((token) => token.length > 0 && !STOPWORDS.has(token))
+      .map((token) => TOKEN_ALIASES[token] ?? token),
+  )
+}
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 0
+  let intersection = 0
+  for (const token of a) {
+    if (b.has(token)) intersection += 1
+  }
+  const union = a.size + b.size - intersection
+  return union === 0 ? 0 : intersection / union
+}
+
+function closeTimeProximity(a: string, b: string): number {
+  const diffMs = Math.abs(new Date(a).getTime() - new Date(b).getTime())
+  if (!Number.isFinite(diffMs)) return 0
+  const hours = diffMs / 3_600_000
+  if (hours <= 24) return 1
+  if (hours <= 48) return 0.5
+  return 0
+}

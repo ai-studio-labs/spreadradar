@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SpreadRadar — cross-venue spread receipts</title>
+  <meta name="description" content="Automated, timestamped log of Kalshi × Polymarket arbitrage spreads, detected live." />
+  <meta property="og:title" content="SpreadRadar — Kalshi × Polymarket spread receipts" />
+  <meta property="og:description" content="Automated, timestamped log of cross-venue prediction-market arbitrage spreads, detected live." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://spreadradar.ailabs.it.com/" />
+  <meta property="og:site_name" content="SpreadRadar" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="SpreadRadar — Kalshi × Polymarket spread receipts" />
+  <meta name="twitter:description" content="Automated, timestamped log of cross-venue prediction-market arbitrage spreads, detected live." />
+  <link rel="canonical" href="https://spreadradar.ailabs.it.com/" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebSite","name":"SpreadRadar","url":"https://spreadradar.ailabs.it.com/","description":"Automated, timestamped log of Kalshi × Polymarket arbitrage spreads, detected live.","creator":{"@type":"Organization","name":"ailabs","url":"https://ailabs.it.com/"}}
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 2rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 880px; }
+    h1 { font-size: 1.4rem; margin: 0 0 .25rem; color: #fff; }
+    h1 .dot { color: #e84142; }
+    .sub { color: #8b94a7; font-size: .85rem; margin-bottom: 1.5rem; }
+    .sub a { color: #6ea8fe; text-decoration: none; }
+    .stats { display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    .stat { background: #131822; border: 1px solid #232b3a; border-radius: 8px; padding: .75rem 1rem; }
+    .stat .n { font-size: 1.3rem; color: #fff; }
+    .stat .l { font-size: .7rem; color: #8b94a7; text-transform: uppercase; letter-spacing: .05em; }
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    th { text-align: left; color: #8b94a7; font-weight: normal; padding: .5rem .6rem; border-bottom: 1px solid #232b3a; }
+    td { padding: .55rem .6rem; border-bottom: 1px solid #171d29; }
+    tr:hover td { background: #11161f; }
+    .edge { color: #4ade80; font-weight: bold; }
+    .id { color: #56607255; font-size: .7rem; }
+    .empty { background: #131822; border: 1px solid #232b3a; border-radius: 8px; padding: 2rem; text-align: center; color: #8b94a7; }
+    .foot { margin-top: 2rem; color: #566072; font-size: .72rem; line-height: 1.6; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Spread<span class="dot">Radar</span> receipts</h1>
+  <div class="sub">
+    Automated Kalshi × Polymarket spread log · every entry detected live and timestamped ·
+    alerts: <a href="https://t.me/spreadradarmonster_free">Telegram (free, delayed)</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="n" id="total">–</div><div class="l">signals logged</div></div>
+    <div class="stat"><div class="n" id="best">–</div><div class="l">best net edge</div></div>
+    <div class="stat"><div class="n" id="updated">–</div><div class="l">last updated (UTC)</div></div>
+  </div>
+  <div id="content"><div class="empty">loading…</div></div>
+  <div class="foot">
+    Detection-only scanner. An entry means both venues were simultaneously quotable at the listed
+    prices for the same event with matched resolution rules — not that anyone traded it.
+    Nothing here is financial advice.
+  </div>
+</main>
+<script>
+  async function refresh() {
+    try {
+      const res = await fetch('log.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('no log yet');
+      const log = await res.json();
+      document.getElementById('total').textContent = log.totalSignals;
+      document.getElementById('best').textContent = log.signals.length
+        ? (Math.max(...log.signals.map(s => s.netEdgePct)) * 100).toFixed(1) + '%' : '–';
+      document.getElementById('updated').textContent = log.generatedAt.slice(11, 19);
+      const el = document.getElementById('content');
+      if (!log.signals.length) {
+        el.innerHTML = '<div class="empty">Scanner is live and watching — no cross-venue edge above threshold yet. Every quiet minute is still logged.</div>';
+        return;
+      }
+      const rows = log.signals.map(s => `<tr>
+        <td>${s.detectedAt.slice(0, 16).replace('T', ' ')}</td>
+        <td>${s.eventKey}</td>
+        <td class="edge">${(s.netEdgePct * 100).toFixed(1)}%</td>
+        <td>YES ${s.cheapVenue} @ ${s.cheapYesAsk.toFixed(3)}</td>
+        <td>NO ${s.expensiveVenue} @ ${s.expensiveNoAsk.toFixed(3)}</td>
+        <td>$${s.netCost.toFixed(3)}</td>
+        <td>${s.estContracts.toLocaleString()} ct</td>
+        <td class="id">${s.signalId}</td>
+      </tr>`).join('');
+      el.innerHTML = `<table><thead><tr>
+        <th>detected (UTC)</th><th>event</th><th>net edge</th><th>leg 1</th><th>leg 2</th><th>cost</th><th>depth</th><th>signal</th>
+      </tr></thead><tbody>${rows}</tbody></table>`;
+    } catch (e) {
+      document.getElementById('content').innerHTML =
+        '<div class="empty">Scanner is live and watching — no cross-venue edge above threshold yet. Every quiet minute is still logged.</div>';
+    }
+  }
+  refresh();
+  setInterval(refresh, 60000);
+</script>
+</body>
+</html>
