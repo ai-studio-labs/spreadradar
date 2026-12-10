@@ -116,8 +116,9 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Tail market. Re-mapped 2026-12-04 after the v0.26 incident (bound is 4.00%, not 4.25%): ' +
-      'Kalshi leg is now T4.25. Anchor pair for the Dec 9 FOMC window.',
-    active: true,
+      'Kalshi leg is now T4.25. Anchor pair for the Dec 9 FOMC window. RETIRED 2026-12-09: Dec 9 FOMC ' +
+      'hiked 25bp to a 4.25% upper bound; market finalized (result NO — threshold not exceeded).',
+    active: false,
   },
   {
     eventKey: 'FED-DEC-2026-CUT50',
@@ -141,8 +142,9 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Tail market. Exercises the kalshiSide=NO quote-flip path. Re-mapped 2026-12-04 after the v0.26 ' +
-      'incident: Kalshi leg is now T3.50.',
-    active: true,
+      'incident: Kalshi leg is now T3.50. RETIRED 2026-12-09: Dec 9 FOMC hiked 25bp; bound 4.25% > 3.50%, ' +
+      'T3.50 finalized YES (CUT50 NO leg lost).',
+    active: false,
   },
   {
     eventKey: 'NFL-KC-LAR-2026-12-03',
