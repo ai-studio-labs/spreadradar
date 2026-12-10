@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My arbitrage scanner logged 24 fake signals — ailabs notes</title>
+  <meta name="description" content="A cross-venue prediction-market scanner logged 24 phantom arbitrage signals. All of them were mapping artifacts. What the purge taught us about resolution audits." />
+  <meta property="og:title" content="My arbitrage scanner logged 24 fake signals" />
+  <meta property="og:description" content="A cross-venue prediction-market scanner logged 24 phantom arbitrage signals. All of them were mapping artifacts." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ailabs.it.com/notes/my-arbitrage-scanner-logged-24-fake-signals.html" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="My arbitrage scanner logged 24 fake signals" />
+  <meta name="twitter:description" content="A cross-venue prediction-market scanner logged 24 phantom arbitrage signals. All of them were mapping artifacts." />
+  <link rel="canonical" href="https://ailabs.it.com/notes/my-arbitrage-scanner-logged-24-fake-signals.html" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 700px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; line-height: 1.25; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2.2rem; }
+    h2 { font-size: 1.05rem; color: #fff; margin: 2.4rem 0 .8rem; }
+    p { line-height: 1.85; margin: 0 0 1.3rem; font-size: .95rem; }
+    blockquote {
+      border-left: 3px solid #e84142; margin: 1.8rem 0; padding: .2rem 0 .2rem 1.2rem;
+      color: #fff; font-weight: 600; line-height: 1.7;
+    }
+    hr { border: none; border-top: 1px solid #232b3a; margin: 2.5rem 0; }
+    .foot { color: #566072; font-size: .85rem; line-height: 2; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com">← ailabs</a>
+
+  <h1>My arbitrage scanner logged 24 fake signals</h1>
+  <div class="meta">December 2026 · ailabs · 4 min</div>
+
+  <p>Last week I built a scanner that watches Kalshi and Polymarket — two prediction
+  market venues — and flags moments when the same event trades at different prices
+  on each. Buy YES on the cheap venue, buy NO on the expensive one, and if the pair
+  costs less than $1.00 combined, the gap is locked profit: exactly one side pays
+  out a dollar at resolution.</p>
+
+  <p>The scanner worked perfectly. It polled every minute, matched markets across
+  venues, netted out fees, and wrote every detection to a public, timestamped log.
+  In its first two days it logged 24 signals. Up to 9% net edge. On Federal Reserve
+  decision markets, no less — the most-watched macro event of the quarter.</p>
+
+  <p>Every single one of them was fake.</p>
+
+  <h2>The bug</h2>
+
+  <p>Prediction market contracts resolve against a specific source. A Fed market might
+  resolve on the federal funds upper bound announced in the FOMC statement — but
+  <em>which</em> contract on each venue maps to <em>which</em> threshold is the whole
+  game. My scanner's matching layer had to map Kalshi's contract tickers to
+  Polymarket's markets, and for the Fed pairs, the mapping encoded a threshold value.</p>
+
+  <p>I had set that threshold by reading the market prices.</p>
+
+  <p>This is the part that's hard to admit: the scanner's knowledge of the resolution
+  rule was inferred from the very prices it was supposed to be auditing. Kalshi's
+  book said the December meeting outcome was most likely X, so I mapped the contract
+  to X. The market, as usual, knew more than I did — the actual pre-meeting bound
+  was 25 basis points lower, one of the tickers I matched was a different contract
+  entirely (a 75bp-hike contract, not the 50bp one I thought), and the "arbitrage
+  spreads" the scanner was logging were the mapping's own shadow. The signals
+  weren't disagreements between two venues. They were one venue disagreeing with
+  my spreadsheet.</p>
+
+  <p>Nine percent edges on Fed markets with nobody else noticing should have been the
+  tell. Markets that fat don't stay open; they get arbed into the ground in seconds.
+  I had a rationalization ready — prediction markets are young, liquidity is thin,
+  maybe the big players just don't watch these pairs. A 9% riskless return in a
+  regulated market is not a thin-liquidity phenomenon. It's a you-made-a-mistake
+  phenomenon.</p>
+
+  <h2>The catch</h2>
+
+  <p>What actually caught it was boring: book depth. Before amplifying the signals
+  to Twitter and Telegram, I looked at how many contracts were actually available
+  at the quoted prices. A real arbitrage has adversaries — market makers who
+  compete the gap away. These books were empty in exactly the way you'd expect if
+  the prices meant something different than I thought.</p>
+
+  <p>So I checked the primary source. Forty minutes on federalreserve.gov later: the
+  bound was 4.00%, not the 4.25% I had encoded. Both Fed pairs were mis-mapped.
+  All 24 signals were artifacts.</p>
+
+  <h2>The purge</h2>
+
+  <p>I did the only thing that made sense with a log whose entire selling point is
+  that it never lies: I emptied it. Quarantined the 24 phantom signals to a dated
+  archive folder (they're still there, labeled, in the repo — receipts over claims
+  includes the embarrassing receipts), purged them from the data lake, deleted the
+  32 tweets that had already gone out, re-audited both Fed pairs against the Fed's
+  actual statement, and re-mapped them by hand. Same day.</p>
+
+  <p>The process rule that came out of it, now written at the top of the audit
+  checklist:</p>
+
+  <blockquote>Resolution audits verify facts against the primary source. Never infer a resolution rule from prices. Prices are what you're auditing.</blockquote>
+
+  <p>If that rule sounds obvious — it is. Every calibration failure is obvious in
+  retrospect. The scanner now has the rule in code review, not just in my head,
+  which is where obvious rules go to be forgotten.</p>
+
+  <h2>The next day</h2>
+
+  <p>Twenty-four hours later, an NFL Sunday, the corrected scanner logged its first
+  real receipt: Eagles–Cardinals, late fourth quarter, YES at 51¢ on Kalshi plus
+  NO at 30¢ on Polymarket — an 81¢ package for a guaranteed dollar, about 1,200
+  contracts deep, while Arizona was completing a comeback that had one venue
+  pricing the game ten points differently than the other. Real arbitrage looks
+  completely different from phantom arbitrage. It's narrower. It's deeper. It
+  closes while you're watching it. The fake stuff was fat, lazy, and eternal —
+  which is exactly how I should have known.</p>
+
+  <p>The scanner is public, the log is public, and the 24 fake signals are public
+  too, in their quarantine folder. That's the point of the exercise: in a product
+  whose only claim is that the receipts are real, the most valuable receipt of
+  all was the one that proved the log could be wrong — and that the purge
+  machinery worked.</p>
+
+  <hr/>
+
+  <div class="foot">
+    SpreadRadar is live: <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a><br/>
+    Source (MIT): <a href="https://github.com/danaszova/spreadradar">github.com/danaszova/spreadradar</a><br/>
+    Quarantined signals: <a href="https://github.com/danaszova/spreadradar/tree/main/quarantine/2026-12-04-phantom-fed-signals">quarantine/2026-12-04-phantom-fed-signals</a>
+  </div>
+</main>
+</body>
+</html>
