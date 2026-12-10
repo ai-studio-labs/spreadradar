@@ -10,7 +10,10 @@ export interface KalshiMarket {
   title: string
   yes_sub_title?: string
   no_sub_title?: string
-  status: string // 'active' | 'closed' | 'settled' | ...
+  status: string // 'active' | 'closed' | 'settled' | 'finalized' | ...
+  /** 'yes' | 'no' once the market has finalized. */
+  result?: string
+  expiration_value?: string
   market_type: string // 'binary' | ...
   close_time: string
   expected_expiration_time?: string

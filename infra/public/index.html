@@ -40,6 +40,11 @@
     td { padding: .55rem .6rem; border-bottom: 1px solid #171d29; }
     tr:hover td { background: #11161f; }
     .edge { color: #4ade80; font-weight: bold; }
+    .ok { color: #3fb950; font-weight: bold; white-space: nowrap; }
+    .faq { margin-top: 3rem; border-top: 1px solid #232b3a; padding-top: 1.5rem; }
+    .faq h3 { font-size: .95rem; color: #fff; margin: 1.6rem 0 .4rem; }
+    .faq p { font-size: .85rem; color: #8b94a7; line-height: 1.8; margin: 0 0 .8rem; }
+    .faq a { color: #e84142; }
     .id { color: #56607255; font-size: .7rem; }
     .empty { background: #131822; border: 1px solid #232b3a; border-radius: 8px; padding: 2rem; text-align: center; color: #8b94a7; }
     .foot { margin-top: 2rem; color: #566072; font-size: .72rem; line-height: 1.6; }
@@ -55,9 +60,25 @@
   <div class="stats">
     <div class="stat"><div class="n" id="total">–</div><div class="l">signals logged</div></div>
     <div class="stat"><div class="n" id="best">–</div><div class="l">best net edge</div></div>
+    <div class="stat"><div class="n" id="settled">–</div><div class="l">packages settled at $1.00</div></div>
     <div class="stat"><div class="n" id="updated">–</div><div class="l">last updated (UTC)</div></div>
   </div>
   <div id="content"><div class="empty">loading…</div></div>
+
+  <div class="faq">
+    <h3>Is this real?</h3>
+    <p>Every entry is written to an immutable store at detection time, before anything else touches it.
+    Settled events show the outcome: each two-leg package paid exactly $1.00, as priced. The scanner once
+    logged 24 fake signals — they're preserved, labeled, in the
+    <a href="https://github.com/danaszova/spreadradar/tree/main/quarantine/2026-12-04-phantom-fed-signals">repo's quarantine folder</a>.</p>
+    <h3>Can I trade these?</h3>
+    <p>Detection-only. Executing requires accounts on both venues, and Polymarket restricts US persons.
+    Free alerts are delayed 30 minutes by design; the log itself is the product.</p>
+    <h3>Why do edges appear during games?</h3>
+    <p>In-game odds move fast, and one venue reprices before the other. Most spreads last minutes and close
+    while you're watching — that's why they're logged with timestamps.</p>
+  </div>
+
   <div class="foot">
     Detection-only scanner. An entry means both venues were simultaneously quotable at the listed
     prices for the same event with matched resolution rules — not that anyone traded it.
@@ -74,6 +95,7 @@
       document.getElementById('best').textContent = log.signals.length
         ? (Math.max(...log.signals.map(s => s.netEdgePct)) * 100).toFixed(1) + '%' : '–';
       document.getElementById('updated').textContent = log.generatedAt.slice(11, 19);
+      document.getElementById('settled').textContent = log.signals.filter(s => s.settlement).length;
       const el = document.getElementById('content');
       if (!log.signals.length) {
         el.innerHTML = '<div class="empty">Scanner is live and watching — no cross-venue edge above threshold yet. Every quiet minute is still logged.</div>';
@@ -87,10 +109,11 @@
         <td>NO ${s.expensiveVenue} @ ${s.expensiveNoAsk.toFixed(3)}</td>
         <td>$${s.netCost.toFixed(3)}</td>
         <td>${s.estContracts.toLocaleString()} ct</td>
+        <td>${s.settlement ? `<span class="ok" title="two-leg package paid $1.00 as priced · edge $${s.settlement.edgePerPackageUsd.toFixed(3)}/pkg">✓ $1.00</span>` : '—'}</td>
         <td class="id">${s.signalId}</td>
       </tr>`).join('');
       el.innerHTML = `<table><thead><tr>
-        <th>detected (UTC)</th><th>event</th><th>net edge</th><th>leg 1</th><th>leg 2</th><th>cost</th><th>depth</th><th>signal</th>
+        <th>detected (UTC)</th><th>event</th><th>net edge</th><th>leg 1</th><th>leg 2</th><th>cost</th><th>depth</th><th>outcome</th><th>signal</th>
       </tr></thead><tbody>${rows}</tbody></table>`;
     } catch (e) {
       document.getElementById('content').innerHTML =

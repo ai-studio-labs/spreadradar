@@ -1,6 +1,8 @@
 import type { TickStore } from '@spreadradar/storage'
+import { KalshiClient } from '@spreadradar/kalshi-client'
 import { decidePendingSends } from './decide.js'
 import { buildPublicLog, type PublicLog } from './public-log.js'
+import { fetchSettlements } from './settlements.js'
 import { formatAlert, TelegramClient } from './telegram.js'
 import { formatTweet } from './x.js'
 
@@ -113,7 +115,13 @@ export async function runAlertCycle(
   }
 
   if (extras.publishPublicLog) {
-    await extras.publishPublicLog(buildPublicLog(signals))
+    let settlements
+    try {
+      settlements = await fetchSettlements(new KalshiClient(), signals)
+    } catch (error) {
+      console.error('settlement fetch failed (cycle continues):', error instanceof Error ? error.message : error)
+    }
+    await extras.publishPublicLog(buildPublicLog(signals, settlements))
   }
 
   return { paidSent, freeSent, xSent, pending }
