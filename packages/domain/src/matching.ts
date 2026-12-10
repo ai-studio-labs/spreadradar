@@ -188,8 +188,10 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'tie -> 50/50 both sides (PM "resolve 50-50"; Kalshi "resolve to $0.50 for each team"). Residual basis risk: ' +
         'postponement handling (Kalshi 48h then fair-price; PM per its sports policy).',
     },
-    notes: 'Monday Night Football — highest-volume NFL window of the week.',
-    active: true,
+    notes:
+      'Monday Night Football — highest-volume NFL window of the week. RETIRED 2026-12-09: game ' +
+      'played Dec 7 (SEA won); pair finalized. Kept for audit history.',
+    active: false,
   },
   {
     eventKey: 'NFL-BUF-NE-2026-12-06',
@@ -252,6 +254,106 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes: 'Sunday late window. Retired 2026-12-06 after kickoff; kept for audit history.',
     active: false,
+  },
+  {
+    eventKey: 'NFL-MIN-NE-2026-12-10',
+    kalshiTicker: 'KXNFLGAME-26DEC10MINNE-MIN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xe629dd80d1b1dec48977193342f18153290d5e65994a4091c3dcc8e08e0c811e',
+    polymarketYesTokenId: '93507200467508695532184759035103076265159585836897058390953546488743883827030',
+    polymarketYesLabel: 'Vikings',
+    resolutionSource: 'Official NFL game result (Vikings at Patriots, Dec 10 2026 8:15pm ET)',
+    closeTime: '2026-12-11T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API re-verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes:
+        'Same template as NFL-KC-LAR-2026-12-03 (verbatim-verified): YES on team win, OT included, tie -> 50/50 ' +
+        'both sides. PM resolutionSource = https://www.nfl.com/scores (official NFL). Kalshi close_time is ' +
+        'kickoff+48h (12-13T01:15Z), PM endDate = kickoff (12-11T01:15Z) — close-time mismatch noted, quotes ' +
+        'are live-fetched so no mapping risk. Postponement handling residual risk as with all NFL pairs.',
+    },
+    notes: 'Thursday Night Football. Earliest activation of the new slate.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-IND-PHI-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13INDPHI-IND',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x63a6fca034ab41b293b0c8cf559e77d3d99ec1a0a31e654a0d4d29f650c607d2',
+    polymarketYesTokenId: '55102697130115676455941584203860612887601267177286252308092712158196558214495',
+    polymarketYesLabel: 'Colts',
+    resolutionSource: 'Official NFL game result (Colts at Eagles, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API re-verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes:
+        'Same verbatim-verified template. PM resolutionSource = nfl.com/scores. PHI was a 4-receipt game in the ' +
+        'Dec 6 slate (big in-game swings) — high-value window. Kalshi close kickoff+48h; PM endDate = kickoff.',
+    },
+    notes: 'Saturday 1pm ET window.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-KC-CIN-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13KCCIN-KC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xde117c51eb8ff1616aaa342097bba0fd6f1eed48430089b33c64dd94cb31d000',
+    polymarketYesTokenId: '29269529855311424032846575335606338736207519773448856716077241799930190266637',
+    polymarketYesLabel: 'Chiefs',
+    resolutionSource: 'Official NFL game result (Chiefs at Bengals, Dec 13 2026 4:25pm ET)',
+    closeTime: '2026-12-13T21:25:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API re-verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes: 'Same verbatim-verified template. PM resolutionSource = nfl.com/scores. Marquee matchup — expect deep books.',
+    },
+    notes: 'Saturday late window.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-NYG-SEA-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13NYGSEA-NYG',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x855c5e9891f1c69e993f50066613961b62df7383539c290e74c2fdcab7baaf0d',
+    polymarketYesTokenId: '62210370002560441532035031303171861372604807828333863321731921875512010910221',
+    polymarketYesLabel: 'Giants',
+    resolutionSource: 'Official NFL game result (Giants at Seahawks, Dec 13 2026 4:25pm ET)',
+    closeTime: '2026-12-13T21:25:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API re-verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes: 'Same verbatim-verified template. PM resolutionSource = nfl.com/scores.',
+    },
+    notes: 'Saturday late window, second pair.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-BUF-GB-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13BUFGB-BUF',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x1a0f78871f68ffdc6f656cac9d20d897d2167f5dea3778141c37e4a3a1d30f4b',
+    polymarketYesTokenId: '99760537305283869253059957458091191856807226163962376546899121330269908022620',
+    polymarketYesLabel: 'Bills',
+    resolutionSource: 'Official NFL game result (Bills at Packers, Dec 13 2026 8:20pm ET)',
+    closeTime: '2026-12-14T01:20:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API re-verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes:
+        'Same verbatim-verified template. PM resolutionSource = nfl.com/scores. NOTE: Kalshi close_time ' +
+        '(12-16T01:20Z = kickoff+48h) vs PM endDate (12-14T01:20Z = kickoff) differ by 48h — same game, ' +
+        'post-kickoff quotes come from Kalshi leg + PM CLOB (PM endDate is metadata; in-game PM quotes ' +
+        'confirmed live on the Dec 6-7 games, receipts #1-8).',
+    },
+    notes: 'Sunday night primetime. BUF produced receipts in both prior slates.',
+    active: true,
   },
 ]
 
