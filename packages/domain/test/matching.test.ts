@@ -3,6 +3,7 @@ import {
   assertArbitrable,
   CURATED_PAIRS,
   isMatchCandidate,
+  isPairPollable,
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
 } from '../src/matching.js'
@@ -85,5 +86,37 @@ describe('CURATED_PAIRS', () => {
       expect(eventKeys.has(entry.eventKey)).toBe(false)
       eventKeys.add(entry.eventKey)
     }
+  })
+})
+
+describe('isPairPollable', () => {
+  const baseEntry = {
+    eventKey: 'TEST-1',
+    kalshiTicker: 'KXTEST',
+    kalshiSide: 'YES' as const,
+    polymarketConditionId: '0x0',
+    polymarketYesTokenId: '1',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'test',
+    closeTime: '2026-12-10T01:00:00Z',
+    resolutionAudit: { audited: true, auditor: 't', auditedAt: '2026-12-01T00:00:00Z', notes: 't' },
+    notes: 't',
+    active: true,
+  }
+
+  it('polls an active pair inside its trading window', () => {
+    expect(isPairPollable(baseEntry, new Date('2026-12-10T12:00:00Z'))).toBe(true)
+  })
+
+  it('still polls during the 48h post-tip trading window (closeTime + 40h)', () => {
+    expect(isPairPollable(baseEntry, new Date('2026-12-11T17:00:00Z'))).toBe(true)
+  })
+
+  it('stops polling after the retirement grace (closeTime + 56h)', () => {
+    expect(isPairPollable(baseEntry, new Date('2026-12-12T10:00:00Z'))).toBe(false)
+  })
+
+  it('never polls a manually-retired pair', () => {
+    expect(isPairPollable({ ...baseEntry, active: false }, new Date('2026-12-10T12:00:00Z'))).toBe(false)
   })
 })

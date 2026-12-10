@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { CURATED_PAIRS } from '@spreadradar/domain'
+import { CURATED_PAIRS, isPairPollable } from '@spreadradar/domain'
 import { LocalJsonlTickStore } from '@spreadradar/storage'
 import { formatTickLine, newTickDeps, runTickCycle } from './core.js'
 
@@ -22,7 +22,7 @@ let running = true
 async function main(): Promise<void> {
   const store = new LocalJsonlTickStore(DATA_DIR)
   const deps = newTickDeps()
-  const pairCount = CURATED_PAIRS.filter((entry) => entry.active).length
+  const pairCount = CURATED_PAIRS.filter((entry) => isPairPollable(entry)).length
 
   console.log(
     `SpreadRadar poller — ${pairCount} pairs, every ~${INTERVAL_MS / 1000}s (±${JITTER_PCT * 100}%), data: ${DATA_DIR}`,

@@ -1,6 +1,7 @@
 import {
   assertArbitrable,
   CURATED_PAIRS,
+  isPairPollable,
   detectArb,
   defaultFeeModels,
   type ArbSignal,
@@ -36,7 +37,7 @@ export function newTickDeps(): TickDeps {
 }
 
 export async function runTick(deps: TickDeps): Promise<TickRecord[]> {
-  const activePairs = CURATED_PAIRS.filter((entry) => entry.active)
+  const activePairs = CURATED_PAIRS.filter((entry) => isPairPollable(entry))
   return Promise.all(activePairs.map((entry) => tickPair(entry, deps)))
 }
 

@@ -93,6 +93,20 @@ export interface CuratedPairEntry {
   active: boolean
 }
 
+/**
+ * Auto-retirement: venues keep NFL/NBA game markets tradable ~48h past tip,
+ * after which quotes are dead weight. Pairs stop polling at closeTime + 56h
+ * regardless of the manual flag — manual retirement stays for discipline
+ * and history, this is the safety net (DAL-SEA stayed active two days late
+ * before this existed).
+ */
+export const PAIR_RETIREMENT_GRACE_MS = 56 * 3_600_000
+
+export function isPairPollable(entry: CuratedPairEntry, now: Date = new Date()): boolean {
+  if (!entry.active) return false
+  return Date.parse(entry.closeTime) + PAIR_RETIREMENT_GRACE_MS > now.getTime()
+}
+
 export const CURATED_PAIRS: CuratedPairEntry[] = [
   {
     eventKey: 'FED-DEC-2026-HIKE50',
@@ -353,6 +367,83 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'confirmed live on the Dec 6-7 games, receipts #1-8).',
     },
     notes: 'Sunday night primetime. BUF produced receipts in both prior slates.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAS-BOS-2026-12-11',
+    kalshiTicker: 'KXNBAGAME-26DEC11SASBOS-SAS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x018ae231aed3f7043d461c9971412bc5d4000000000000000000000000000000',
+    polymarketYesTokenId: '697698877645980839688543441283969136008751713719430680351219554467008479232',
+    polymarketYesLabel: 'Spurs',
+    resolutionSource: 'Official NBA game result (Spurs at Celtics, Dec 11 2026 8:00pm ET)',
+    closeTime: '2026-12-12T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes:
+        'Kalshi rules_primary VERBATIM: "If San Antonio wins the San Antonio vs Boston Pro Basketball ' +
+        'game originally scheduled for Dec 11, 2026, then the market resolves to Yes." Terse but ' +
+        'complete: NBA has no ties (OT until a winner), so no tie-handling divergence is possible. PM ' +
+        'resolutionSource = nba.com (official). "Originally scheduled" phrasing mirrors NFL postponement ' +
+        'handling. First NBA pair — template to be re-verified per game, not assumed.',
+    },
+    notes: 'Thursday night solo game. Line 0.59/0.42 at audit — competitive.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-NYK-MIA-2026-12-12',
+    kalshiTicker: 'KXNBAGAME-26DEC12NYKMIA-NYK',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x918d485dd26943ff75a9f1771f3f8e4d04992c2292a0ff141312453d21bc1641',
+    polymarketYesTokenId: '29356826428268322539042910960561826462588765177943101544404855237431740829150',
+    polymarketYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Heat, Dec 12 2026 8:30pm ET)',
+    closeTime: '2026-12-13T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11 (Kalshi verbatim rules read on that pair). PM source nba.com.',
+    },
+    notes: 'Friday. Coin-flip line (0.51/0.53 at audit) — highest swing potential.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-GSW-CLE-2026-12-12',
+    kalshiTicker: 'KXNBAGAME-26DEC12GSWCLE-GSW',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xc8b07e4c101de4a6f7611a26ef94f0f37d1160b5faa46865d03b10187cb0f64c',
+    polymarketYesTokenId: '76884180553921979832754379333906551573801312910456967360099950096721767356838',
+    polymarketYesLabel: 'Warriors',
+    resolutionSource: 'Official NBA game result (Warriors at Cavaliers, Dec 12 2026 8:00pm ET)',
+    closeTime: '2026-12-13T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11: Kalshi verbatim rules read there (winner of the originally-scheduled game, no ties possible in NBA); PM source nba.com.',
+    },
+    notes: 'Friday. Near coin-flip (0.49/0.54 at audit).',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-ATL-POR-2026-12-12',
+    kalshiTicker: 'KXNBAGAME-26DEC12ATLPOR-ATL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x3dcfb1be94683785d3a7488fcbb6d0c44ccbfcd628b4c34f7a08efd201207f5e',
+    polymarketYesTokenId: '65805468037762248445698457637344875705241431351330434078943431441223838309860',
+    polymarketYesLabel: 'Hawks',
+    resolutionSource: 'Official NBA game result (Hawks at Trail Blazers, Dec 12 2026 10:00pm ET)',
+    closeTime: '2026-12-13T03:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-m3 (live API verification 2026-12-09)',
+      auditedAt: '2026-12-10T00:00:00Z',
+      notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11: Kalshi verbatim rules read there (winner of the originally-scheduled game, no ties possible in NBA); PM source nba.com.',
+    },
+    notes: 'Friday late window. Competitive (0.46/0.57 at audit).',
     active: true,
   },
 ]

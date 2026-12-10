@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>notes — ailabs</title>
+  <meta name="description" content="Build notes from ailabs: receipts over claims, written in public." />
+  <meta property="og:title" content="ailabs — notes" />
+  <meta property="og:description" content="Build notes from a small technology house. Receipts over claims." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="canonical" href="https://ailabs.it.com/notes/" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 720px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2rem; }
+    .card {
+      display: block; text-decoration: none;
+      background: #131822; border: 1px solid #232b3a; border-radius: 10px;
+      padding: 1.25rem 1.4rem; margin-bottom: 1rem; transition: border-color .15s;
+    }
+    .card:hover { border-color: #e84142; }
+    .name { color: #fff; font-size: 1.05rem; font-weight: 600; }
+    .desc { color: #8b94a7; font-size: .9rem; line-height: 1.7; margin: .6rem 0; }
+    .url { color: #566072; font-size: .8rem; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com">← ailabs</a>
+  <h1>notes</h1>
+  <div class="meta">build notes, in public · receipts over claims</div>
+
+  <a class="card" href="/notes/my-arbitrage-scanner-logged-24-fake-signals.html">
+    <div class="name">My arbitrage scanner logged 24 fake signals</div>
+    <div class="desc">
+      A cross-venue prediction-market scanner logged 24 phantom arbitrage signals.
+      All of them were mapping artifacts — the resolution rule had been inferred from
+      the very prices it was auditing. On the purge, and the rule that came out of it.
+    </div>
+    <div class="url">December 2026 · 4 min →</div>
+  </a>
+</main>
+</body>
+</html>

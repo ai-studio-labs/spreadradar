@@ -17,6 +17,7 @@ export {
   assertArbitrable,
   CURATED_PAIRS,
   isMatchCandidate,
+  isPairPollable,
   MATCH_THRESHOLD,
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
