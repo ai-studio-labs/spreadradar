@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { KalshiPerContractFeeModel, ZeroFeeModel } from '../src/fees.js'
+import {
+  defaultFeeModels,
+  KalshiMakerFeeModel,
+  KalshiPerContractFeeModel,
+  PolymarketTakerFeeModel,
+  takerPackageCost,
+  ZeroFeeModel,
+} from '../src/fees.js'
 import { detectArb } from '../src/spread.js'
 import type { MatchedPair, NormalizedQuote, ResolutionAudit, Venue } from '../src/types.js'
 
@@ -155,12 +162,61 @@ describe('detectArb', () => {
   })
 })
 
-describe('KalshiPerContractFeeModel (placeholder)', () => {
-  it('charges the raw schedule rate with no per-contract round-up', () => {
+describe('KalshiPerContractFeeModel (verified taker schedule)', () => {
+  it('charges 0.07 * P * (1 - P) with no per-contract round-up', () => {
     const model = new KalshiPerContractFeeModel()
-    expect(model.costPerContract('YES', 0.5)).toBeCloseTo(0.004375, 6)
-    expect(model.costPerContract('YES', 0.01)).toBeCloseTo(0.00017325, 8)
+    expect(model.costPerContract('YES', 0.5)).toBeCloseTo(0.0175, 6)
+    expect(model.costPerContract('NO', 0.3)).toBeCloseTo(0.0147, 6)
+    expect(model.costPerContract('YES', 0.01)).toBeCloseTo(0.000693, 8)
     expect(model.costPerContract('YES', 0)).toBe(0)
     expect(model.costPerContract('YES', 1)).toBe(0)
+  })
+})
+
+describe('KalshiMakerFeeModel', () => {
+  it('charges the 0.0175 sports maker rate', () => {
+    const model = new KalshiMakerFeeModel()
+    expect(model.costPerContract('YES', 0.5)).toBeCloseTo(0.004375, 6)
+    expect(model.costPerContract('NO', 0.3)).toBeCloseTo(0.003675, 6)
+  })
+})
+
+describe('PolymarketTakerFeeModel', () => {
+  it('charges the 0.05 sports taker curve and supports lower category rates', () => {
+    const sports = new PolymarketTakerFeeModel()
+    expect(sports.costPerContract('YES', 0.5)).toBeCloseTo(0.0125, 6)
+    expect(sports.costPerContract('YES', 0.63)).toBeCloseTo(0.011655, 8)
+    expect(sports.costPerContract('YES', 0)).toBe(0)
+    expect(sports.costPerContract('YES', 1)).toBe(0)
+
+    const culture = new PolymarketTakerFeeModel(0.01)
+    expect(culture.costPerContract('YES', 0.5)).toBeCloseTo(0.0025, 6)
+  })
+})
+
+describe('defaultFeeModels + takerPackageCost', () => {
+  it('prices a 7% gross TNF spread at 4.36% net of taker fees on both venues', () => {
+    const models = defaultFeeModels()
+    expect(models.kalshi).toBeInstanceOf(KalshiPerContractFeeModel)
+    expect(models.polymarket).toBeInstanceOf(PolymarketTakerFeeModel)
+
+    // Live receipt sig_067ea9b77d517250: YES Polymarket @ 0.63 + NO Kalshi @ 0.30
+    const priced = takerPackageCost({
+      cheapVenue: 'polymarket',
+      expensiveVenue: 'kalshi',
+      cheapYesAsk: 0.63,
+      expensiveNoAsk: 0.3,
+    })
+    expect(priced.fees).toBeCloseTo(0.0264, 4)
+    expect(priced.netCost).toBeCloseTo(0.9564, 4)
+    expect(priced.netEdgePct).toBeCloseTo(0.0436, 4)
+  })
+
+  it('detectArb with defaultFeeModels suppresses 3% gross spreads that net < 2.5%', () => {
+    // gross cost 0.97 -> 3% gross; taker fees ~2.64c leave only ~0.36% net
+    const pair = makePair({ bidPrice: 0.34, askPrice: 0.66 }, { bidPrice: 0.69, askPrice: 0.7 })
+    expect(detectArb(pair, { feeModels: defaultFeeModels() })).toBeNull()
+    const signal = detectArb(pair, { feeModels: defaultFeeModels(), minNetEdgePct: 0.003 })
+    expect(signal?.netEdgePct).toBeCloseTo(0.0036, 4)
   })
 })

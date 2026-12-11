@@ -1,3 +1,4 @@
+import { takerPackageCost } from '@spreadradar/domain'
 import type { StoredSignal } from '@spreadradar/storage'
 import type { SettlementInfo } from './settlements.js'
 
@@ -6,6 +7,10 @@ export interface PublicLogEntry {
   signalId: string
   eventKey: string
   netEdgePct: number
+  /** Recomputed under the verified Dec 10 taker schedule (Kalshi 0.07, Polymarket sports 0.05). */
+  takerFees: number
+  takerNetCost: number
+  takerNetEdgePct: number
   cheapVenue: string
   expensiveVenue: string
   cheapYesAsk: number
@@ -34,10 +39,14 @@ export function buildPublicLog(
   const entries = signals
     .map((stored): PublicLogEntry => {
       const { signal } = stored
+      const taker = takerPackageCost(signal.direction)
       return {
         signalId: signal.signalId,
         eventKey: signal.eventKey,
         netEdgePct: signal.netEdgePct,
+        takerFees: taker.fees,
+        takerNetCost: taker.netCost,
+        takerNetEdgePct: taker.netEdgePct,
         cheapVenue: signal.direction.cheapVenue,
         expensiveVenue: signal.direction.expensiveVenue,
         cheapYesAsk: signal.direction.cheapYesAsk,

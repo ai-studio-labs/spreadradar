@@ -71,6 +71,12 @@
     Settled events show the outcome: each two-leg package paid exactly $1.00, as priced. The scanner once
     logged 24 fake signals — they're preserved, labeled, in the
     <a href="https://github.com/danaszova/spreadradar/tree/main/quarantine/2026-12-04-phantom-fed-signals">repo's quarantine folder</a>.</p>
+    <h3>How are fees calculated?</h3>
+    <p>Alerts require at least 2.5% net after full <strong>taker</strong> fees on both legs: Kalshi
+    0.07 × P × (1−P) (per-order cent round-up omitted) and Polymarket sports 0.05 × P × (1−P).
+    Earlier receipts were logged under an older estimate (Kalshi maker rate, zero Polymarket fee);
+    where they differ, the verified taker net is shown underneath. Resting a limit order on Kalshi
+    (maker) pays 0.0175 × P × (1−P), keeping more of the spread at the cost of fill risk.</p>
     <h3>Can I trade these?</h3>
     <p>Detection-only. Executing requires accounts on both venues, and Polymarket restricts US persons.
     Free alerts are delayed 30 minutes by design; the log itself is the product.</p>
@@ -105,7 +111,11 @@
       const rows = log.signals.map(s => `<tr>
         <td>${s.detectedAt.slice(0, 16).replace('T', ' ')}</td>
         <td>${s.eventKey}</td>
-        <td class="edge">${(s.netEdgePct * 100).toFixed(1)}%</td>
+        <td class="edge">${(s.netEdgePct * 100).toFixed(1)}%${
+          Math.abs(s.netEdgePct - s.takerNetEdgePct) > 0.0005
+            ? `<div style="font-weight:normal;font-size:.7rem;color:#8b94a7" title="recomputed at full taker rates on both legs">taker: ${(s.takerNetEdgePct * 100).toFixed(1)}%</div>`
+            : ''
+        }</td>
         <td>YES ${s.cheapVenue} @ ${s.cheapYesAsk.toFixed(3)}</td>
         <td>NO ${s.expensiveVenue} @ ${s.expensiveNoAsk.toFixed(3)}</td>
         <td>$${s.netCost.toFixed(3)}</td>

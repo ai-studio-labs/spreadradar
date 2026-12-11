@@ -7,7 +7,14 @@ export type {
   ResolutionAudit,
   Venue,
 } from './types.js'
-export { defaultFeeModels, KalshiPerContractFeeModel, ZeroFeeModel } from './fees.js'
+export {
+  defaultFeeModels,
+  KalshiMakerFeeModel,
+  KalshiPerContractFeeModel,
+  PolymarketTakerFeeModel,
+  takerPackageCost,
+  ZeroFeeModel,
+} from './fees.js'
 export type { FeeModel } from './fees.js'
 export { detectArb } from './spread.js'
 export type { DetectArbOptions } from './spread.js'
