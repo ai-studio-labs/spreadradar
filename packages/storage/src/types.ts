@@ -1,12 +1,21 @@
 import type { ArbSignal } from '@spreadradar/domain'
 
 /** One scanner observation for one curated pair — the atomic unit of the data lake. */
+export interface TickLeg {
+  marketId: string
+  bid: number
+  ask: number
+  /** Contracts resting at the best bid/ask; omitted when the venue feed lacks sizes. */
+  bidSize?: number
+  askSize?: number
+}
+
 export interface TickRecord {
   type: 'tick'
   ts: string // ISO-8601 capture time
   eventKey: string
-  kalshi: { marketId: string; bid: number; ask: number }
-  polymarket: { marketId: string; bid: number; ask: number }
+  kalshi: TickLeg
+  polymarket: TickLeg
   signal: ArbSignal | null
   note?: string
 }

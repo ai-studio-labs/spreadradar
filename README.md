@@ -4,6 +4,7 @@
 
 **Cross-venue arbitrage scanner for [Kalshi](https://kalshi.com) × [Polymarket](https://polymarket.com)**
 
+[![CI](https://github.com/danaszova/spreadradar/actions/workflows/ci.yml/badge.svg)](https://github.com/danaszova/spreadradar/actions/workflows/ci.yml)
 [![Live Receipts](https://img.shields.io/badge/Receipts-Live-e84142.svg?style=flat-square)](https://spreadradar.ailabs.it.com)
 [![Telegram](https://img.shields.io/badge/Telegram-Free%20Alerts-26A5E4.svg?style=flat-square&logo=telegram)](https://t.me/spreadradarmonster_free)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)

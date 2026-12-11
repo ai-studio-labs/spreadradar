@@ -118,8 +118,20 @@ async function tickPair(entry: CuratedPairEntry, deps: TickDeps): Promise<TickRe
       type: 'tick',
       ts,
       eventKey: entry.eventKey,
-      kalshi: { marketId: kalshiQuote.marketId, bid: kalshiQuote.bidPrice, ask: kalshiQuote.askPrice },
-      polymarket: { marketId: pmQuote.marketId, bid: pmQuote.bidPrice, ask: pmQuote.askPrice },
+      kalshi: {
+        marketId: kalshiQuote.marketId,
+        bid: kalshiQuote.bidPrice,
+        ask: kalshiQuote.askPrice,
+        bidSize: kalshiQuote.bidSize,
+        askSize: kalshiQuote.askSize,
+      },
+      polymarket: {
+        marketId: pmQuote.marketId,
+        bid: pmQuote.bidPrice,
+        ask: pmQuote.askPrice,
+        bidSize: pmQuote.bidSize,
+        askSize: pmQuote.askSize,
+      },
       signal,
       note: signal ? undefined : 'no arb above threshold (or unusable book side)',
     }
