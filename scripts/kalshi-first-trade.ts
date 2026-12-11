@@ -1,0 +1,211 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  KalshiClient,
+  KALSHI_DEMO_BASE_URL,
+  KALSHI_PROD_BASE_URL,
+} from '@spreadradar/kalshi-client'
+
+/**
+ * Standalone first-trade CLI — deliberately independent of apps/executor.
+ *
+ *   npx tsx scripts/kalshi-first-trade.ts preview --ticker KXNBAGAME-26DEC12NYKMIA-NYK --side YES --price 0.46 --count 5
+ *   npx tsx scripts/kalshi-first-trade.ts place   --ticker KXNBAGAME-26DEC12NYKMIA-NYK --side YES --price 0.46 --count 5 --confirm
+ *   npx tsx scripts/kalshi-first-trade.ts cancel  --ticker KXNBAGAME-26DEC12NYKMIA-NYK --order-id <id>
+ *
+ * Defaults to --env demo (fake money). Pass --env prod for real money.
+ * Hard caps on place: 1..20 contracts, price 0.02..0.98, notional <= $10.00, --confirm required.
+ */
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const MAX_CONTRACTS = 20
+const MAX_NOTIONAL_USD = 10
+
+interface CliArgs {
+  command: string
+  ticker?: string
+  side: 'YES' | 'NO'
+  price?: number
+  count?: number
+  env: 'demo' | 'prod'
+  orderId?: string
+  confirm: boolean
+}
+
+function parseArgs(argv: string[]): CliArgs {
+  const [command = 'preview', ...rest] = argv
+  const flags = new Map<string, string | boolean>()
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i]!
+    if (!token.startsWith('--')) throw new Error(`unexpected argument: ${token}`)
+    const key = token.slice(2)
+    const next = rest[i + 1]
+    if (next === undefined || next.startsWith('--')) {
+      flags.set(key, true)
+    } else {
+      flags.set(key, next)
+      i++
+    }
+  }
+  const side = String(flags.get('side') ?? 'YES').toUpperCase()
+  if (side !== 'YES' && side !== 'NO') throw new Error('--side must be YES or NO')
+  const env = String(flags.get('env') ?? 'demo')
+  if (env !== 'demo' && env !== 'prod') throw new Error('--env must be demo or prod')
+  return {
+    command,
+    ticker: flags.get('ticker') as string | undefined,
+    side,
+    price: flags.has('price') ? Number(flags.get('price')) : undefined,
+    count: flags.has('count') ? Number(flags.get('count')) : undefined,
+    env,
+    orderId: flags.get('order-id') as string | undefined,
+    confirm: flags.get('confirm') === true,
+  }
+}
+
+function requireTicker(args: CliArgs): string {
+  if (!args.ticker) throw new Error('--ticker is required')
+  return args.ticker
+}
+
+function loadClient(env: 'demo' | 'prod', requireAuth: boolean): KalshiClient {
+  const envPath = path.join(ROOT, 'apps', 'executor', '.env')
+  if (existsSync(envPath)) process.loadEnvFile(envPath)
+
+  const prefix = env === 'demo' ? 'KALSHI_DEMO_' : 'KALSHI_'
+  const keyId = process.env[`${prefix}KEY_ID`]
+  const privateKeyPem = process.env[`${prefix}PRIVATE_KEY_PEM`]?.replace(/\\n/g, '\n')
+  if (requireAuth && (!keyId || !privateKeyPem)) {
+    throw new Error(
+      env === 'demo'
+        ? 'missing KALSHI_DEMO_KEY_ID / KALSHI_DEMO_PRIVATE_KEY_PEM in apps/executor/.env'
+        : 'missing KALSHI_KEY_ID / KALSHI_PRIVATE_KEY_PEM in apps/executor/.env (create a prod key at https://kalshi.com/account/profile)',
+    )
+  }
+  return new KalshiClient({
+    baseUrl: env === 'demo' ? KALSHI_DEMO_BASE_URL : KALSHI_PROD_BASE_URL,
+    keyId,
+    privateKeyPem,
+  })
+}
+
+/** Kalshi fee schedule (verified 2026-12-10): ceil_to_cent(rate * C * P * (1 - P)) per order. */
+function orderFeeDollars(count: number, price: number, isTaker: boolean): number {
+  const rate = isTaker ? 0.07 : 0.0175
+  return Math.ceil(rate * count * price * (1 - price) * 100 - 1e-9) / 100
+}
+
+function bestLevel(levels: Array<[string, string]> | undefined): { price: number; size: number } | null {
+  if (!levels || levels.length === 0) return null
+  let best: { price: number; size: number } | null = null
+  for (const [p, s] of levels) {
+    const price = Number(p)
+    const size = Number(s)
+    if (!best || price > best.price) best = { price, size }
+  }
+  return best
+}
+
+async function printPreview(client: KalshiClient, args: CliArgs, ticker: string): Promise<void> {
+  const [market, book] = await Promise.all([client.getMarket(ticker), client.getOrderbook(ticker)])
+  const yesBid = bestLevel(book.orderbook_fp?.yes_dollars)
+  const noBid = bestLevel(book.orderbook_fp?.no_dollars)
+  const yesAsk = noBid ? { price: 1 - noBid.price, size: noBid.size } : null
+  const noAsk = yesBid ? { price: 1 - yesBid.price, size: yesBid.size } : null
+
+  console.log(`\nMarket:  ${market.title ?? market.ticker}`)
+  console.log(`Ticker:  ${market.ticker} (${args.env.toUpperCase()})`)
+  console.log(`YES:     bid ${yesBid?.price.toFixed(2) ?? '—'} (${yesBid?.size ?? 0} ct) / ask ${yesAsk?.price.toFixed(2) ?? '—'} (${yesAsk?.size ?? 0} ct)`)
+  console.log(`NO:      bid ${noBid?.price.toFixed(2) ?? '—'} (${noBid?.size ?? 0} ct) / ask ${noAsk?.price.toFixed(2) ?? '—'} (${noAsk?.size ?? 0} ct)`)
+
+  if (args.price !== undefined && args.count !== undefined) {
+    const ask = args.side === 'YES' ? yesAsk : noAsk
+    const isTaker = ask !== null && args.price >= ask.price
+    const cost = args.count * args.price
+    const fee = orderFeeDollars(args.count, args.price, isTaker)
+    const payout = args.count * 1
+    console.log(`\nOrder:   BUY ${args.count} ${args.side} @ $${args.price.toFixed(2)} limit`)
+    console.log(`Style:   ${isTaker ? 'TAKER (crosses the spread immediately)' : 'MAKER (rests on the book until matched)'}`)
+    console.log(`Cost:    $${cost.toFixed(2)} + $${fee.toFixed(2)} fee = $${(cost + fee).toFixed(2)} total debit`)
+    console.log(`Payout:  $${payout.toFixed(2)} if ${args.side} wins → ${payout - cost - fee >= 0 ? '+' : ''}$${(payout - cost - fee).toFixed(2)} net`)
+    console.log(`Max loss: $${(cost + fee).toFixed(2)} if ${args.side} loses`)
+  }
+
+  if (process.env[args.env === 'demo' ? 'KALSHI_DEMO_KEY_ID' : 'KALSHI_KEY_ID']) {
+    const authed = loadClient(args.env, true)
+    const [balance, positions, orders] = await Promise.all([
+      authed.getBalance(),
+      authed.getPositions(),
+      authed.listOrders({ ticker }),
+    ])
+    const pos = positions.find((p) => p.ticker === ticker)
+    console.log(`\nAccount: cash balance $${balance.balanceDollars.toFixed(2)}`)
+    console.log(`Position on ${ticker}: ${pos ? `${pos.positionContracts} ct ($${pos.exposureDollars.toFixed(2)} exposure)` : 'none'}`)
+    if (orders.length > 0) {
+      console.log(`Open orders on ${ticker}: ${orders.map((o) => `${o.order_id} (${o.status})`).join(', ')}`)
+    }
+  }
+  console.log('')
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2))
+  const ticker = args.command === 'help' ? '' : requireTicker(args)
+
+  if (args.command === 'preview') {
+    await printPreview(loadClient(args.env, false), args, ticker)
+    return
+  }
+
+  if (args.command === 'place') {
+    if (!args.confirm) throw new Error('refusing to place an order without --confirm (run preview first)')
+    if (!Number.isInteger(args.count) || args.count < 1 || args.count > MAX_CONTRACTS) {
+      throw new Error(`--count must be an integer between 1 and ${MAX_CONTRACTS}`)
+    }
+    if (args.price === undefined || args.price < 0.02 || args.price > 0.98) {
+      throw new Error('--price must be between 0.02 and 0.98')
+    }
+    if (args.count * args.price > MAX_NOTIONAL_USD) {
+      throw new Error(`notional $${(args.count * args.price).toFixed(2)} exceeds the $${MAX_NOTIONAL_USD} first-trade cap`)
+    }
+    const client = loadClient(args.env, true)
+    await printPreview(client, args, ticker)
+
+    const priceMicro = Math.round(args.price * 10000)
+    const clientOrderId = `srx-first-${args.env}-${ticker}-${args.side}-${priceMicro}`.slice(0, 64)
+    const placed = await client.createOrder({
+      ticker,
+      action: 'buy',
+      side: args.side,
+      type: 'limit',
+      count: args.count,
+      priceDollars: args.price,
+      timeInForce: 'GTC',
+      clientOrderId,
+    })
+    console.log('ORDER ACCEPTED:')
+    console.log(`  orderId:        ${placed.orderId}`)
+    console.log(`  clientOrderId:  ${placed.clientOrderId}`)
+    console.log(`  filled now:     ${placed.fillCount} ct @ avg $${placed.averageFillPriceDollars?.toFixed(4) ?? '—'}`)
+    console.log(`  resting:        ${placed.remainingCount} ct`)
+    if (placed.remainingCount > 0) {
+      console.log(`\nTo cancel the unfilled remainder:\n  npx tsx scripts/kalshi-first-trade.ts cancel --env ${args.env} --ticker ${ticker} --order-id ${placed.orderId}`)
+    }
+    return
+  }
+
+  if (args.command === 'cancel') {
+    if (!args.orderId) throw new Error('--order-id is required')
+    const cancelled = await loadClient(args.env, true).cancelOrder(args.orderId, { marketTicker: ticker })
+    console.log(`Cancelled ${cancelled.orderId}: ${cancelled.cancelledCount} ct canceled`)
+    return
+  }
+
+  throw new Error('unknown command (expected preview, place, or cancel)')
+}
+
+main().catch((error) => {
+  console.error('Error:', error instanceof Error ? error.message : error)
+  process.exitCode = 1
+})
