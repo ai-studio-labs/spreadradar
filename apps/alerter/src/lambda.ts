@@ -104,7 +104,7 @@ export async function handler(): Promise<AlertCycleResult> {
     },
   )
   console.log(
-    `alert cycle: ${result.paidSent} paid, ${result.freeSent} free, ${result.xSent} x, ${result.pending} pending`,
+    `alert cycle: ${result.paidSent} paid, ${result.freeSent} free, ${result.xSent} x, ${result.xSkipped} xSkipped, ${result.pending} pending`,
   )
   return result
 }

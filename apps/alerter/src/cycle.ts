@@ -28,6 +28,7 @@ export interface AlertCycleResult {
   paidSent: number
   freeSent: number
   xSent: number
+  xSkipped: number
   pending: number
 }
 
@@ -47,24 +48,29 @@ export async function runAlertCycle(
   const now = Date.now()
   const cooldownMs = config.alertCooldownMs ?? 0
 
-  // Most recent alert per pair across all channels — drives the cooldown.
-  const lastAlertByPair = new Map<string, number>()
+  // Most recent alert per pair, tracked PER CHANNEL — a delayed free send
+  // must not suppress an instant X post for a fresh dislocation.
+  const lastSentByPair = new Map<string, { paid: number | null; free: number | null; x: number | null }>()
   for (const stored of signals) {
-    for (const sentAt of [
-      stored.dissemination.telegramPaidSentAt,
-      stored.dissemination.telegramFreeSentAt,
-      stored.dissemination.xPostedAt,
-    ]) {
+    const entry = lastSentByPair.get(stored.signal.eventKey) ?? { paid: null, free: null, x: null }
+    const timestamps = [
+      ['paid', stored.dissemination.telegramPaidSentAt],
+      ['free', stored.dissemination.telegramFreeSentAt],
+      ['x', stored.dissemination.xPostedAt],
+    ] as const
+    for (const [channel, sentAt] of timestamps) {
       if (!sentAt) continue
       const ms = Date.parse(sentAt)
       if (!Number.isFinite(ms)) continue
-      lastAlertByPair.set(stored.signal.eventKey, Math.max(lastAlertByPair.get(stored.signal.eventKey) ?? 0, ms))
+      entry[channel] = Math.max(entry[channel] ?? 0, ms)
     }
+    lastSentByPair.set(stored.signal.eventKey, entry)
   }
 
   let paidSent = 0
   let freeSent = 0
   let xSent = 0
+  let xSkipped = 0
   let pending = 0
 
   for (const stored of signals) {
@@ -73,10 +79,16 @@ export async function runAlertCycle(
       now,
       config.freeDelayMs,
       cooldownMs,
-      lastAlertByPair.get(stored.signal.eventKey) ?? null,
+      lastSentByPair.get(stored.signal.eventKey),
     )
-    if (!due.paid && !due.free && !(due.x && extras.xClient)) continue
+    if (!due.paid && !due.free && !due.skipStaleX && !(due.x && extras.xClient)) continue
     pending += 1
+
+    if (due.skipStaleX && extras.xClient) {
+      await store.updateDissemination(stored.signalId, { xSkippedAt: new Date().toISOString() })
+      xSkipped += 1
+      console.log(`X post skipped (stale in-game signal): ${stored.signalId} (${stored.signal.eventKey})`)
+    }
 
     if (due.paid) {
       await telegram.sendMessage(config.paidChannel, formatAlert(stored.signal, { variant: 'instant' }))
@@ -124,5 +136,5 @@ export async function runAlertCycle(
     await extras.publishPublicLog(buildPublicLog(signals, settlements))
   }
 
-  return { paidSent, freeSent, xSent, pending }
+  return { paidSent, freeSent, xSent, xSkipped, pending }
 }

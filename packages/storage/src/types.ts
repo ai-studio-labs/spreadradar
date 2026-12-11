@@ -16,6 +16,8 @@ export interface Dissemination {
   telegramFreeSentAt: string | null
   telegramPaidSentAt: string | null
   xPostedAt: string | null
+  /** Set when an in-game signal aged past the freshness window before X could post it. */
+  xSkippedAt?: string | null
 }
 
 /**

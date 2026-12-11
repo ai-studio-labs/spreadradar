@@ -77,7 +77,7 @@ describe('runAlertCycle', () => {
       publishPublicLog: async (log) => void logs.push(log),
     })
 
-    expect(result).toEqual({ paidSent: 1, freeSent: 0, xSent: 1, pending: 1 })
+    expect(result).toEqual({ paidSent: 1, freeSent: 0, xSent: 1, xSkipped: 0, pending: 1 })
     expect(sent.map((m) => m.chatId)).toEqual(['paid'])
     expect(tweets).toHaveLength(1)
     expect(tweets[0]).toContain('https://log.example.com')
@@ -96,7 +96,7 @@ describe('runAlertCycle', () => {
     const { client, sent } = mockTelegram()
 
     const result = await runAlertCycle(store, client, CONFIG)
-    expect(result).toEqual({ paidSent: 0, freeSent: 1, xSent: 0, pending: 1 })
+    expect(result).toEqual({ paidSent: 0, freeSent: 1, xSent: 0, xSkipped: 0, pending: 1 })
     expect(sent.map((m) => m.chatId)).toEqual(['free'])
     expect(sent[0]?.text).toContain('Delayed 30 min')
   })
@@ -136,7 +136,7 @@ describe('runAlertCycle', () => {
     const suppressed = await runAlertCycle(store, client, { ...CONFIG, alertCooldownMs: 60 * 60_000 }, {
       xClient: { postTweet: async (t) => (tweets.push(t), 'tw') },
     })
-    expect(suppressed).toEqual({ paidSent: 0, freeSent: 0, xSent: 0, pending: 0 })
+    expect(suppressed).toEqual({ paidSent: 0, freeSent: 0, xSent: 0, xSkipped: 0, pending: 0 })
     expect(sent).toHaveLength(0)
     expect(tweets).toHaveLength(0)
 
@@ -149,5 +149,50 @@ describe('runAlertCycle', () => {
     })
     expect(allowed.paidSent).toBe(1)
     expect(allowed.xSent).toBe(1)
+  })
+
+  it('a delayed free-tier send does not mute an instant X receipt for a new signal on the same pair', async () => {
+    // Regression for 2026-12-11 TNF: the 30-min delayed free alert reset the shared
+    // 60-min pair cooldown and held back a fresh dislocation until after the game ended.
+    const earlier = newStoredSignal(SIGNAL)
+    earlier.firstSeenAt = new Date(Date.now() - 97 * 60_000).toISOString()
+    earlier.dissemination.telegramPaidSentAt = new Date(Date.now() - 97 * 60_000).toISOString()
+    earlier.dissemination.xPostedAt = new Date(Date.now() - 97 * 60_000).toISOString()
+    earlier.dissemination.telegramFreeSentAt = new Date(Date.now() - 7 * 60_000).toISOString()
+
+    const fresh = newStoredSignal({ ...SIGNAL, signalId: 'sig_fresh' })
+    fresh.firstSeenAt = new Date(Date.now() - 60_000).toISOString()
+
+    const { store } = mockStore([earlier, fresh])
+    const { client } = mockTelegram()
+    const tweets: string[] = []
+
+    const result = await runAlertCycle(store, client, { ...CONFIG, alertCooldownMs: 60 * 60_000 }, {
+      xClient: { postTweet: async (t) => (tweets.push(t), 'tw') },
+    })
+
+    expect(result.xSent).toBe(1)
+    expect(result.xSkipped).toBe(0)
+    expect(tweets).toHaveLength(1)
+  })
+
+  it('skips X for a stale in-game signal instead of tweeting after the window closed', async () => {
+    // SIGNAL's earliest closeTime (Polymarket kickoff) is 2026-12-04T01:15:00Z — already past.
+    const stored = newStoredSignal(SIGNAL)
+    stored.firstSeenAt = new Date(Date.now() - 40 * 60_000).toISOString()
+    stored.dissemination.telegramPaidSentAt = new Date(Date.now() - 40 * 60_000).toISOString()
+
+    const { store } = mockStore([stored])
+    const { client } = mockTelegram()
+    const tweets: string[] = []
+    const extras = { xClient: { postTweet: async (t: string) => (tweets.push(t), 'tw') } }
+
+    const first = await runAlertCycle(store, client, { ...CONFIG, alertCooldownMs: 60 * 60_000 }, extras)
+    expect(first).toEqual({ paidSent: 0, freeSent: 1, xSent: 0, xSkipped: 1, pending: 1 })
+    expect(tweets).toHaveLength(0)
+    expect(stored.dissemination.xSkippedAt).toBeTruthy()
+
+    const second = await runAlertCycle(store, client, { ...CONFIG, alertCooldownMs: 60 * 60_000 }, extras)
+    expect(second).toEqual({ paidSent: 0, freeSent: 0, xSent: 0, xSkipped: 0, pending: 0 })
   })
 })
