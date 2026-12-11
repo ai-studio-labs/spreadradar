@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ArbSignal } from '@spreadradar/domain'
-import { buildOAuth1Header, formatTweet, type XCredentials } from '../src/x.js'
+import { buildOAuth1Header, formatTweet, weightedTweetLength, XClient, type XCredentials } from '../src/x.js'
 
 const CREDS: XCredentials = {
   apiKey: 'test-api-key',
@@ -108,5 +108,43 @@ describe('formatTweet', () => {
 
     const noDepth = formatTweet(SIGNAL, undefined)
     expect(noDepth).not.toContain('max ~')
+  })
+})
+
+describe('XClient threads', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('weightedTweetLength counts URLs as 23 chars like X', () => {
+    const url = 'https://ailabs.it.com/notes/kalshi-vs-polymarket-fees.html'
+    expect(weightedTweetLength(`Read ${url}`)).toBe('Read '.length + 23)
+  })
+
+  it('postTweet omits reply by default and includes in_reply_to_tweet_id when given', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, unknown>)
+      return new Response(JSON.stringify({ data: { id: `tw_${bodies.length}` } }), { status: 200 })
+    }))
+
+    const client = new XClient(CREDS)
+    await client.postTweet('hello')
+    await client.postTweet('world', 'tw_1')
+
+    expect(bodies[0]).toEqual({ text: 'hello' })
+    expect(bodies[1]).toEqual({ text: 'world', reply: { in_reply_to_tweet_id: 'tw_1' } })
+  })
+
+  it('postThread chains each tweet to the previous id', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, unknown>)
+      return new Response(JSON.stringify({ data: { id: `id_${bodies.length}` } }), { status: 200 })
+    }))
+
+    const ids = await new XClient(CREDS).postThread(['one', 'two', 'three'], 0)
+    expect(ids).toEqual(['id_1', 'id_2', 'id_3'])
+    expect(bodies[0]).toEqual({ text: 'one' })
+    expect(bodies[1]).toEqual({ text: 'two', reply: { in_reply_to_tweet_id: 'id_1' } })
+    expect(bodies[2]).toEqual({ text: 'three', reply: { in_reply_to_tweet_id: 'id_2' } })
   })
 })

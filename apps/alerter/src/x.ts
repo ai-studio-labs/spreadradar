@@ -19,7 +19,7 @@ export class XClient {
   ) {}
 
   /** Returns the created tweet id. Throws on any API error. */
-  async postTweet(text: string): Promise<string> {
+  async postTweet(text: string, replyToId?: string): Promise<string> {
     const url = `${this.baseUrl}/2/tweets`
     const response = await fetch(url, {
       method: 'POST',
@@ -27,7 +27,7 @@ export class XClient {
         authorization: buildOAuth1Header('POST', url, this.creds),
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(replyToId ? { text, reply: { in_reply_to_tweet_id: replyToId } } : { text }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     const body = (await response.json()) as { data?: { id?: string }; title?: string; detail?: string }
@@ -36,6 +36,24 @@ export class XClient {
     }
     return body.data.id
   }
+
+  /** Posts a chained reply thread sequentially; returns tweet ids in order. */
+  async postThread(texts: string[], delayMs = 1500): Promise<string[]> {
+    const ids: string[] = []
+    for (const text of texts) {
+      const id = await this.postTweet(text, ids[ids.length - 1])
+      ids.push(id)
+      if (delayMs > 0 && ids.length < texts.length) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
+    }
+    return ids
+  }
+}
+
+/** X counts every URL as 23 characters via t.co, regardless of raw length. */
+export function weightedTweetLength(text: string): number {
+  return text.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length
 }
 
 /**

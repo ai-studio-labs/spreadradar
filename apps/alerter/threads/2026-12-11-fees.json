@@ -1,0 +1,8 @@
+[
+  "Polymarket isn't fee-free anymore — and most Kalshi vs Polymarket comparisons still say it is.\n\nI checked both venues' real 2026 taker fees against 15 live spreads from my arbitrage scanner. A 7% gross gap nets 4.36%. A 3% gap nets 0.36%.\n\nFull breakdown 🧵",
+  "Verified Dec 2026 taker fees (peak at 50¢, shrink toward the tails):\n\n• Kalshi: ceil_to_cent(0.07 × C × P × (1−P)) — 1.75¢/contract at 50¢\n• Polymarket sports: 0.05 × C × P × (1−P) — 1.25¢/share at 50¢\n\nMakers pay 0 on Polymarket, 0.0175 on Kalshi sports.",
+  "Live example from tonight's Vikings–Patriots game:\n\nYES Polymarket @ $0.63 + NO Kalshi @ $0.30 = $0.93 gross (7.00% edge).\n\nTrue taker fees:\n• Polymarket: 1.17¢\n• Kalshi: 1.47¢\n\nNet cost $0.9564 → 4.36% net, not the 6.63% my old placeholder claimed.",
+  "The 3% trap:\n\nKalshi YES @ $0.66 + Polymarket NO @ $0.31 = $0.97 gross.\n\nAfter 2.64¢ of taker fees, just 0.36% net remains — $3.60 on $996 held until settlement, before slippage.\n\nGross edge is marketing. Net-of-taker edge is reality.",
+  "Two lessons from the 15 spreads:\n\n1. Depth beats headline %: a 37% net flash spread in TNF had 24 contracts ($8.88 max profit). The 5.06% spread before it had 2,440 ($123.40).\n\n2. Kalshi maker orders cut fees 4×, but if only one leg fills you're directional.",
+  "All 15 spreads are public, timestamped, and repriced at full taker rates — 14 have already settled at $1.00. Original numbers left untouched, verified taker net shown underneath.\n\nReceipts: https://spreadradar.ailabs.it.com\nWriteup: https://ailabs.it.com/notes/kalshi-vs-polymarket-fees.html"
+]
