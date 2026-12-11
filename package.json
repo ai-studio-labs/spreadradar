@@ -10,9 +10,9 @@
     "infra"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --if-present -w @spreadradar/domain -w @spreadradar/kalshi-client -w @spreadradar/polyclob-client -w @spreadradar/storage -w @spreadradar/ingest -w @spreadradar/alerter -w @spreadradar/executor -w infra",
     "test": "npm run test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --if-present -w @spreadradar/domain -w @spreadradar/kalshi-client -w @spreadradar/polyclob-client -w @spreadradar/storage -w @spreadradar/ingest -w @spreadradar/alerter -w @spreadradar/executor -w infra"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

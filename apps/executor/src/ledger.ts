@@ -1,4 +1,4 @@
-import { mkdir, appendFile } from 'node:fs/promises'
+import { mkdir, appendFile, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TradeIntent } from '@spreadradar/domain'
 
@@ -31,6 +31,7 @@ export type LedgerEvent =
       averageFillPriceDollars?: number
     }
   | { type: 'order_error'; ts: string; clientOrderId: string; error: string }
+  | { type: 'order_cancelled'; ts: string; clientOrderId: string; orderId: string; reason: string }
   | {
       type: 'fill'
       ts: string
@@ -81,4 +82,38 @@ export class MemoryLedgerStore implements LedgerStore {
   async append(event: LedgerEvent): Promise<void> {
     this.events.push(event)
   }
+}
+
+/**
+ * Read every ledger partition under `ledgerDir` in chronological order
+ * (date=YYYY-MM-DD directories, append order within each file). Torn final
+ * lines from interrupted writes are skipped. Shared by every state
+ * projection (PnL tracker, paper broker, scorecard): the ledger is the
+ * single source of truth and this is the one replay path.
+ */
+export async function readLedgerEvents(ledgerDir: string): Promise<LedgerEvent[]> {
+  let dateDirs: string[]
+  try {
+    dateDirs = (await readdir(ledgerDir)).sort()
+  } catch {
+    return []
+  }
+  const events: LedgerEvent[] = []
+  for (const dateDir of dateDirs) {
+    let lines: string
+    try {
+      lines = await readFile(path.join(ledgerDir, dateDir, 'part.jsonl'), 'utf8')
+    } catch {
+      continue
+    }
+    for (const line of lines.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        events.push(JSON.parse(line) as LedgerEvent)
+      } catch {
+        continue // torn final line — never kill a replay over it
+      }
+    }
+  }
+  return events
 }
