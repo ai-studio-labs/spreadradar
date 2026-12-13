@@ -1,0 +1,7 @@
+[
+  "I analyzed 102,164 Kalshi × Polymarket order-book ticks over 13 days.\n\nIn live NFL and NBA games, 89% of 3%+ arbitrage spreads lasted one minute or less — and none lasted longer than three.\n\nWhat the data actually looks like 🧵",
+  "Live in-game spreads ≥3% gross (28 NFL/NBA episodes):\n\n• 1 min: 25 episodes (89.3%)\n• 2 min: 2 episodes\n• 3 min: 1 episode (TNF)\n• >3 min: zero\n\nAt +5 minutes, only 1 of 28 was still ≥3%. A 5-minute polling bot misses nearly all of them.",
+  "Pre-game sports books are efficient to the cent: every pre-game NFL/NBA spread ≥3% lasted just 1–2 minutes.\n\nThe edge only appears when a touchdown or buzzer-beater hits one venue's market makers seconds before the other's.",
+  "What about spreads that stay open for 10 minutes to 17 hours?\n\nEvery long episode in our lake came from a 1–2¢ Fed longshot tail contract. Big % on paper, tiny depth, and the highest resolution-mapping risk — the exact corner where I once logged 24 fake signals.",
+  "Depth beats headline %: a 37% net flash on TNF had 24 contracts ($8.88 max profit). The 5.06% spread a minute earlier had 2,440 ($123.40).\n\nFull study: https://ailabs.it.com/notes/how-long-do-arbitrage-spreads-last.html\nReceipts: https://spreadradar.ailabs.it.com"
+]
