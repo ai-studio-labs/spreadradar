@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>89% of in-game arbitrage spreads last one minute — ailabs notes</title>
+  <meta name="description" content="I analyzed 102,164 minute-by-minute Kalshi × Polymarket order-book ticks across 13 days. Live NFL and NBA spreads of 3%+ lasted a median of one minute — and the longest ever observed was three." />
+  <meta property="og:title" content="89% of in-game arbitrage spreads last one minute" />
+  <meta property="og:description" content="What 102,164 Kalshi × Polymarket ticks taught us about speed, depth, and longshot traps." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ailabs.it.com/notes/how-long-do-arbitrage-spreads-last.html" />
+  <meta property="og:image" content="https://ailabs.it.com/notes/og-spread-duration.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="89% of in-game arbitrage spreads last one minute" />
+  <meta name="twitter:description" content="What 102,164 Kalshi × Polymarket ticks taught us about speed, depth, and longshot traps." />
+  <meta name="twitter:image" content="https://ailabs.it.com/notes/og-spread-duration.png" />
+  <link rel="canonical" href="https://ailabs.it.com/notes/how-long-do-arbitrage-spreads-last.html" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Article","headline":"89% of in-game arbitrage spreads last one minute","description":"I analyzed 102,164 minute-by-minute Kalshi × Polymarket order-book ticks across 13 days. Live NFL and NBA spreads of 3%+ lasted a median of one minute — and the longest ever observed was three.","author":{"@type":"Organization","name":"ailabs","url":"https://ailabs.it.com/"},"publisher":{"@type":"Organization","name":"ailabs"},"datePublished":"2026-12-12","mainEntityOfPage":"https://ailabs.it.com/notes/how-long-do-arbitrage-spreads-last.html"}
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 700px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; line-height: 1.25; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2.2rem; }
+    h2 { font-size: 1.05rem; color: #fff; margin: 2.4rem 0 .8rem; }
+    p { line-height: 1.85; margin: 0 0 1.3rem; font-size: .95rem; }
+    code { background: #131822; border: 1px solid #232b3a; border-radius: 4px; padding: .1rem .35rem; font-size: .88em; color: #fff; }
+    blockquote {
+      border-left: 3px solid #e84142; margin: 1.8rem 0; padding: .2rem 0 .2rem 1.2rem;
+      color: #fff; font-weight: 600; line-height: 1.7;
+    }
+    .tbl { overflow-x: auto; margin: 1.4rem 0 1.8rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    th { text-align: left; color: #8b94a7; font-weight: normal; padding: .5rem .6rem; border-bottom: 1px solid #232b3a; }
+    td { padding: .55rem .6rem; border-bottom: 1px solid #171d29; color: #d5dbe5; }
+    td.num, th.num { text-align: right; }
+    .pos { color: #4ade80; }
+    hr { border: none; border-top: 1px solid #232b3a; margin: 2.5rem 0; }
+    .foot { color: #566072; font-size: .85rem; line-height: 2; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com/notes/">← notes</a>
+
+  <h1>89% of in-game arbitrage spreads last one minute</h1>
+  <div class="meta">December 2026 · ailabs · 4 min</div>
+
+  <p>If you hang around prediction-market trading circles, you'll hear two opposite claims:
+  <em>"Kalshi and Polymarket mispricings close in seconds, so retail has no chance"</em> — and
+  <em>"my scanner found a 10% arbitrage sitting open all afternoon."</em></p>
+
+  <p>Both are true, and they're true in completely different markets. Since November 29 I've
+  been polling Kalshi and Polymarket order books every minute for identical, hand-audited
+  events. I just ran the full tick lake — <strong>102,164 valid two-sided pair-ticks across
+  16 events and 13.1 days</strong> — to measure how long cross-venue spreads actually live.</p>
+
+  <h2>The headline number</h2>
+
+  <p>During live NFL and NBA games, we observed <strong>28 distinct episodes</strong> where a
+  two-leg package (YES on one venue + NO on the other) traded at a <strong>3% or greater
+  gross discount</strong> to its $1.00 payout:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Duration of live in-game spread</th><th class="num">Episodes (≥3% gross)</th><th class="num">Share</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>1 minute</strong> (single poll)</td><td class="num pos">25</td><td class="num">89.3%</td></tr>
+        <tr><td>2 minutes</td><td class="num">2</td><td class="num">7.1%</td></tr>
+        <tr><td>3 minutes (Vikings–Patriots TNF)</td><td class="num">1</td><td class="num">3.6%</td></tr>
+        <tr><td>Longer than 3 minutes</td><td class="num">0</td><td class="num">0%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>At the <strong>5% gross</strong> level (roughly our 2.5% net-of-taker-fee alert bar), the
+  window is even tighter: <strong>0 of 8</strong> in-game episodes were still ≥5% five minutes
+  after they opened, and 6 of 8 vanished within the very next minute.</p>
+
+  <blockquote>In live sports, a five-minute polling bot misses 89% of 3%+ spreads entirely — and 100% of the ones longer than three minutes don't exist.</blockquote>
+
+  <h2>Pre-game sports: efficient to the cent</h2>
+
+  <p>Before kickoff, market makers keep the two venues nearly locked together. Every pre-game
+  NFL or NBA spread of 3%+ we observed lasted <strong>one to two minutes</strong>. If you see
+  a big pre-game gap on a liquid game, it usually means a goal, injury report, or lineup
+  tweet just hit one venue's feed a few seconds before the other's.</p>
+
+  <h2>So what were those "open for 17 hours" spreads?</h2>
+
+  <p>Our dataset did contain 14 pre-game episodes lasting anywhere from <strong>10 minutes to
+  1,004 minutes (nearly 17 hours)</strong> — with a median of 14 minutes and 92% still open
+  five minutes later. Every single one came from the same place: a <strong>1–2¢ longshot tail
+  contract</strong> on a Federal Reserve rate market.</p>
+
+  <p>On a tail contract, the math plays tricks on your dashboard. If Venue A quotes NO at
+  97.5¢ and Venue B quotes YES at 1.0¢, the package costs 98.5¢ — a <strong>1.5% gross edge</strong>
+  — and a 1¢ flicker in the tail turns that into "3%+." It can sit there for hours because:</p>
+
+  <p>
+    1. <strong>Depth is tiny</strong> at the top of a 1¢ book — you might capture a few dollars, not a salary.<br/>
+    2. <strong>Taker fees near 50¢ vs. tails differ,</strong> but on the paired favorite leg (~97¢) you're still paying fees on size.<br/>
+    3. <strong>Resolution mapping risk is highest in the tails.</strong> This is the exact corner where my own scanner once logged
+    <a href="/notes/my-arbitrage-scanner-logged-24-fake-signals.html">24 completely fake signals</a>
+    because I inferred a Fed threshold from prices instead of reading the Fed's statement.
+  </p>
+
+  <h2>What this means if you trade these markets</h2>
+
+  <p><strong>1. Latency is the whole game in live sports.</strong> The edge appears when a
+  touchdown, turnover, or buzzer-beater hits one venue's market makers a few seconds before
+  the other's. Detecting it requires polling on a tight loop and pre-staged accounts on both
+  venues — by the time a 15-minute Telegram digest arrives, the game has moved on.</p>
+
+  <p><strong>2. Depth beats headline percentage.</strong> Our single longest live spread
+  (3 minutes, Thursday Night Football) reached 7% net of taker fees at one point and a 39%
+  gross flash in the final minute — but the flash only had 24 contracts at the top of the
+  book ($8.88 max profit). A quieter 5.06% net spread one minute earlier held 2,440 contracts
+  ($123.40 max profit).</p>
+
+  <p><strong>3. Treat long-lived tail spreads as audit puzzles, not free money.</strong> When a
+  3%+ gap sits open for hours on a 1¢ contract, ask why the market isn't arbing it away.
+  Usually the answer is resolution rules, fees, or size — not that you found a secret.</p>
+
+  <p>All of SpreadRadar's confirmed signals — with timestamps, leg prices, depth, verified
+  taker-net edge, and settlement outcomes — are public at
+  <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a>. Next in this series:
+  what those spreads net after <a href="/notes/kalshi-vs-polymarket-fees.html">both venues' real 2026 taker fees</a>.</p>
+
+  <hr/>
+
+  <div class="foot">
+    Live receipts: <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a><br/>
+    Source (MIT): <a href="https://github.com/danaszova/spreadradar">github.com/danaszova/spreadradar</a><br/>
+    Methodology: minute-by-minute public order books (Kalshi Trade API v2 + Polymarket CLOB), Dec 1–12, 2026; 102,164 two-sided pair-ticks across 16 hand-audited events; an episode is consecutive polls ≥ threshold separated by ≤150s.
+  </div>
+</main>
+</body>
+</html>
