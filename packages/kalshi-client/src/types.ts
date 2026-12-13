@@ -177,6 +177,7 @@ export interface KalshiFill {
   ticker: string
   outcome_side: OrderSide
   book_side?: BookSide
+  action?: OrderAction
   count_fp: string
   yes_price_dollars: string
   no_price_dollars: string

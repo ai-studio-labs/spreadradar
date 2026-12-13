@@ -25,6 +25,7 @@ const MAX_NOTIONAL_USD = 10
 interface CliArgs {
   command: string
   ticker?: string
+  action: 'buy' | 'sell'
   side: 'YES' | 'NO'
   price?: number
   count?: number
@@ -50,11 +51,14 @@ function parseArgs(argv: string[]): CliArgs {
   }
   const side = String(flags.get('side') ?? 'YES').toUpperCase()
   if (side !== 'YES' && side !== 'NO') throw new Error('--side must be YES or NO')
+  const action = String(flags.get('action') ?? 'buy').toLowerCase()
+  if (action !== 'buy' && action !== 'sell') throw new Error('--action must be buy or sell')
   const env = String(flags.get('env') ?? 'demo')
   if (env !== 'demo' && env !== 'prod') throw new Error('--env must be demo or prod')
   return {
     command,
     ticker: flags.get('ticker') as string | undefined,
+    action,
     side,
     price: flags.has('price') ? Number(flags.get('price')) : undefined,
     count: flags.has('count') ? Number(flags.get('count')) : undefined,
@@ -121,15 +125,22 @@ async function printPreview(client: KalshiClient, args: CliArgs, ticker: string)
 
   if (args.price !== undefined && args.count !== undefined) {
     const ask = args.side === 'YES' ? yesAsk : noAsk
-    const isTaker = ask !== null && args.price >= ask.price
-    const cost = args.count * args.price
+    const bid = args.side === 'YES' ? yesBid : noBid
+    const isTaker = args.action === 'buy'
+      ? ask !== null && args.price >= ask.price
+      : bid !== null && args.price <= bid.price
+    const notional = args.count * args.price
     const fee = orderFeeDollars(args.count, args.price, isTaker)
-    const payout = args.count * 1
-    console.log(`\nOrder:   BUY ${args.count} ${args.side} @ $${args.price.toFixed(2)} limit`)
+    console.log(`\nOrder:   ${args.action.toUpperCase()} ${args.count} ${args.side} @ $${args.price.toFixed(2)} limit`)
     console.log(`Style:   ${isTaker ? 'TAKER (crosses the spread immediately)' : 'MAKER (rests on the book until matched)'}`)
-    console.log(`Cost:    $${cost.toFixed(2)} + $${fee.toFixed(2)} fee = $${(cost + fee).toFixed(2)} total debit`)
-    console.log(`Payout:  $${payout.toFixed(2)} if ${args.side} wins → ${payout - cost - fee >= 0 ? '+' : ''}$${(payout - cost - fee).toFixed(2)} net`)
-    console.log(`Max loss: $${(cost + fee).toFixed(2)} if ${args.side} loses`)
+    if (args.action === 'buy') {
+      const payout = args.count * 1
+      console.log(`Cost:    $${notional.toFixed(2)} + $${fee.toFixed(2)} fee = $${(notional + fee).toFixed(2)} total debit`)
+      console.log(`Payout:  $${payout.toFixed(2)} if ${args.side} wins → ${payout - notional - fee >= 0 ? '+' : ''}$${(payout - notional - fee).toFixed(2)} net`)
+      console.log(`Max loss: $${(notional + fee).toFixed(2)} if ${args.side} loses`)
+    } else {
+      console.log(`Proceeds: $${notional.toFixed(2)} − $${fee.toFixed(2)} fee = $${(notional - fee).toFixed(2)} net credit`)
+    }
   }
 
   if (process.env[args.env === 'demo' ? 'KALSHI_DEMO_KEY_ID' : 'KALSHI_KEY_ID']) {
@@ -175,10 +186,10 @@ async function main(): Promise<void> {
     await printPreview(client, args, ticker)
 
     const priceMicro = Math.round(price * 10000)
-    const clientOrderId = `srx-first-${args.env}-${ticker}-${args.side}-${priceMicro}`.slice(0, 64)
+    const clientOrderId = `srx-first-${args.env}-${args.action}-${ticker}-${args.side}-${priceMicro}`.slice(0, 64)
     const placed = await client.createOrder({
       ticker,
-      action: 'buy',
+      action: args.action,
       side: args.side.toLowerCase() as 'yes' | 'no',
       type: 'limit',
       count,
@@ -194,17 +205,24 @@ async function main(): Promise<void> {
 
     if (placed.fillCount > 0) {
       const fills = await client.listFills({ orderId: placed.orderId })
-      const expected = args.side.toLowerCase()
-      const mismatched = fills.filter((f) => f.outcome_side !== expected)
+      const expectedBookSide = (args.action === 'buy') === (args.side === 'YES') ? 'bid' : 'ask'
+      // V2 single-book YES API: buy YES / sell NO both arrive as book_side='bid';
+      // buy NO / sell YES both arrive as book_side='ask'. book_side is canonical.
+      const mismatched = fills.filter((f) => f.book_side !== undefined && f.book_side !== expectedBookSide)
       const totalFees = fills.reduce((sum, f) => sum + Number(f.fee_cost ?? 0), 0)
       if (mismatched.length > 0) {
-        console.error(`\n🚨 SIDE MISMATCH: requested ${expected.toUpperCase()} but venue fill says ${mismatched.map((f) => f.outcome_side).join(', ')} — CHECK POSITION NOW!`)
+        console.error(`\n🚨 FILL MISMATCH: requested ${args.action.toUpperCase()} ${args.side} (${expectedBookSide}) but venue fill says ${mismatched.map((f) => `${f.action} ${f.outcome_side} (${f.book_side})`).join(', ')} — CHECK POSITION NOW!`)
         process.exitCode = 2
       } else {
-        console.log(`  verified:       all ${fills.length} fill(s) are ${expected.toUpperCase()}, total fees $${totalFees.toFixed(4)}`)
+        console.log(`  verified:       all ${fills.length} fill(s) match ${args.action.toUpperCase()} ${args.side} (${expectedBookSide}), total fees $${totalFees.toFixed(4)}`)
       }
-      const after = await client.getBalance()
-      console.log(`  cash balance:   $${after.balanceDollars.toFixed(2)}`)
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      try {
+        const after = await client.getBalance()
+        console.log(`  cash balance:   $${after.balanceDollars.toFixed(2)}`)
+      } catch {
+        console.log('  cash balance:   (rate-limited on immediate read — check with preview)')
+      }
     }
     if (placed.remainingCount > 0) {
       console.log(`\nTo cancel the unfilled remainder:\n  npx tsx scripts/kalshi-first-trade.ts cancel --env ${args.env} --ticker ${ticker} --order-id ${placed.orderId}`)
