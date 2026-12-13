@@ -99,9 +99,9 @@ function orderFeeDollars(count: number, price: number, isTaker: boolean): number
 function bestLevel(levels: ReadonlyArray<{ 0: string; 1: string }> | undefined): { price: number; size: number } | null {
   if (!levels || levels.length === 0) return null
   let best: { price: number; size: number } | null = null
-  for (const [p, s] of levels) {
-    const price = Number(p)
-    const size = Number(s)
+  for (const level of levels) {
+    const price = Number(level[0])
+    const size = Number(level[1])
     if (!best || price > best.price) best = { price, size }
   }
   return best
