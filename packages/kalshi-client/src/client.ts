@@ -188,7 +188,15 @@ export class KalshiClient {
     if (!(params.priceDollars > 0 && params.priceDollars < 1)) {
       throw new Error(`Orders require priceDollars in (0, 1), got ${params.priceDollars}`)
     }
-    const { bookSide, yesPrice } = toBookSide(params.action, params.side, params.priceDollars)
+    const action = String(params.action).toLowerCase()
+    const side = String(params.side).toLowerCase()
+    if (action !== 'buy' && action !== 'sell') {
+      throw new Error(`Order action must be "buy" or "sell", got ${String(params.action)}`)
+    }
+    if (side !== 'yes' && side !== 'no') {
+      throw new Error(`Order side must be "yes" or "no", got ${String(params.side)}`)
+    }
+    const { bookSide, yesPrice } = toBookSide(action, side, params.priceDollars)
     const timeInForce: V2TimeInForce =
       params.type === 'market'
         ? 'immediate_or_cancel'
@@ -306,13 +314,13 @@ export class KalshiClient {
  */
 function toBookSide(action: OrderAction, side: OrderSide, priceDollars: number): { bookSide: BookSide; yesPrice: number } {
   if (action === 'buy') {
-    return side === 'yes'
-      ? { bookSide: 'bid', yesPrice: priceDollars }
-      : { bookSide: 'ask', yesPrice: 1 - priceDollars }
+    if (side === 'yes') return { bookSide: 'bid', yesPrice: priceDollars }
+    if (side === 'no') return { bookSide: 'ask', yesPrice: 1 - priceDollars }
+  } else if (action === 'sell') {
+    if (side === 'yes') return { bookSide: 'ask', yesPrice: priceDollars }
+    if (side === 'no') return { bookSide: 'bid', yesPrice: 1 - priceDollars }
   }
-  return side === 'yes'
-    ? { bookSide: 'ask', yesPrice: priceDollars }
-    : { bookSide: 'bid', yesPrice: 1 - priceDollars }
+  throw new Error(`Invalid order direction: action=${String(action)} side=${String(side)}`)
 }
 
 function toV2TimeInForce(value: TimeInForce): V2TimeInForce {

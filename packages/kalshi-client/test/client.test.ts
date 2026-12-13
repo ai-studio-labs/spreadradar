@@ -127,6 +127,27 @@ describe('portfolio endpoints', () => {
     })
   })
 
+  it('createOrder normalizes uppercase side/action and rejects unknown directions before any network call', async () => {
+    const client = new KalshiClient(creds())
+    const capture: { request?: { url: string; init?: RequestInit } } = {}
+    const restore = mockFetchOnce(CREATE_ORDER_RESPONSE, capture)
+    await client.createOrder({
+      ticker: 'KXNFLGAME-26DEC13NYGSEA-SEA',
+      action: 'BUY' as 'buy',
+      side: 'YES' as 'yes',
+      type: 'limit',
+      count: 3,
+      priceDollars: 0.8,
+    })
+    restore()
+    const body = JSON.parse(String(capture.request?.init?.body))
+    expect(body).toMatchObject({ side: 'bid', price: '0.8000' })
+
+    await expect(
+      client.createOrder({ ticker: 'X', action: 'buy', side: 'bogus' as 'yes', type: 'limit', count: 1, priceDollars: 0.5 }),
+    ).rejects.toThrow(/Order side must be "yes" or "no"/)
+  })
+
   it('createOrder translates buy-NO into an ask at 1 − price (single-book model)', async () => {
     const client = new KalshiClient(creds())
     const capture: { request?: { url: string; init?: RequestInit } } = {}

@@ -96,7 +96,7 @@ function orderFeeDollars(count: number, price: number, isTaker: boolean): number
   return Math.ceil(rate * count * price * (1 - price) * 100 - 1e-9) / 100
 }
 
-function bestLevel(levels: Array<[string, string]> | undefined): { price: number; size: number } | null {
+function bestLevel(levels: ReadonlyArray<{ 0: string; 1: string }> | undefined): { price: number; size: number } | null {
   if (!levels || levels.length === 0) return null
   let best: { price: number; size: number } | null = null
   for (const [p, s] of levels) {
@@ -160,27 +160,29 @@ async function main(): Promise<void> {
 
   if (args.command === 'place') {
     if (!args.confirm) throw new Error('refusing to place an order without --confirm (run preview first)')
-    if (!Number.isInteger(args.count) || args.count < 1 || args.count > MAX_CONTRACTS) {
+    const count = args.count
+    const price = args.price
+    if (count === undefined || !Number.isInteger(count) || count < 1 || count > MAX_CONTRACTS) {
       throw new Error(`--count must be an integer between 1 and ${MAX_CONTRACTS}`)
     }
-    if (args.price === undefined || args.price < 0.02 || args.price > 0.98) {
+    if (price === undefined || price < 0.02 || price > 0.98) {
       throw new Error('--price must be between 0.02 and 0.98')
     }
-    if (args.count * args.price > MAX_NOTIONAL_USD) {
-      throw new Error(`notional $${(args.count * args.price).toFixed(2)} exceeds the $${MAX_NOTIONAL_USD} first-trade cap`)
+    if (count * price > MAX_NOTIONAL_USD) {
+      throw new Error(`notional $${(count * price).toFixed(2)} exceeds the $${MAX_NOTIONAL_USD} first-trade cap`)
     }
     const client = loadClient(args.env, true)
     await printPreview(client, args, ticker)
 
-    const priceMicro = Math.round(args.price * 10000)
+    const priceMicro = Math.round(price * 10000)
     const clientOrderId = `srx-first-${args.env}-${ticker}-${args.side}-${priceMicro}`.slice(0, 64)
     const placed = await client.createOrder({
       ticker,
       action: 'buy',
-      side: args.side,
+      side: args.side.toLowerCase() as 'yes' | 'no',
       type: 'limit',
-      count: args.count,
-      priceDollars: args.price,
+      count,
+      priceDollars: price,
       timeInForce: 'GTC',
       clientOrderId,
     })
@@ -189,6 +191,21 @@ async function main(): Promise<void> {
     console.log(`  clientOrderId:  ${placed.clientOrderId}`)
     console.log(`  filled now:     ${placed.fillCount} ct @ avg $${placed.averageFillPriceDollars?.toFixed(4) ?? '—'}`)
     console.log(`  resting:        ${placed.remainingCount} ct`)
+
+    if (placed.fillCount > 0) {
+      const fills = await client.listFills({ orderId: placed.orderId })
+      const expected = args.side.toLowerCase()
+      const mismatched = fills.filter((f) => f.outcome_side !== expected)
+      const totalFees = fills.reduce((sum, f) => sum + Number(f.fee_cost ?? 0), 0)
+      if (mismatched.length > 0) {
+        console.error(`\n🚨 SIDE MISMATCH: requested ${expected.toUpperCase()} but venue fill says ${mismatched.map((f) => f.outcome_side).join(', ')} — CHECK POSITION NOW!`)
+        process.exitCode = 2
+      } else {
+        console.log(`  verified:       all ${fills.length} fill(s) are ${expected.toUpperCase()}, total fees $${totalFees.toFixed(4)}`)
+      }
+      const after = await client.getBalance()
+      console.log(`  cash balance:   $${after.balanceDollars.toFixed(2)}`)
+    }
     if (placed.remainingCount > 0) {
       console.log(`\nTo cancel the unfilled remainder:\n  npx tsx scripts/kalshi-first-trade.ts cancel --env ${args.env} --ticker ${ticker} --order-id ${placed.orderId}`)
     }
@@ -198,7 +215,7 @@ async function main(): Promise<void> {
   if (args.command === 'cancel') {
     if (!args.orderId) throw new Error('--order-id is required')
     const cancelled = await loadClient(args.env, true).cancelOrder(args.orderId, { marketTicker: ticker })
-    console.log(`Cancelled ${cancelled.orderId}: ${cancelled.cancelledCount} ct canceled`)
+    console.log(`Cancelled ${cancelled.orderId}: ${cancelled.reducedBy} ct canceled`)
     return
   }
 
