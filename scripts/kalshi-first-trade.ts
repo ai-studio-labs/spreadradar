@@ -111,8 +111,8 @@ async function printPreview(client: KalshiClient, args: CliArgs, ticker: string)
   const [market, book] = await Promise.all([client.getMarket(ticker), client.getOrderbook(ticker)])
   const yesBid = bestLevel(book.orderbook_fp?.yes_dollars)
   const noBid = bestLevel(book.orderbook_fp?.no_dollars)
-  const yesAsk = noBid ? { price: 1 - noBid.price, size: noBid.size } : null
-  const noAsk = yesBid ? { price: 1 - yesBid.price, size: yesBid.size } : null
+  const yesAsk = noBid ? { price: Math.round((1 - noBid.price) * 10000) / 10000, size: noBid.size } : null
+  const noAsk = yesBid ? { price: Math.round((1 - yesBid.price) * 10000) / 10000, size: yesBid.size } : null
 
   console.log(`\nMarket:  ${market.title ?? market.ticker}`)
   console.log(`Ticker:  ${market.ticker} (${args.env.toUpperCase()})`)
