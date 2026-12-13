@@ -138,3 +138,24 @@ describe('runExecutorCycle', () => {
     expect(errorEvent && errorEvent.type === 'error' && errorEvent.eventKey).toBe('NFL-Y')
   })
 })
+describe('stale-quote guard', () => {
+  it('refuses to trade on quotes older than maxQuoteAgeMs and ledgers the skip', async () => {
+    const deps = makeDeps({ maxQuoteAgeMs: 90_000 })
+    const summary = await runExecutorCycle(deps)
+    expect(summary).toMatchObject({ intents: 0, approved: 0, placed: 0 })
+    const stale = deps.ledger.events.find((e) => e.type === 'error')
+    expect(stale && stale.type === 'error' && stale.error).toContain('stale_quote')
+  })
+
+  it('trades normally when quotes are fresh', async () => {
+    const fresh = quotesWithEdge()
+    const now = new Date().toISOString()
+    fresh.kalshiQuote.asOf = now
+    fresh.pmQuote.asOf = now
+    fresh.pair.quotes[0].asOf = now
+    fresh.pair.quotes[1].asOf = now
+    const deps = makeDeps({ fetchQuotes: async () => fresh, maxQuoteAgeMs: 90_000 })
+    const summary = await runExecutorCycle(deps)
+    expect(summary).toMatchObject({ intents: 1, placed: 1 })
+  })
+})

@@ -9,6 +9,7 @@ export type {
 } from './types.js'
 export {
   defaultFeeModels,
+  feeForOrder,
   KalshiMakerFeeModel,
   KalshiPerContractFeeModel,
   PolymarketTakerFeeModel,

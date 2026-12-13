@@ -1,6 +1,6 @@
 import { mkdir, appendFile, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { TradeIntent } from '@spreadradar/domain'
+import type { OutcomeSide, TradeIntent } from '@spreadradar/domain'
 
 /**
  * The paper-trading ledger: an append-only record of every decision the
@@ -29,6 +29,10 @@ export type LedgerEvent =
       fillCount: number
       remainingCount: number
       averageFillPriceDollars?: number
+      /** Self-contained order identity — replay must not need to join back to `decision`. */
+      ticker?: string
+      side?: OutcomeSide
+      limitPrice?: number
     }
   | { type: 'order_error'; ts: string; clientOrderId: string; error: string }
   | { type: 'order_cancelled'; ts: string; clientOrderId: string; orderId: string; reason: string }
@@ -44,6 +48,8 @@ export type LedgerEvent =
       noPriceDollars: number
       feeDollars: number
       venueTime?: string
+      /** Paper only: the book key this fill consumed, for per-level depth accounting on replay. */
+      paperBookKey?: string
     }
   | {
       type: 'settlement'

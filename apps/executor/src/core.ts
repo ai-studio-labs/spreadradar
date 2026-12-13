@@ -11,7 +11,7 @@ import { evaluateIntents, type PortfolioState, type RiskLimits } from './risk.js
 import type { OrderSink } from './sink.js'
 
 export interface ExecutorDeps {
-  mode: 'dry-run' | 'live'
+  mode: 'dry-run' | 'paper' | 'live'
   ledger: LedgerStore
   sink: OrderSink
   limits: RiskLimits
@@ -23,6 +23,16 @@ export interface ExecutorDeps {
   entries?: CuratedPairEntry[]
   /** Minimum net edge per contract for the grind strategy, dollars. */
   minEdgeDollars?: number
+  /**
+   * Refuse to trade on quotes older than this (ms, from their own asOf
+   * timestamps) — the decision is only as fresh as its stalest input.
+   * The executable Kalshi quote and the Polymarket reference must both pass.
+   */
+  maxQuoteAgeMs?: number
+  /** Paper mode: feed this cycle's quotes to resting orders for fill simulation. */
+  onQuotes?: (quotes: PairQuotes[]) => Promise<void>
+  /** Paper mode: poll the venue for resolutions of open paper positions. */
+  settle?: () => Promise<void>
 }
 
 export interface CycleSummary {
@@ -56,10 +66,22 @@ export async function runExecutorCycle(deps: ExecutorDeps): Promise<CycleSummary
   })
 
   const intents: TradeIntent[] = []
+  const fetchedQuotes: PairQuotes[] = []
   for (const entry of entries) {
     try {
-      const { pair } = await deps.fetchQuotes(entry)
-      const intent = detectGrindIntent(pair, {
+      const quotes = await deps.fetchQuotes(entry)
+      fetchedQuotes.push(quotes)
+      if (isStale(quotes, deps.maxQuoteAgeMs, Date.parse(ts()))) {
+        const age = quoteAgeMs(quotes, Date.parse(ts()))
+        await deps.ledger.append({
+          type: 'error',
+          ts: ts(),
+          eventKey: entry.eventKey,
+          error: `stale_quote: ${Math.round(age / 1000)}s old (max ${Math.round((deps.maxQuoteAgeMs as number) / 1000)}s)`,
+        })
+        continue
+      }
+      const intent = detectGrindIntent(quotes.pair, {
         feeModel: new KalshiPerContractFeeModel(),
         minEdgeDollars: deps.minEdgeDollars,
       })
@@ -108,6 +130,7 @@ export async function runExecutorCycle(deps: ExecutorDeps): Promise<CycleSummary
         intent: decision.intent,
         count: decision.count,
         clientOrderId: decision.clientOrderId,
+        kalshiQuote: fetchedQuotes.find((q) => q.entry.eventKey === decision.intent.eventKey)?.kalshiQuote,
       })
       placedOrderIds.add(decision.clientOrderId)
       placed += 1
@@ -119,6 +142,9 @@ export async function runExecutorCycle(deps: ExecutorDeps): Promise<CycleSummary
         fillCount: order.fillCount,
         remainingCount: order.remainingCount,
         averageFillPriceDollars: order.averageFillPriceDollars,
+        ticker: decision.intent.marketId,
+        side: decision.intent.side,
+        limitPrice: decision.intent.limitPrice,
       })
     } catch (error) {
       errors += 1
@@ -131,8 +157,28 @@ export async function runExecutorCycle(deps: ExecutorDeps): Promise<CycleSummary
     }
   }
 
+  // Resting paper orders see this cycle's books, then open positions get their
+  // shot at venue resolution — after all placements so new orders had their
+  // immediate fill chance in place() first.
+  await deps.onQuotes?.(fetchedQuotes)
+  await deps.settle?.()
+
   await deps.ledger.append({ type: 'cycle_summary', ts: ts(), intents: intents.length, approved, placed, errors })
   return { intents: intents.length, approved, placed, errors, skipped }
+}
+
+/**
+ * A pair is stale when either input quote is older than maxQuoteAgeMs,
+ * measured against the quote's own asOf (not the wall clock at parse time).
+ */
+function isStale(quotes: PairQuotes, maxQuoteAgeMs: number | undefined, nowMs: number): boolean {
+  return maxQuoteAgeMs !== undefined && quoteAgeMs(quotes, nowMs) > maxQuoteAgeMs
+}
+
+function quoteAgeMs(quotes: PairQuotes, nowMs: number): number {
+  const kalshiAge = nowMs - Date.parse(quotes.kalshiQuote.asOf)
+  const pmAge = nowMs - Date.parse(quotes.pmQuote.asOf)
+  return Math.max(kalshiAge, pmAge)
 }
 
 /** Test hook: the dedupe set is process-global; tests reset it between cases. */

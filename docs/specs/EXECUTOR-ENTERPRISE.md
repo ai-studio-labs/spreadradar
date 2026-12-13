@@ -1,6 +1,10 @@
 # SpreadRadar Executor — Enterprise Architecture Spec
 
-**Status:** draft v1 · 2026-12-10
+**Status:** draft v2 · 2026-12-10
+**Changelog:** v2 — paper fill model corrected after review (strict
+trade-through for resting orders, per-book-state depth consumption,
+self-contained `order_placed` replay fields, per-order fee rounding).
+v1 — initial draft.
 **Scope:** turn the executor from a Kalshi single-leg order placer into a
 verifiable, enterprise-grade autonomous trading system: full paper-trading
 lifecycle, public scorecard, hardened risk, staged path to live capital.
@@ -125,14 +129,22 @@ simulation of the full trading lifecycle.
 - positions per ticker: `{ side, contracts, costDollars, feeDollars }`
 - settled P&L per UTC day (kill-switch input)
 
-**Fill model (conservative):**
-- Resting buy-YES at limit `L` fills when observed Kalshi ask ≤ `L`;
-  buy-NO at `L` fills when Kalshi bid ≥ `1 − L`.
-- Fill price = `L` exactly — never better than limit.
-- Fill size = `min(remaining, askSize ?? remaining)` — depth-capped
-  partials; absent size data means "assume deep" (disclosed).
-- Multiple partial fills accumulate until `remaining = 0`.
-- Fees from `KalshiPerContractFeeModel`, charged at fill time.
+**Fill model (conservative — corrected 2026-12-10 after review):**
+- Fills happen at the limit price exactly, never better.
+- Placement: fills immediately while the book is marketable at the limit
+  (YES ask ≤ L; NO 1 − bid ≤ L), up to visible depth.
+- Resting: fills only on strict trade-through (YES ask < L; NO 1 − bid < L).
+  A mere touch puts us at the back of an unmodeled queue — treating it as a
+  fill would be an upper bound on fill rate, not conservative.
+- Depth is consumed once per book state (`bid:ask:bidSize:askSize` key):
+  an unchanged book never fills the same liquidity twice across cycles;
+  a changed book resets the allowance. Consumption is recorded per fill
+  (`paperBookKey`) so replay restores it exactly.
+- Fees use the venue's per-order rounding (`FeeModel.costPerOrder`):
+  Kalshi `ceil_to_cent(0.07·C·P·(1−P))`, Polymarket 5-decimal per fill —
+  so paper accounting matches the invoice down to the cent.
+- Absent size data means "assume deep" (disclosed on the scorecard).
+- Resting orders expire after orderTtlMs — no infinite inventory.
 
 **Order lifecycle:**
 - TTL expiry (`PAPER_ORDER_TTL_MS`, default 10 min) → `order_cancelled`
@@ -246,6 +258,7 @@ retrofitting later.
 - External user capital / vault contracts (separate spec when paper
   proves the edge)
 - Polymarket-side fills in the package scoreboard
-- Order-book queue-position modeling (fill-at-limit is the v1 honesty
-  boundary; queue modeling is a v2 refinement that can only make paper
+- Order-book queue-position modeling beyond the strict trade-through rule
+  (the v1 honesty boundary: placement fills when marketable, resting fills
+  only when the market trades through — a model that can only make paper
   worse, never better)

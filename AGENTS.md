@@ -2,7 +2,7 @@
 
 ## Active handoffs (read first)
 
-- **Executor / paper-broker session:** STOP and read `docs/handoffs/2026-12-10-paper-broker-review.md` before continuing `EXECUTOR-ENTERPRISE` work. It covers four paper fill/replay correctness fixes (repeat partial fills, resting touch-fills, `order_placed` replay join, per-order fee round-up).
+- **Executor / paper-broker session:** paper mode WIRED + config hardened — see `docs/handoffs/2026-12-10-paper-broker-fixes.md` (addendum). Review fixes landed earlier (136→141 tests green). Open: staging/committing explicit paths; public scorecard site integration.
 
 ## Multi-agent git discipline
 

@@ -9,6 +9,28 @@ export interface FeeModel {
   readonly venue: Venue
   readonly description: string
   costPerContract(side: OutcomeSide, price: number): number
+  /**
+   * Total fee for one order of `count` contracts at `price`. Models with a
+   * per-order rounding rule (Kalshi's cent round-up, Polymarket's 5-decimal
+   * rounding) override this; the default is the linear per-contract rate.
+   * Execution paths must use this, not costPerContract × count, so paper
+   * accounting matches the venue's invoice.
+   */
+  costPerOrder?(side: OutcomeSide, price: number, count: number): number
+}
+
+/** Fee for one order: the model's per-order rule when it has one, else linear. */
+export function feeForOrder(model: FeeModel, side: OutcomeSide, price: number, count: number): number {
+  if (model.costPerOrder) return model.costPerOrder(side, price, count)
+  return model.costPerContract(side, price) * count
+}
+
+function ceilToCent(dollars: number): number {
+  return Math.ceil(round6(dollars) * 100) / 100
+}
+
+function round6(value: number): number {
+  return Math.round(value * 1e6) / 1e6
 }
 
 /** No trading fees (used for gross-edge comparisons and tests). */
@@ -31,16 +53,22 @@ export class ZeroFeeModel implements FeeModel {
  *
  *   order fee = ceil_to_cent(0.07 * C * P * (1 - P))
  *
- * Returns the marginal per-contract rate without the per-order cent round-up
- * (at most $0.01 per order, < 0.01c/contract at 100+ contract clips).
+ * costPerContract returns the marginal per-contract rate; costPerOrder
+ * applies the venue's cent round-up so execution accounting matches the
+ * invoice (matters on small clips: up to ~1¢/contract at 30–80 lots).
  */
 export class KalshiPerContractFeeModel implements FeeModel {
   readonly venue = 'kalshi' as const
-  readonly description = 'Kalshi taker: 0.07 * P * (1 - P) per contract (per-order cent round-up omitted)'
+  readonly description = 'Kalshi taker: 0.07 * P * (1 - P) per contract, ceil to cent per order'
 
   costPerContract(_side: OutcomeSide, price: number): number {
     if (price <= 0 || price >= 1) return 0
     return 0.07 * price * (1 - price)
+  }
+
+  costPerOrder(_side: OutcomeSide, price: number, count: number): number {
+    if (price <= 0 || price >= 1 || count <= 0) return 0
+    return ceilToCent(0.07 * count * price * (1 - price))
   }
 }
 
@@ -51,11 +79,16 @@ export class KalshiPerContractFeeModel implements FeeModel {
  */
 export class KalshiMakerFeeModel implements FeeModel {
   readonly venue = 'kalshi' as const
-  readonly description = 'Kalshi maker: 0.0175 * P * (1 - P) per contract (per-order cent round-up omitted)'
+  readonly description = 'Kalshi maker: 0.0175 * P * (1 - P) per contract, ceil to cent per order'
 
   costPerContract(_side: OutcomeSide, price: number): number {
     if (price <= 0 || price >= 1) return 0
     return 0.0175 * price * (1 - price)
+  }
+
+  costPerOrder(_side: OutcomeSide, price: number, count: number): number {
+    if (price <= 0 || price >= 1 || count <= 0) return 0
+    return ceilToCent(0.0175 * count * price * (1 - price))
   }
 }
 
@@ -73,12 +106,17 @@ export class PolymarketTakerFeeModel implements FeeModel {
   readonly description: string
 
   constructor(readonly feeRate = 0.05) {
-    this.description = `Polymarket taker: ${feeRate} * P * (1 - P) per share`
+    this.description = `Polymarket taker: ${feeRate} * P * (1 - P) per share, 5-decimal rounding per fill`
   }
 
   costPerContract(_side: OutcomeSide, price: number): number {
     if (price <= 0 || price >= 1) return 0
     return this.feeRate * price * (1 - price)
+  }
+
+  costPerOrder(_side: OutcomeSide, price: number, count: number): number {
+    if (price <= 0 || price >= 1 || count <= 0) return 0
+    return Math.round(this.feeRate * count * price * (1 - price) * 1e5) / 1e5
   }
 }
 
