@@ -3,6 +3,7 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { S3TickStore } from '@spreadradar/storage'
 import { runAlertCycle, type AlertCycleResult } from './cycle.js'
 import type { PublicLog } from './public-log.js'
+import { runScheduledPosts } from './scheduled.js'
 import { TelegramClient } from './telegram.js'
 import { XClient, type XCredentials } from './x.js'
 
@@ -106,5 +107,12 @@ export async function handler(): Promise<AlertCycleResult> {
   console.log(
     `alert cycle: ${result.paidSent} paid, ${result.freeSent} free, ${result.xSent} x, ${result.xSkipped} xSkipped, ${result.pending} pending`,
   )
+  if (x) {
+    try {
+      await runScheduledPosts(s3 ?? new S3Client({}), bucket, x)
+    } catch (error) {
+      console.error('scheduled post check failed (cycle continues):', error instanceof Error ? error.message : error)
+    }
+  }
   return result
 }
