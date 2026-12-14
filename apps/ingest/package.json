@@ -22,6 +22,7 @@
     "@spreadradar/domain": "*",
     "@spreadradar/kalshi-client": "*",
     "@spreadradar/polyclob-client": "*",
+    "@spreadradar/polymarket-us-client": "*",
     "@spreadradar/storage": "*"
   }
 }

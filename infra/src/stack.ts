@@ -103,6 +103,31 @@ export class SpreadRadarStack extends Stack {
       description: 'SpreadRadar: run one scanner tick every minute',
     })
 
+    // Temporary 3-way cloud probe (Kalshi × PM Intl × PM US): 10 samples spaced 5s apart per minute.
+    // Self-expires at PROBE_EXPIRES_AT; remove once the 3-way venue experiment concludes.
+    const probeFn = new NodejsFunction(this, 'ProbeFn', {
+      ...shared,
+      timeout: Duration.seconds(75),
+      entry: path.join(HERE, '../../apps/ingest/src/probe-lambda.ts'),
+      environment: {
+        DATA_BUCKET: lake.bucketName,
+        PROBE_EVENT_KEY: 'NFL-PIT-JAC-2026-12-14',
+        KALSHI_TICKER: 'KXNFLGAME-26DEC14PITJAC-PIT',
+        PM_INTL_CONDITION_ID: '0x49168bd0c3145638acec523f2c88d10e5ea64b6b07fcabb03ad75aa21da2632a',
+        PM_US_SLUG: 'aec-nfl-pit-jax-2026-12-14',
+        PROBE_EXPIRES_AT: '2026-12-15T06:00:00Z',
+        SAMPLES_PER_INVOCATION: '10',
+        INTERVAL_MS: '5000',
+      },
+    })
+    lake.grantReadWrite(probeFn)
+
+    new Rule(this, 'ProbeSchedule', {
+      schedule: Schedule.rate(Duration.minutes(1)),
+      targets: [new LambdaFunction(probeFn)],
+      description: 'SpreadRadar: temporary 3-way MNF spread probe (self-expires 2026-12-15T06:00Z)',
+    })
+
     // Alerter: one dissemination cycle per invocation (instant paid / delayed free).
     const alerterFn = new NodejsFunction(this, 'AlerterFn', {
       ...shared,
