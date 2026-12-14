@@ -289,7 +289,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'are live-fetched so no mapping risk. Postponement handling residual risk as with all NFL pairs.',
     },
     notes: 'Thursday Night Football. Earliest activation of the new slate.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-IND-PHI-2026-12-13',
@@ -309,7 +309,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'Dec 6 slate (big in-game swings) — high-value window. Kalshi close kickoff+48h; PM endDate = kickoff.',
     },
     notes: 'Saturday 1pm ET window.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-KC-CIN-2026-12-13',
@@ -327,7 +327,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       notes: 'Same verbatim-verified template. PM resolutionSource = nfl.com/scores. Marquee matchup — expect deep books.',
     },
     notes: 'Saturday late window.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-NYG-SEA-2026-12-13',
@@ -345,7 +345,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       notes: 'Same verbatim-verified template. PM resolutionSource = nfl.com/scores.',
     },
     notes: 'Saturday late window, second pair.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-BUF-GB-2026-12-13',
@@ -367,7 +367,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'confirmed live on the Dec 6-7 games, receipts #1-8).',
     },
     notes: 'Sunday night primetime. BUF produced receipts in both prior slates.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-SAS-BOS-2026-12-11',
@@ -390,7 +390,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'handling. First NBA pair — template to be re-verified per game, not assumed.',
     },
     notes: 'Thursday night solo game. Line 0.59/0.42 at audit — competitive.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-NYK-MIA-2026-12-12',
@@ -408,7 +408,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11 (Kalshi verbatim rules read on that pair). PM source nba.com.',
     },
     notes: 'Friday. Coin-flip line (0.51/0.53 at audit) — highest swing potential.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-GSW-CLE-2026-12-12',
@@ -426,7 +426,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11: Kalshi verbatim rules read there (winner of the originally-scheduled game, no ties possible in NBA); PM source nba.com.',
     },
     notes: 'Friday. Near coin-flip (0.49/0.54 at audit).',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-ATL-POR-2026-12-12',
@@ -444,6 +444,140 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       notes: 'Same NBA template as NBA-SAS-BOS-2026-12-11: Kalshi verbatim rules read there (winner of the originally-scheduled game, no ties possible in NBA); PM source nba.com.',
     },
     notes: 'Friday late window. Competitive (0.46/0.57 at audit).',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-CHI-MIA-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13CHIMIA-CHI',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01c5637c9401bfa049d8bf6d3f9ba3db05398d5c9875d92b990973c3ba1e8b5b',
+    polymarketYesTokenId: '24428544055349134023405596622848681773047157118028254412853299229077341649963',
+    polymarketYesLabel: 'Bears',
+    resolutionSource: 'Official NFL game result (Bears at Dolphins, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-12, pending dana spot-check)',
+      auditedAt: '2026-12-12T00:00:00Z',
+      notes:
+        'Kalshi rules_primary read verbatim on this ticker 2026-12-12 ("If Chicago wins the Chicago vs Miami ' +
+        'Pro Football game originally scheduled for Dec 13, 2026..."); series secondary template confirmed on all ' +
+        'nine Dec-13 tickers: tie -> $0.50 each team; postponed <48h stays open on official result; else fair price. ' +
+        'PM description read verbatim on nfl-chi-mia-2026-12-13: winner + OT included; tie -> 50-50; canceled/not ' +
+        'started by Tue Dec 15 11:59pm ET -> 50-50. Win/tie/OT semantics equivalent. Residual basis risk: edge- ' +
+        'postponement only (Kalshi fair-price vs PM 50-50) — same disclosure as NFL-KC-LAR-2026-12-03.',
+    },
+    notes: 'Sunday early window. Kalshi 0.92/0.93 at audit; PM volume ~$85K (top of slate). Heavy favorite — band trade.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-ATL-CLE-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13ATLCLE-CLE',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xa9ba41ae22a1a4d56d832d8371ccec12b9becf2acf628077e016f19895c125d4',
+    polymarketYesTokenId: '19508244855839166443869961724888788474316555102014852480273039163368359463958',
+    polymarketYesLabel: 'Browns',
+    resolutionSource: 'Official NFL game result (Falcons at Browns, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-12, pending dana spot-check)',
+      auditedAt: '2026-12-12T00:00:00Z',
+      notes:
+        'Same series template as NFL-CHI-MIA-2026-12-13 (Kalshi primary + secondary read verbatim there; postpone ' +
+        'clause verified present on this ticker). PM description read on nfl-atl-cle-2026-12-13: winner + OT; tie ' +
+        '50-50; no-start-by-Tue-11:59pm-ET 50-50. Win/tie/OT semantics equivalent; residual risk edge-postponement only.',
+    },
+    notes: 'Sunday early window. Kalshi 0.61/0.62 at audit; PM volume ~$42K. In grind band.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-TEN-DET-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13TENDET-DET',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x5ff20b6ea51a62cc0e8775b36d704e392f115f86748c5b83789e4a6cb1d99a18',
+    polymarketYesTokenId: '8461688768658702920987801289991892210536057455166355210370707836103285261518',
+    polymarketYesLabel: 'Lions',
+    resolutionSource: 'Official NFL game result (Titans at Lions, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-12, pending dana spot-check)',
+      auditedAt: '2026-12-12T00:00:00Z',
+      notes:
+        'Same series template as NFL-CHI-MIA-2026-12-13 (verbatim rules read there). PM description read on ' +
+        'nfl-ten-det-2026-12-13: winner + OT; tie 50-50; no-start-by-Tue-11:59pm-ET 50-50. Win/tie/OT semantics ' +
+        'equivalent; residual risk edge-postponement only.',
+    },
+    notes: 'Sunday early window. Kalshi 0.81/0.82 at audit; PM volume ~$34K. In grind band.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-DEN-NYJ-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13DENNYJ-DEN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x9441e7c43b3963ab0fa18ec8c36ebc5ba3a47d43971dd2c257c8fc070cea0ba2',
+    polymarketYesTokenId: '93436696515272320654984018264091485076585644037222887776912195910313671953648',
+    polymarketYesLabel: 'Broncos',
+    resolutionSource: 'Official NFL game result (Broncos at Jets, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-12, pending dana spot-check)',
+      auditedAt: '2026-12-12T00:00:00Z',
+      notes:
+        'Same series template as NFL-CHI-MIA-2026-12-13 (verbatim rules read there). PM description read on ' +
+        'nfl-den-nyj-2026-12-13: winner + OT; tie 50-50; no-start-by-Tue-11:59pm-ET 50-50. Win/tie/OT semantics ' +
+        'equivalent; residual risk edge-postponement only.',
+    },
+    notes: 'Sunday early window. Kalshi 0.59/0.60 at audit; PM volume ~$33K. Just under grind band.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-HOU-WAS-2026-12-13',
+    kalshiTicker: 'KXNFLGAME-26DEC13HOUWAS-HOU',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x72612d99261785491db735ea64b28be0e2f824796347db62dd13b45305ff3d1b',
+    polymarketYesTokenId: '12616608395835274217676164691673140308956767717071301780639791387803831345677',
+    polymarketYesLabel: 'Texans',
+    resolutionSource: 'Official NFL game result (Texans at Commanders, Dec 13 2026 1:00pm ET)',
+    closeTime: '2026-12-13T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-12, pending dana spot-check)',
+      auditedAt: '2026-12-12T00:00:00Z',
+      notes:
+        'Same series template as NFL-CHI-MIA-2026-12-13 (verbatim rules read there). PM description read on ' +
+        'nfl-hou-was-2026-12-13: winner + OT; tie 50-50; no-start-by-Tue-11:59pm-ET 50-50. Win/tie/OT semantics ' +
+        'equivalent; residual risk edge-postponement only.',
+    },
+    notes: 'Sunday early window. Kalshi 0.60/0.61 at audit; PM volume ~$19K. In grind band.',
+    active: false,
+  },
+  {
+    eventKey: 'NFL-PIT-JAC-2026-12-14',
+    kalshiTicker: 'KXNFLGAME-26DEC14PITJAC-PIT',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x49168bd0c3145638acec523f2c88d10e5ea64b6b07fcabb03ad75aa21da2632a',
+    polymarketYesTokenId: '18266824544990181301884472444077010304065880847607970810978523197773286680574',
+    polymarketYesLabel: 'Steelers',
+    resolutionSource: 'Official NFL game result (Steelers at Jaguars, Dec 14 2026 8:15pm ET)',
+    closeTime: '2026-12-15T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T21:00:00Z',
+      notes:
+        'Kalshi KXNFLGAME-26DEC14PITJAC-PIT rules_primary read verbatim 2026-12-14 ("If Pittsburgh wins the ' +
+        'Pittsburgh vs Jacksonville Pro Football game originally scheduled for Dec 14, 2026, then the market ' +
+        'resolves to Yes") + rules_secondary (tie -> $0.50 each team; postponed but started <48h stays open on ' +
+        'official final result; else fair price). PM nfl-pit-jax-2026-12-15 (note jax spelling + UTC 12-15 date ' +
+        'for 8:15pm ET Mon kickoff; moneyline market[0], NOT the 2H Moneyline market[1]) read verbatim: winner ' +
+        'incl. OT; tie -> 50-50; canceled / not started by Wed Dec 16 11:59pm ET -> 50-50. Win/OT/tie semantics ' +
+        'equivalent; residual basis risk is edge-postponement only (Kalshi 48h fair-price vs PM Wed 11:59pm ET ' +
+        '50-50), same disclosure as NFL-KC-LAR-2026-12-03. Pre-game books synced: Kalshi 0.29/0.30, PM ~0.295.',
+    },
+    notes: 'Monday Night Football (Dec 14, 8:15pm ET). Pre-game efficient; primary window is live in-game.',
     active: true,
   },
 ]
