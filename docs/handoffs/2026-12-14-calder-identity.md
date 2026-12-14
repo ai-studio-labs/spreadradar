@@ -15,4 +15,4 @@ The operator's real name, personal Gmail, and employer are **private** and must 
 
 ## GitHub push attribution note
 
-Git commit authorship is now `Calder`, but SSH/`gh` pushes to `github.com/danaszova/spreadradar` still authenticate as `danaszova` until the repo is transferred to a lab-owned GitHub org/account (`spreadradar` org or `calderbuilds`) and a lab-owned credential is configured.
+Git commit authorship is now `Calder`, but SSH/`gh` pushes to `github.com/ai-studio-labs/spreadradar` still authenticate as `danaszova` until the repo is transferred to a lab-owned GitHub org/account (`spreadradar` org or `calderbuilds`) and a lab-owned credential is configured.
