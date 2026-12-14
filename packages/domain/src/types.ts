@@ -1,4 +1,4 @@
-export type Venue = 'kalshi' | 'polymarket'
+export type Venue = 'kalshi' | 'polymarket' | 'polymarket_us'
 
 export type OutcomeSide = 'YES' | 'NO'
 

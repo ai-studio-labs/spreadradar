@@ -33,6 +33,7 @@ export type AlertVariant = 'instant' | 'delayed'
 const VENUE_LABEL: Record<string, string> = {
   kalshi: 'Kalshi',
   polymarket: 'Polymarket',
+  polymarket_us: 'Polymarket US',
 }
 
 /**

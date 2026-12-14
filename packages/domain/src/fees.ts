@@ -120,10 +120,44 @@ export class PolymarketTakerFeeModel implements FeeModel {
   }
 }
 
+/**
+ * Polymarket US taker fee schedule (verified 2026-12-14, https://docs.polymarket.us/fees.md):
+ *   fee = Θ × C × P × (1 − P)
+ *
+ * Profiles:
+ * - `api_promo`: API taker Θ = 0.0695 with the 70% API taker rebate through Dec 31, 2026
+ *   (effective Θ = 0.02085). Rebate is credited back, not deducted at match time.
+ * - `api_standard`: API taker Θ = 0.0695 (standard rate / post-promo).
+ * - `web_tier1`: app/web trader with <$10k trailing 30-day taker volume, Θ = 0.11.
+ * Makers pay zero and may earn tiered rebates (not counted toward entry edge).
+ */
+export type PolymarketUsFeeProfile = 'api_promo' | 'api_standard' | 'web_tier1'
+
+const PM_US_THETA: Record<PolymarketUsFeeProfile, number> = {
+  api_promo: 0.0695 * 0.3,
+  api_standard: 0.0695,
+  web_tier1: 0.11,
+}
+
+export class PolymarketUsFeeModel implements FeeModel {
+  readonly venue = 'polymarket_us' as const
+  readonly description: string
+
+  constructor(readonly profile: PolymarketUsFeeProfile = 'api_promo') {
+    this.description = `Polymarket US taker (${profile}): ${PM_US_THETA[profile]} * P * (1 - P) per contract`
+  }
+
+  costPerContract(_side: OutcomeSide, price: number): number {
+    if (price <= 0 || price >= 1) return 0
+    return PM_US_THETA[this.profile] * price * (1 - price)
+  }
+}
+
 export function defaultFeeModels(): Record<Venue, FeeModel> {
   return {
     kalshi: new KalshiPerContractFeeModel(),
     polymarket: new PolymarketTakerFeeModel(0.05),
+    polymarket_us: new PolymarketUsFeeModel('api_promo'),
   }
 }
 

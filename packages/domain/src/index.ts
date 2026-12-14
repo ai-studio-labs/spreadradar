@@ -13,10 +13,11 @@ export {
   KalshiMakerFeeModel,
   KalshiPerContractFeeModel,
   PolymarketTakerFeeModel,
+  PolymarketUsFeeModel,
   takerPackageCost,
   ZeroFeeModel,
 } from './fees.js'
-export type { FeeModel } from './fees.js'
+export type { FeeModel, PolymarketUsFeeProfile } from './fees.js'
 export { detectArb } from './spread.js'
 export type { DetectArbOptions } from './spread.js'
 export { detectGrindIntent } from './grind.js'

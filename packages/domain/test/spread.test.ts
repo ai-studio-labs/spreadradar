@@ -4,6 +4,7 @@ import {
   KalshiMakerFeeModel,
   KalshiPerContractFeeModel,
   PolymarketTakerFeeModel,
+  PolymarketUsFeeModel,
   takerPackageCost,
   ZeroFeeModel,
 } from '../src/fees.js'
@@ -50,6 +51,7 @@ function makePair(
 const zeroFees = {
   kalshi: new ZeroFeeModel('kalshi'),
   polymarket: new ZeroFeeModel('polymarket'),
+  polymarket_us: new ZeroFeeModel('polymarket_us'),
 }
 
 describe('detectArb', () => {
@@ -102,7 +104,11 @@ describe('detectArb', () => {
     expect(noFees).not.toBeNull()
 
     const withFees = detectArb(pair, {
-      feeModels: { kalshi: new KalshiPerContractFeeModel(), polymarket: new ZeroFeeModel('polymarket') },
+      feeModels: {
+        kalshi: new KalshiPerContractFeeModel(),
+        polymarket: new ZeroFeeModel('polymarket'),
+        polymarket_us: new ZeroFeeModel('polymarket_us'),
+      },
       minNetEdgePct: 0.006,
     })
     expect(withFees).toBeNull()
@@ -191,6 +197,16 @@ describe('PolymarketTakerFeeModel', () => {
 
     const culture = new PolymarketTakerFeeModel(0.01)
     expect(culture.costPerContract('YES', 0.5)).toBeCloseTo(0.0025, 6)
+  })
+})
+
+describe('PolymarketUsFeeModel', () => {
+  it('prices api_promo (0.0695 * 0.30), api_standard (0.0695), and web_tier1 (0.11) curves', () => {
+    expect(new PolymarketUsFeeModel('api_promo').costPerContract('YES', 0.5)).toBeCloseTo(0.0052125, 7)
+    expect(new PolymarketUsFeeModel('api_standard').costPerContract('YES', 0.5)).toBeCloseTo(0.017375, 7)
+    expect(new PolymarketUsFeeModel('web_tier1').costPerContract('NO', 0.5)).toBeCloseTo(0.0275, 7)
+    expect(new PolymarketUsFeeModel('api_promo').costPerContract('YES', 0)).toBe(0)
+    expect(new PolymarketUsFeeModel('api_promo').costPerContract('YES', 1)).toBe(0)
   })
 })
 

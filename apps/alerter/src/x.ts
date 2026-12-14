@@ -106,6 +106,7 @@ function pct(value: string): string {
 const VENUE_LABEL: Record<string, string> = {
   kalshi: 'Kalshi',
   polymarket: 'Polymarket',
+  polymarket_us: 'Polymarket US',
 }
 
 /** Compact signal announcement, always within X's 280-char limit. */
