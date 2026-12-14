@@ -580,6 +580,31 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     notes: 'Monday Night Football (Dec 14, 8:15pm ET). Pre-game efficient; primary window is live in-game.',
     active: true,
   },
+  {
+    eventKey: 'NFL-SEA-PHI-2026-12-19',
+    kalshiTicker: 'KXNFLGAME-26DEC19SEAPHI-SEA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x011bc48a8da066c903296501fe3eba73b4000000000000000000000000000000',
+    polymarketYesTokenId: '501374197003912259577601462015264242309789757174285898870232459414196977664',
+    polymarketYesLabel: 'Seahawks',
+    resolutionSource: 'Official NFL game result (Seahawks at Eagles, Dec 19 2026 5:00pm ET)',
+    closeTime: '2026-12-19T22:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T21:15:00Z',
+      notes:
+        'Kalshi KXNFLGAME-26DEC19SEAPHI-SEA rules_primary read verbatim 2026-12-14 ("If Seattle wins the ' +
+        'Seattle vs Philadelphia Pro Football game originally scheduled for Dec 19, 2026, then the market ' +
+        'resolves to Yes") + series secondary template (tie -> $0.50 each; postponed <48h stays open on official ' +
+        'result; else fair price). PM nfl-sea-phi-2026-12-19 moneyline market[0] read verbatim: winner incl. OT; ' +
+        'tie -> 50-50; canceled / not started by Mon Dec 21 11:59pm ET -> 50-50. Win/OT/tie semantics equivalent; ' +
+        'residual basis risk is edge-postponement only (Kalshi 48h fair-price vs PM Mon 11:59pm ET 50-50). ' +
+        'Pre-game books: Kalshi 0.84/0.85, PM ~0.835 (thin early volume ~$1.8K — depth still building).',
+    },
+    notes: 'Saturday Dec 19 5:00pm ET (2:00pm PT) featured game. Heavy home favorite; live in-game window is key.',
+    active: true,
+  },
 ]
 
 /**
