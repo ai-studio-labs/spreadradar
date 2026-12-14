@@ -660,6 +660,60 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     notes: 'Macro Jan 27–28, 2027 FOMC tail: cut >=50bp via Kalshi T3.75 NO-side flip. Thin one-sided tail.',
     active: true,
   },
+  {
+    eventKey: 'FED-JAN-2027-NOCHANGE',
+    kalshiTicker: 'KXFEDDECISION-27JAN-H0',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xf6e7c89ec4b5d3c887ed9b70dfbcac9392e287367783ce475d32e8c16ed9f61c',
+    polymarketYesTokenId: '63563009510989471204377539732457086916124654411092982704760023438039220215330',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC decision (Jan 26–27, 2027 meeting) — federalreserve.gov',
+    closeTime: '2027-01-27T19:05:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:12:00Z',
+      notes:
+        'LIQUID non-sports macro pair (mutually-exclusive brackets — NOT Kalshi T4.25 NO, which also wins on ' +
+        'cuts!). Kalshi KXFEDDECISION-27JAN-H0 rules_primary + secondary read verbatim 2026-12-14: YES iff Fed ' +
+        'hikes 0bps (maintains rate) on Jan 27, 2027; outcomes mutually exclusive (at most one YES); canceled ' +
+        'meeting -> H0 resolves Yes, all others No. PM fed-decision-in-january-20260729233815502 "No change" ' +
+        'bracket read verbatim: upper-bound change vs pre-Jan-2027-meeting level (currently 4.25% per Dec 9, ' +
+        '2026 federalreserve.gov statement) rounded UP to nearest 25bp; resolves on Jan 26–27, 2027 FOMC ' +
+        'statement; if no statement by next scheduled meeting -> "No change". Exact win/loss match on 25bp ' +
+        'grid and cancellation fallback; residual: hypothetical non-25bp increment (PM rounds up to nearest ' +
+        '25bp; Kalshi mutually-exclusive wording) and inter-meeting emergency move. Deep two-sided books at ' +
+        'audit: Kalshi 0.19/0.20 (~936K vol), PM ~0.185 ($16.2M event vol).',
+    },
+    notes: 'Liquid macro Jan 2027 FOMC: no change (0bps). Mutually-exclusive brackets on both venues.',
+    active: true,
+  },
+  {
+    eventKey: 'FED-JAN-2027-HIKE25',
+    kalshiTicker: 'KXFEDDECISION-27JAN-H25',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x50642b28be893e8752649e9ae6d687558fc5dcfeeecd10713cf59ef6ea0edce4',
+    polymarketYesTokenId: '58421987972100586826330616250690474504359298033602990223828098109695719571344',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC decision (Jan 26–27, 2027 meeting) — federalreserve.gov',
+    closeTime: '2027-01-27T19:05:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:12:00Z',
+      notes:
+        'LIQUID non-sports macro pair. Kalshi KXFEDDECISION-27JAN-H25 rules_primary + secondary read verbatim ' +
+        '2026-12-14: YES iff Fed hikes 25bps on Jan 27, 2027; mutually exclusive (a 50bp hike resolves H26 Yes ' +
+        'and H25 No); canceled meeting -> H0 Yes, H25 No. PM fed-decision-in-january-20260729233815502 ' +
+        '"increase 25 bps" bracket read verbatim: upper-bound change vs pre-meeting level (4.25% per Dec 9 ' +
+        'federalreserve.gov statement) rounded UP to nearest 25bp; resolves on Jan 26–27, 2027 FOMC statement. ' +
+        'Exact 25bp-hike bracket match on both venues; residual: non-standard increment rounding and ' +
+        'inter-meeting emergency move. Deep two-sided books at audit: Kalshi 0.77/0.78 (~1.24M vol), PM ' +
+        '~0.785 ($16.2M event vol).',
+    },
+    notes: 'Liquid macro Jan 2027 FOMC: exactly 25bp hike. Deepest non-sports pair (1.2M+ Kalshi vol).',
+    active: true,
+  },
 ]
 
 /**
