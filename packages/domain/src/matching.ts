@@ -605,6 +605,61 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     notes: 'Saturday Dec 19 5:00pm ET (2:00pm PT) featured game. Heavy home favorite; live in-game window is key.',
     active: true,
   },
+  {
+    eventKey: 'FED-JAN-2027-HIKE50',
+    kalshiTicker: 'KXFED-27JAN-T4.50',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x21cd6160d9de634104b719d50afa4a8ebfa3d0cd10609bf752c77b66f7bbd6a7',
+    polymarketYesTokenId: '42452047366442275682382090045397807109079755041679563479952649068752467853296',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement (Jan 26–27, 2027 meeting) — upper bound of target federal funds range',
+    closeTime: '2027-01-27T18:55:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T21:25:00Z',
+      notes:
+        'Non-sports macro pair (CA sports-wagering litigation avoided). Pre-meeting upper bound is 4.25% (verified ' +
+        'Dec 9, 2026 FOMC hike from 4.00%, per federalreserve.gov — NOT inferred from prices). Kalshi ' +
+        'KXFED-27JAN-T4.50 rules_primary read verbatim: YES iff official upper bound > 4.50% after Jan 27, 2027 ' +
+        'meeting (i.e. >= 4.75% = hike >= 50bp in 25bp increments). PM fed-decision-in-january-20260729233815502 ' +
+        '"increase 50+ bps" bracket read verbatim: change in upper bound vs pre-Jan-2027-meeting level, rounded UP ' +
+        'to nearest 25bp; resolves on Jan 26–27, 2027 FOMC statement / federalreserve.gov. Both resolve NO on a ' +
+        '25bp hike (4.50% is NOT > 4.50%) and YES on >=50bp (>=4.75%). Distinct from PM "increase 25 bps" (exact ' +
+        '25bp only) and Kalshi T4.25 NO (hold OR cut — never map to PM "No change"). Residual: only a hypothetical ' +
+        'unscheduled inter-meeting move before Jan 26 (PM anchors to pre-meeting level; Kalshi to post-meeting ' +
+        'level vs fixed 4.50%). Books at audit: Kalshi 0.02/0.03, PM 0.013/0.015 (thin tail).',
+    },
+    notes: 'Macro Jan 27–28, 2027 FOMC tail: hike >=50bp. Source-matched upper-bound bracket; thin depth.',
+    active: true,
+  },
+  {
+    eventKey: 'FED-JAN-2027-CUT50',
+    kalshiTicker: 'KXFED-27JAN-T3.75',
+    kalshiSide: 'NO',
+    polymarketConditionId: '0xfd0fb47daa40f79ed1bd8a0645d028c4583391b70860e4447f93b3b9fe797865',
+    polymarketYesTokenId: '45053521911672808043600263178798111402897730682087979734684574823004307023433',
+    polymarketYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement (Jan 26–27, 2027 meeting) — upper bound of target federal funds range',
+    closeTime: '2027-01-27T18:55:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T21:25:00Z',
+      notes:
+        'Non-sports macro pair. Pre-meeting upper bound 4.25% (verified Dec 9, 2026 FOMC statement on ' +
+        'federalreserve.gov, never inferred from prices). Kalshi KXFED-27JAN-T3.75 rules_primary read verbatim: ' +
+        'YES iff official upper bound > 3.75% after Jan 27, 2027 meeting, so kalshiSide NO wins iff upper bound ' +
+        '<= 3.75% (i.e. cut >= 50bp from 4.25%: a 25bp cut to 4.00% leaves T3.75 YES and T3.75 NO loses). PM ' +
+        'fed-decision-in-january-20260729233815502 "decrease 50+ bps" bracket read verbatim: upper-bound change ' +
+        'vs pre-meeting level rounded UP to nearest 25bp, resolved on the Jan 26–27, 2027 FOMC statement / ' +
+        'federalreserve.gov. Exact bracket equivalence on win/loss; residual: inter-meeting emergency move ' +
+        'before Jan 26 (PM anchors to pre-meeting level; Kalshi to fixed 3.75%) and Kalshi one-sided tail book ' +
+        '(YES 0.98/1.00 → NO ask ~0.00–0.02). Books at audit: Kalshi NO ~0.00/0.02, PM 0.006/0.007 (thin tail).',
+    },
+    notes: 'Macro Jan 27–28, 2027 FOMC tail: cut >=50bp via Kalshi T3.75 NO-side flip. Thin one-sided tail.',
+    active: true,
+  },
 ]
 
 /**
