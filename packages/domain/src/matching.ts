@@ -799,8 +799,10 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:45:00Z',
       notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Steelers","Jaguars"] → YES = Steelers = Kalshi -PIT.`,
     },
-    notes: 'Monday Night Football. Kalshi × PM US produced 4 in-game >=2% net windows in Q1–Q3 (max 6.28%).',
-    active: true,
+    notes:
+      'Monday Night Football. Kalshi × PM US produced 4 in-game >=2% net windows in Q1–Q3 (max 6.28%). ' +
+      'RETIRED 2026-12-15: game final (Jaguars won; Steelers YES settled $0.00, PM US MARKET_STATE_EXPIRED).',
+    active: false,
   },
   {
     eventKey: 'NFL-SF-LAC-2026-12-17-K-US',
@@ -875,8 +877,10 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:52:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Heat","Bulls"] → YES = Heat = Kalshi -MIA (NOT -CHI).`,
     },
-    notes: 'Monday Dec 14 8:00pm ET NBA. Tracked on all three venues across the two pair tables.',
-    active: true,
+    notes:
+      'Monday Dec 14 8:00pm ET NBA. Tracked on all three venues across the two pair tables. ' +
+      'RETIRED 2026-12-15: game final (Heat won; delisted from PM US active league events).',
+    active: false,
   },
   {
     eventKey: 'NBA-NYK-HOU-2026-12-14-K-US',
@@ -894,8 +898,10 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:52:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Knicks","Rockets"] → YES = Knicks = Kalshi -NYK. Kalshi 0.44/0.45 at audit.`,
     },
-    notes: 'Monday Dec 14 8:30pm ET NBA. Near coin-flip on Kalshi at audit.',
-    active: true,
+    notes:
+      'Monday Dec 14 8:30pm ET NBA. Near coin-flip on Kalshi at audit. ' +
+      'RETIRED 2026-12-15: game final; produced 6.15% and 3.34% net receipts; delisted from PM US active league events.',
+    active: false,
   },
   {
     eventKey: 'NBA-SAS-CLE-2026-12-15-K-US',

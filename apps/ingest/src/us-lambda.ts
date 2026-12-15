@@ -1,4 +1,6 @@
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { CURATED_US_PAIRS, isLiveGameWindow, isUsPairPollable } from '@spreadradar/domain'
+import type { PolymarketUsCredentials } from '@spreadradar/polymarket-us-client'
 import { S3TickStore } from '@spreadradar/storage'
 import { formatUsTickLine, newUsTickDeps, runUsTickCycle, type UsTickDeps } from './us-core.js'
 
@@ -19,6 +21,23 @@ import { formatUsTickLine, newUsTickDeps, runUsTickCycle, type UsTickDeps } from
 let deps: UsTickDeps | null = null
 let store: S3TickStore | null = null
 
+/** Loads PM US API credentials once per cold start; falls back to keyless public reads if absent. */
+async function maybePmUsCredentials(): Promise<PolymarketUsCredentials | undefined> {
+  const secretArn = process.env.PM_US_SECRET_ARN
+  if (!secretArn) return undefined
+  try {
+    const sm = new SecretsManagerClient({})
+    const res = await sm.send(new GetSecretValueCommand({ SecretId: secretArn }))
+    const parsed = JSON.parse(res.SecretString ?? '{}') as Partial<PolymarketUsCredentials>
+    if (!parsed.keyId || !parsed.secretKey) throw new Error('missing keyId/secretKey')
+    console.log('PM US authenticated market data enabled (20 req/s per-key budget)')
+    return { keyId: parsed.keyId, secretKey: parsed.secretKey }
+  } catch (error) {
+    console.warn('PM US credentials unavailable, using keyless reads:', error instanceof Error ? error.message : error)
+    return undefined
+  }
+}
+
 export interface UsPollerResult {
   mode: 'idle' | 'live'
   ticks: number
@@ -31,7 +50,7 @@ export async function handler(): Promise<UsPollerResult> {
   const bucket = process.env.DATA_BUCKET
   if (!bucket) throw new Error('DATA_BUCKET env var is required')
 
-  deps ??= newUsTickDeps()
+  deps ??= newUsTickDeps({ polymarketUsCredentials: await maybePmUsCredentials() })
   store ??= new S3TickStore({ bucket })
 
   const now = new Date()

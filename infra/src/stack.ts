@@ -17,6 +17,9 @@ import type { Construct } from 'constructs'
 // Telegram channel wiring (not secret). The bot token itself lives in Secrets
 // Manager under this name, created out-of-band so it never enters a template.
 const TELEGRAM_SECRET_NAME = 'spreadradar/telegram-bot-token'
+// Optional: Polymarket US Ed25519 API credentials {keyId, secretKey} — lifts
+// UsPollerFn onto the authenticated 20 req/s per-key budget; falls back to keyless.
+const PM_US_SECRET_NAME = 'spreadradar/polymarket-us-api'
 // Optional: X API credentials as a JSON secret {apiKey, apiSecret, accessToken,
 // accessTokenSecret}. The alerter enables X posting only if this exists.
 const X_SECRET_NAME = 'spreadradar/x-api'
@@ -47,6 +50,7 @@ export class SpreadRadarStack extends Stack {
 
     const telegramSecret = Secret.fromSecretNameV2(this, 'TelegramBotToken', TELEGRAM_SECRET_NAME)
     const xSecret = Secret.fromSecretNameV2(this, 'XApiCredentials', X_SECRET_NAME)
+    const pmUsSecret = Secret.fromSecretNameV2(this, 'PolymarketUsApi', PM_US_SECRET_NAME)
 
     // Public receipts page (M4): static site + log.json refreshed by the alerter.
     // Regenerable from the lake, so DESTROY is safe here — unlike the lake itself.
@@ -139,9 +143,11 @@ export class SpreadRadarStack extends Stack {
         LIVE_BURST_COUNT: '5',
         LIVE_BURST_INTERVAL_MS: '10000',
         LIVE_BUDGET_MS: '50000',
+        PM_US_SECRET_ARN: pmUsSecret.secretArn,
       },
     })
     lake.grantReadWrite(usPollerFn)
+    pmUsSecret.grantRead(usPollerFn)
 
     new Rule(this, 'UsPollerSchedule', {
       schedule: Schedule.rate(Duration.minutes(1)),

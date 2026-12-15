@@ -15,6 +15,7 @@ import {
   parsePmUsOutcomes,
   PolymarketUsClient,
   pmUsBookToQuote,
+  type PolymarketUsCredentials,
   type PmUsEvent,
   type PmUsMarket,
 } from '@spreadradar/polymarket-us-client'
@@ -31,11 +32,11 @@ export interface UsTickDeps {
 
 const METADATA_CACHE_TTL_MS = 60 * 60 * 1000
 
-export function newUsTickDeps(): UsTickDeps {
+export function newUsTickDeps(options: { polymarketUsCredentials?: PolymarketUsCredentials } = {}): UsTickDeps {
   return {
     kalshi: new KalshiClient(),
     polymarket: new PolymarketClient(),
-    polymarketUs: new PolymarketUsClient(),
+    polymarketUs: new PolymarketUsClient({ credentials: options.polymarketUsCredentials }),
     feeModels: defaultFeeModels(),
     pmIntlMarketCache: new Map(),
     pmUsEventCache: new Map(),

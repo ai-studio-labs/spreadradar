@@ -16,9 +16,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "tick": "tsx src/tick.ts",
-    "poll": "tsx src/poller.ts"
+    "poll": "tsx src/poller.ts",
+    "record:pmus": "tsx src/pm-us-ws-recorder.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.700.0",
     "@spreadradar/domain": "*",
     "@spreadradar/kalshi-client": "*",
     "@spreadradar/polyclob-client": "*",

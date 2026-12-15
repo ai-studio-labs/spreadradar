@@ -2,3 +2,5 @@ export { fetchPairQuotes, formatTickLine, newTickDeps, runTick, runTickCycle } f
 export type { PairQuotes, TickCycleResult, TickDeps } from './core.js'
 export { fetchUsPairQuotes, formatUsTickLine, newUsTickDeps, runUsTickCycle } from './us-core.js'
 export type { UsPairQuotes, UsTickCycleResult, UsTickDeps } from './us-core.js'
+export { buildHighFreqTick, fetchKalshiQuoteForPair, isActiveBookState } from './ws-core.js'
+export type { HighFreqTick, HighFreqTickContext, PmUsWsEnvelope } from './ws-core.js'
