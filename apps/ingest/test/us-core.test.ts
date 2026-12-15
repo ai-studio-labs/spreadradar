@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest'
+import { CURATED_US_PAIRS, defaultFeeModels } from '@spreadradar/domain'
+import type { KalshiClient } from '@spreadradar/kalshi-client'
+import type { PolymarketClient } from '@spreadradar/polyclob-client'
+import type { PolymarketUsClient } from '@spreadradar/polymarket-us-client'
+import type { AnyTickRecord, StoredSignal, TickStore } from '@spreadradar/storage'
+import { runUsTickCycle, type UsTickDeps } from '../src/us-core.js'
+
+const mnfPair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-PIT-JAC-2026-12-14-K-US')!
+
+function memoryStore() {
+  const ticks: AnyTickRecord[] = []
+  const signals = new Map<string, StoredSignal>()
+  const store: TickStore = {
+    appendTicks: async (records) => {
+      ticks.push(...records)
+    },
+    writeSignal: async (signal) => {
+      if (signals.has(signal.signalId)) return false
+      signals.set(signal.signalId, signal)
+      return true
+    },
+    hasSignal: async (signalId) => signals.has(signalId),
+    listSignals: async () => [...signals.values()],
+    updateDissemination: async () => {},
+  }
+  return { store, ticks, signals }
+}
+
+function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBidQty = '1500'): UsTickDeps {
+  const kalshi = {
+    getMarket: async (ticker: string) => ({
+      ticker,
+      title: 'Steelers at Jaguars',
+      close_time: '2026-12-17T01:15:00Z',
+      yes_bid_dollars: (kalshiYesAsk - 0.01).toFixed(4),
+      yes_ask_dollars: kalshiYesAsk.toFixed(4),
+      yes_bid_size_fp: '2000.00',
+      yes_ask_size_fp: '800.00',
+    }),
+  } as unknown as KalshiClient
+
+  const polymarketUs = {
+    getLeagueEvents: async () => [
+      {
+        id: '1',
+        slug: 'nfl-pit-jax-2026-12-14',
+        title: 'Steelers vs Jaguars',
+        markets: [
+          {
+            slug: 'aec-nfl-pit-jax-2026-12-14',
+            question: 'Steelers vs Jaguars',
+            outcomes: ['Steelers', 'Jaguars'],
+          },
+        ],
+      },
+    ],
+    getMarketBook: async (slug: string) => ({
+      marketSlug: slug,
+      bids: [{ px: { value: pmUsBid.toFixed(4) }, qty: pmUsBidQty }],
+      offers: [{ px: { value: pmUsAsk.toFixed(4) }, qty: '600' }],
+    }),
+  } as unknown as PolymarketUsClient
+
+  return {
+    kalshi,
+    polymarket: {} as unknown as PolymarketClient,
+    polymarketUs,
+    feeModels: defaultFeeModels(),
+    pmIntlMarketCache: new Map(),
+    pmUsEventCache: new Map(),
+  }
+}
+
+describe('runUsTickCycle', () => {
+  it('persists PM US top-of-book depth from /book and skips non-US pairs cleanly', async () => {
+    const { store } = memoryStore()
+    const { records, newSignals } = await runUsTickCycle(mockDeps(0.3, 0.29, 0.3), store)
+    expect(newSignals).toHaveLength(0)
+    const mnf = records.find((r) => r.eventKey === mnfPair.eventKey)!
+    expect(mnf.type).toBe('us_tick')
+    expect(mnf.kalshi).toMatchObject({ bid: 0.29, ask: 0.3, bidSize: 2000, askSize: 800 })
+    expect(mnf.polymarketUs).toMatchObject({ bid: 0.29, ask: 0.3, bidSize: 1500, askSize: 600 })
+  })
+
+  it('detects a Kalshi × PM US edge net of PM US api_promo fees and caps size by the thinner leg', async () => {
+    // YES Kalshi @ 0.30 + NO PM US @ (1 - 0.65) = 0.35 -> gross 0.65.
+    // Kalshi fee ~0.0147 + PM US promo fee 0.02085*0.35*0.65 ~0.00474 -> net ~0.6695 -> ~33% net edge.
+    const { store } = memoryStore()
+    const { newSignals } = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '1500'), store)
+    const signal = newSignals.find((s) => s.eventKey === mnfPair.eventKey)
+    expect(signal).toBeDefined()
+    expect(signal?.direction.cheapVenue).toBe('kalshi')
+    expect(signal?.direction.expensiveVenue).toBe('polymarket_us')
+    expect(signal?.maxContracts).toBe(800)
+    expect(signal?.netEdgePct).toBeGreaterThan(0.3)
+
+    // When PM US bid depth is thinner (400 ct), the package caps at 400.
+    const thin = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '400'), memoryStore().store)
+    expect(thin.newSignals.find((s) => s.eventKey === mnfPair.eventKey)?.maxContracts).toBe(400)
+  })
+
+  it('refuses to quote a PM US slug whose outcomes[0] no longer matches the audited label', async () => {
+    const deps = mockDeps(0.3, 0.29, 0.3)
+    deps.polymarketUs.getLeagueEvents = async () => [
+      {
+        id: '1',
+        slug: 'nfl-pit-jax-2026-12-14',
+        markets: [{ slug: 'aec-nfl-pit-jax-2026-12-14', outcomes: ['Jaguars', 'Steelers'] }],
+      },
+    ]
+    const { store } = memoryStore()
+    const { records, newSignals } = await runUsTickCycle(deps, store)
+    const mnf = records.find((r) => r.eventKey === mnfPair.eventKey)!
+    expect(mnf.signal).toBeNull()
+    expect(mnf.note).toMatch(/outcomes\[0\] mismatch/)
+    expect(newSignals.find((s) => s.eventKey === mnfPair.eventKey)).toBeUndefined()
+  })
+})

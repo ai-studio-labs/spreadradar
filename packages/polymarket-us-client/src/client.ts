@@ -46,12 +46,21 @@ export class PolymarketUsClient {
   }
 
   private async fetchJson<T>(path: string): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
-    if (!response.ok) {
-      throw new Error(`Polymarket US GET ${path} failed: ${response.status}`)
+    const maxAttempts = 3
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        headers: { 'user-agent': 'spreadradar/0.1 (+https://spreadradar.ailabs.it.com)' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      if (response.ok) return (await response.json()) as T
+
+      const retryable = response.status === 429 || response.status >= 500
+      if (!retryable || attempt === maxAttempts - 1) {
+        throw new Error(`Polymarket US GET ${path} failed: ${response.status}`)
+      }
+      const backoffMs = 300 * 2 ** attempt + Math.floor(Math.random() * 200)
+      await new Promise((resolve) => setTimeout(resolve, backoffMs))
     }
-    return (await response.json()) as T
+    throw new Error(`Polymarket US GET ${path} failed`)
   }
 }

@@ -109,6 +109,21 @@ describe('formatTweet', () => {
     const noDepth = formatTweet(SIGNAL, undefined)
     expect(noDepth).not.toContain('max ~')
   })
+
+  it('discloses PM US promo fees within the 280-char limit', () => {
+    const pmUsTweet = formatTweet(
+      {
+        ...SIGNAL,
+        eventKey: 'NFL-PIT-JAC-2026-12-14-K-US',
+        direction: { cheapVenue: 'polymarket_us', expensiveVenue: 'kalshi', cheapYesAsk: 0.3425, expensiveNoAsk: 0.57 },
+      },
+      'https://spreadradar.ailabs.it.com',
+    )
+    expect(pmUsTweet).toContain('YES Polymarket US @ 0.343 + NO Kalshi @ 0.570')
+    expect(pmUsTweet).toContain('(PM US API promo)')
+    expect(pmUsTweet.length).toBeLessThanOrEqual(280)
+    expect(formatTweet(SIGNAL, undefined)).not.toContain('PM US API promo')
+  })
 })
 
 describe('XClient threads', () => {

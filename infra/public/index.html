@@ -59,7 +59,7 @@
 <main>
   <h1>Spread<span class="dot">Radar</span> receipts</h1>
   <div class="sub">
-    Automated Kalshi × Polymarket spread log · every entry detected live and timestamped ·
+    Automated Kalshi × Polymarket (International &amp; US) spread log · every entry detected live and timestamped ·
     alerts: <a href="https://t.me/spreadradarmonster_free">Telegram (free, delayed)</a>
   </div>
   <div class="stats">
@@ -78,14 +78,17 @@
     <a href="https://github.com/ai-studio-labs/spreadradar/tree/main/quarantine/2026-12-04-phantom-fed-signals">repo's quarantine folder</a>.</p>
     <h3>How are fees calculated?</h3>
     <p>Alerts require at least 2.5% net after full <strong>taker</strong> fees on both legs: Kalshi
-    0.07 × P × (1−P) (per-order cent round-up omitted) and Polymarket sports 0.05 × P × (1−P).
+    0.07 × P × (1−P) (per-order cent round-up omitted), Polymarket International sports 0.05 × P × (1−P),
+    and Polymarket US at the API promo rate (0.0695 × 0.30 = 0.02085 × P × (1−P) after the 70% API taker
+    rebate through Dec 31, 2026; web tier-1 is 0.11 × P × (1−P) before any rebate).
     Earlier receipts were logged under an older estimate (Kalshi maker rate, zero Polymarket fee);
     where they differ, the verified taker net is shown underneath. Resting a limit order on Kalshi
     (maker) pays 0.0175 × P × (1−P), keeping more of the spread at the cost of fill risk.
     <a href="https://ailabs.it.com/notes/kalshi-vs-polymarket-fees.html">Full breakdown: 15 spreads repriced at taker rates →</a></p>
     <h3>Can I trade these?</h3>
-    <p>Detection-only. Executing requires accounts on both venues, and Polymarket restricts US persons.
-    Free alerts are delayed 30 minutes by design; the log itself is the product.</p>
+    <p>Detection-only. Executing requires accounts on both venues. Polymarket International restricts US
+    persons; Polymarket US is the CFTC-regulated US exchange. Free alerts are delayed 30 minutes by design;
+    the log itself is the product.</p>
     <h3>Why do edges appear during games?</h3>
     <p>In-game odds move fast, and one venue reprices before the other. Most spreads last minutes and close
     while you're watching — that's why they're logged with timestamps.</p>
@@ -114,6 +117,7 @@
         el.innerHTML = '<div class="empty">Scanner is live and watching — no cross-venue edge above threshold yet. Every quiet minute is still logged.</div>';
         return;
       }
+      const vlabel = v => v === 'polymarket_us' ? 'PM US' : v === 'polymarket' ? 'Polymarket' : 'Kalshi';
       const rows = log.signals.map(s => `<tr>
         <td>${s.detectedAt.slice(0, 16).replace('T', ' ')}</td>
         <td>${s.eventKey}</td>
@@ -121,9 +125,9 @@
           Math.abs(s.netEdgePct - s.takerNetEdgePct) > 0.0005
             ? `<div style="font-weight:normal;font-size:.7rem;color:#8b94a7" title="recomputed at full taker rates on both legs">taker: ${(s.takerNetEdgePct * 100).toFixed(1)}%</div>`
             : ''
-        }</td>
-        <td>YES ${s.cheapVenue} @ ${s.cheapYesAsk.toFixed(3)}</td>
-        <td>NO ${s.expensiveVenue} @ ${s.expensiveNoAsk.toFixed(3)}</td>
+        }${s.feeProfileNote ? `<div style="font-weight:normal;font-size:.65rem;color:#8b94a7">${s.feeProfileNote}</div>` : ''}</td>
+        <td>YES ${vlabel(s.cheapVenue)} @ ${s.cheapYesAsk.toFixed(3)}</td>
+        <td>NO ${vlabel(s.expensiveVenue)} @ ${s.expensiveNoAsk.toFixed(3)}</td>
         <td>$${s.netCost.toFixed(3)}</td>
         <td>${s.estContracts.toLocaleString()} ct</td>
         <td>${s.settlement ? `<span class="ok" title="two-leg package paid $1.00 as priced · edge $${s.settlement.edgePerPackageUsd.toFixed(3)}/pkg">✓ $1.00</span>` : '—'}</td>

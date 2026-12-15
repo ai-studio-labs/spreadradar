@@ -1,0 +1,81 @@
+import { CURATED_US_PAIRS, isLiveGameWindow, isUsPairPollable } from '@spreadradar/domain'
+import { S3TickStore } from '@spreadradar/storage'
+import { formatUsTickLine, newUsTickDeps, runUsTickCycle, type UsTickDeps } from './us-core.js'
+
+/**
+ * Polymarket US scanner Lambda, scheduled by EventBridge at rate(1 minute).
+ *
+ * EventBridge cannot schedule faster than 1 minute, and tonight's MNF probe
+ * showed live-game Kalshi × PM US dislocations close in 5–15 seconds. So:
+ * - No live game in its window -> one tick and exit (~1s).
+ * - Live game in window (tip-15m .. tip+4h) -> burst ticks spaced
+ *   LIVE_BURST_INTERVAL_MS apart within a hard time budget so the invocation
+ *   always finishes before the next minute's trigger.
+ *
+ * Signal dedupe is safe under overlap: S3TickStore.writeSignal uses
+ * If-None-Match: * (first writer wins).
+ */
+
+let deps: UsTickDeps | null = null
+let store: S3TickStore | null = null
+
+export interface UsPollerResult {
+  mode: 'idle' | 'live'
+  ticks: number
+  bursts: number
+  newSignals: number
+  errors: number
+}
+
+export async function handler(): Promise<UsPollerResult> {
+  const bucket = process.env.DATA_BUCKET
+  if (!bucket) throw new Error('DATA_BUCKET env var is required')
+
+  deps ??= newUsTickDeps()
+  store ??= new S3TickStore({ bucket })
+
+  const now = new Date()
+  const pollable = CURATED_US_PAIRS.filter((entry) => isUsPairPollable(entry, now))
+  const live = pollable.some((entry) => isLiveGameWindow(entry, now))
+
+  const burstCount = live ? Number(process.env.LIVE_BURST_COUNT ?? 5) : 1
+  const intervalMs = Number(process.env.LIVE_BURST_INTERVAL_MS ?? 10_000)
+  const budgetMs = Number(process.env.LIVE_BUDGET_MS ?? 50_000)
+  const startedAt = Date.now()
+
+  let ticks = 0
+  let bursts = 0
+  let newSignals = 0
+  let errors = 0
+
+  for (let i = 0; i < burstCount; i++) {
+    if (i > 0 && Date.now() - startedAt > budgetMs - intervalMs) break
+
+    const result = await runUsTickCycle(deps, store)
+    bursts += 1
+    ticks += result.records.length
+    newSignals += result.newSignals.length
+
+    for (const record of result.records) {
+      if (record.signal || record.note?.startsWith('error:')) console.log(formatUsTickLine(record))
+      if (record.note?.startsWith('error:')) errors += 1
+    }
+    for (const signal of result.newSignals) {
+      console.log(`NEW US SIGNAL ${signal.eventKey} net ${(signal.netEdgePct * 100).toFixed(2)}% (${signal.signalId})`)
+    }
+    const burstErrors = result.records.filter((r) => r.note?.startsWith('error:')).length
+    const best = result.records.reduce((acc, r) => Math.max(acc, r.signal?.netEdgePct ?? -1), -1)
+    console.log(
+      `us-burst ${bursts}/${burstCount}: ${result.records.length} pairs, ${result.newSignals.length} new signals, ${burstErrors} errors, best net ${(best * 100).toFixed(2)}%`,
+    )
+
+    if (i < burstCount - 1) {
+      const elapsed = Date.now() - startedAt
+      const waitMs = Math.min(intervalMs, budgetMs - elapsed)
+      if (waitMs <= 0) break
+      await new Promise((resolve) => setTimeout(resolve, waitMs))
+    }
+  }
+
+  return { mode: live ? 'live' : 'idle', ticks, bursts, newSignals, errors }
+}

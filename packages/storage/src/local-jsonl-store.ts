@@ -2,7 +2,7 @@ import { access, appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs
 import path from 'node:path'
 import { partitionFor } from './partition.js'
 import type { TickStore } from './tick-store.js'
-import type { Dissemination, StoredSignal, TickRecord } from './types.js'
+import type { AnyTickRecord, Dissemination, StoredSignal } from './types.js'
 
 /**
  * Local filesystem data lake. Directory layout deliberately mirrors the
@@ -14,10 +14,10 @@ import type { Dissemination, StoredSignal, TickRecord } from './types.js'
 export class LocalJsonlTickStore implements TickStore {
   constructor(private readonly rootDir: string) {}
 
-  async appendTicks(records: TickRecord[]): Promise<void> {
+  async appendTicks(records: AnyTickRecord[]): Promise<void> {
     if (records.length === 0) return
 
-    const byPartition = new Map<string, TickRecord[]>()
+    const byPartition = new Map<string, AnyTickRecord[]>()
     for (const record of records) {
       const key = partitionFor(record.ts)
       const batch = byPartition.get(key) ?? []

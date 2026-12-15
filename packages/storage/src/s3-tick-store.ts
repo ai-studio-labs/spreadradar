@@ -8,7 +8,7 @@ import {
 } from '@aws-sdk/client-s3'
 import { partitionFor } from './partition.js'
 import type { TickStore } from './tick-store.js'
-import type { Dissemination, StoredSignal, TickRecord } from './types.js'
+import type { AnyTickRecord, Dissemination, StoredSignal } from './types.js'
 
 export interface S3TickStoreOptions {
   bucket: string
@@ -35,10 +35,10 @@ export class S3TickStore implements TickStore {
     this.client = options.client ?? new S3Client({})
   }
 
-  async appendTicks(records: TickRecord[]): Promise<void> {
+  async appendTicks(records: AnyTickRecord[]): Promise<void> {
     if (records.length === 0) return
 
-    const byPartition = new Map<string, TickRecord[]>()
+    const byPartition = new Map<string, AnyTickRecord[]>()
     for (const record of records) {
       const key = partitionFor(record.ts)
       const batch = byPartition.get(key) ?? []

@@ -128,6 +128,27 @@ export class SpreadRadarStack extends Stack {
       description: 'SpreadRadar: temporary 3-way MNF spread probe (self-expires 2026-12-15T06:00Z)',
     })
 
+    // Polymarket US scanner: 1 tick/min normally; 10s bursts during live-game windows
+    // (tip-15m .. tip+4h) to catch in-game dislocations that close in 5-15 seconds.
+    const usPollerFn = new NodejsFunction(this, 'UsPollerFn', {
+      ...shared,
+      timeout: Duration.seconds(58),
+      entry: path.join(HERE, '../../apps/ingest/src/us-lambda.ts'),
+      environment: {
+        DATA_BUCKET: lake.bucketName,
+        LIVE_BURST_COUNT: '5',
+        LIVE_BURST_INTERVAL_MS: '10000',
+        LIVE_BUDGET_MS: '50000',
+      },
+    })
+    lake.grantReadWrite(usPollerFn)
+
+    new Rule(this, 'UsPollerSchedule', {
+      schedule: Schedule.rate(Duration.minutes(1)),
+      targets: [new LambdaFunction(usPollerFn)],
+      description: 'SpreadRadar: Polymarket US pairs (1m idle, 10s live-game bursts)',
+    })
+
     // Alerter: one dissemination cycle per invocation (instant paid / delayed free).
     const alerterFn = new NodejsFunction(this, 'AlerterFn', {
       ...shared,

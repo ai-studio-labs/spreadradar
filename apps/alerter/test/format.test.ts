@@ -99,6 +99,19 @@ describe('formatAlert', () => {
     expect(html).toContain('Cost $0.970 → pays $1.00')
   })
 
+  it('discloses the PM US API promo fee profile only when a PM US leg is present', () => {
+    const plain = formatAlert(SIGNAL, { variant: 'instant' })
+    expect(plain).not.toContain('PM US fees:')
+
+    const pmUsSignal: ArbSignal = {
+      ...SIGNAL,
+      direction: { cheapVenue: 'kalshi', expensiveVenue: 'polymarket_us', cheapYesAsk: 0.34, expensiveNoAsk: 0.57 },
+    }
+    const html = formatAlert(pmUsSignal, { variant: 'instant' })
+    expect(html).toContain('Buy NO on <b>Polymarket US</b> @ 0.570')
+    expect(html).toContain('PM US fees: API promo rate')
+  })
+
   it('escapes HTML in venue-derived strings', () => {
     const nasty = {
       ...SIGNAL,

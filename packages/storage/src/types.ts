@@ -20,6 +20,21 @@ export interface TickRecord {
   note?: string
 }
 
+/** Tick for a Polymarket US pair (Kalshi × PM US or PM Intl × PM US). */
+export interface UsTickRecord {
+  type: 'us_tick'
+  ts: string // ISO-8601 capture time
+  eventKey: string
+  legVenue: 'kalshi' | 'polymarket'
+  kalshi?: TickLeg
+  polymarket?: TickLeg
+  polymarketUs: TickLeg
+  signal: ArbSignal | null
+  note?: string
+}
+
+export type AnyTickRecord = TickRecord | UsTickRecord
+
 /** Channel timestamps the alerter (M3+) fills in as the signal goes out. */
 export interface Dissemination {
   telegramFreeSentAt: string | null

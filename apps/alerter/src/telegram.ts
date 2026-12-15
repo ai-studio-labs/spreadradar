@@ -61,11 +61,15 @@ export function formatAlert(
         : ''
     lines.push(`Depth at quotes: ~${signal.maxContracts.toLocaleString('en-US')} contracts${profit}`)
   }
+  const usesPmUs = direction.cheapVenue === 'polymarket_us' || direction.expensiveVenue === 'polymarket_us'
   lines.push(
     '',
     `Resolves: ${escapeHtml(signal.pair.quotes[0]?.resolutionSource ?? 'see venues')}`,
-    `Detected ${detectedUtc} UTC · <code>${signal.signalId}</code>`,
   )
+  if (usesPmUs) {
+    lines.push('PM US fees: API promo rate (70% taker rebate through Dec 31, 2026); web tier-1 is higher.')
+  }
+  lines.push(`Detected ${detectedUtc} UTC · <code>${signal.signalId}</code>`)
   const links = signal.pair.quotes
     .filter((quote) => quote.marketUrl)
     .map(

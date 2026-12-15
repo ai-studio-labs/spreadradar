@@ -9,7 +9,8 @@ export interface PmUsMarket {
   slug: string
   question?: string
   description?: string
-  outcomes?: string[]
+  /** Returned either as string[] or as a JSON-encoded string like '["Steelers","Jaguars"]'. */
+  outcomes?: string[] | string
   outcomePrices?: string[]
   category?: string
   sportsMarketType?: string

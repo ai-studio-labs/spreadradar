@@ -115,10 +115,12 @@ export function formatTweet(signal: ArbSignal, logUrl?: string): string {
   const { direction } = signal
   const detectedUtc = signal.detectedAt.slice(11, 16)
   const depth = signal.maxContracts !== undefined ? ` · max ~${compact(signal.maxContracts)} ct` : ''
+  const usesPmUs = direction.cheapVenue === 'polymarket_us' || direction.expensiveVenue === 'polymarket_us'
+  const feeNote = usesPmUs ? ' (PM US API promo)' : ''
   const lines = [
     `🚨 ${edge}% cross-venue edge — ${signal.eventKey}`,
     `YES ${VENUE_LABEL[direction.cheapVenue] ?? direction.cheapVenue} @ ${direction.cheapYesAsk.toFixed(3)} + NO ${VENUE_LABEL[direction.expensiveVenue] ?? direction.expensiveVenue} @ ${direction.expensiveNoAsk.toFixed(3)} = $${signal.netCost.toFixed(3)} → $1.00`,
-    `Detected ${detectedUtc} UTC · net of fees${depth}`,
+    `Detected ${detectedUtc} UTC · net of fees${feeNote}${depth}`,
   ]
   if (logUrl) lines.push(`📊 ${logUrl}`)
 

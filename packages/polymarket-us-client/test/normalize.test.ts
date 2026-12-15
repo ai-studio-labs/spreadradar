@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pmUsBboToQuote, pmUsBookToQuote, pmUsMarketToCandidate } from '../src/normalize.js'
+import { parsePmUsOutcomes, pmUsBboToQuote, pmUsBookToQuote, pmUsMarketToCandidate } from '../src/normalize.js'
 import type { PmUsBbo, PmUsBook, PmUsEvent, PmUsMarket } from '../src/types.js'
 
 const EVENT: PmUsEvent = {
@@ -64,5 +64,11 @@ describe('pmUsBboToQuote', () => {
     const meta = pmUsMarketToCandidate(MARKET, EVENT)
     expect(meta.venue).toBe('polymarket_us')
     expect(meta.outcomes).toEqual(['Steelers', 'Jaguars'])
+  })
+
+  it('parses JSON-stringified outcomes as returned by the live league events endpoint', () => {
+    const stringified: PmUsMarket = { ...MARKET, outcomes: '["Steelers","Jaguars"]' }
+    expect(parsePmUsOutcomes(stringified)).toEqual(['Steelers', 'Jaguars'])
+    expect(pmUsMarketToCandidate(stringified, EVENT).outcomes).toEqual(['Steelers', 'Jaguars'])
   })
 })

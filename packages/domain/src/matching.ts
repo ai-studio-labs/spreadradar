@@ -717,6 +717,208 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
 ]
 
 /**
+ * Polymarket US pairs (CFTC-regulated gateway.polymarket.us) paired against
+ * either Kalshi or Polymarket International. Kept separate from CURATED_PAIRS
+ * so the original Kalshi × PM Intl pipeline and executor stay untouched.
+ *
+ * PM US lists one binary instrument per `aec-*` slug quoting `outcomes[0]`
+ * (YES) vs `outcomes[1]` (NO). `polymarketUsYesLabel` must equal `outcomes[0]`
+ * verbatim — never assume away-team-first ordering.
+ */
+export interface CuratedUsPairEntry {
+  eventKey: string
+  /** The venue paired against Polymarket US. */
+  legVenue: 'kalshi' | 'polymarket'
+  kalshiTicker?: string
+  kalshiSide?: OutcomeSide
+  polymarketConditionId?: string
+  polymarketYesTokenId?: string
+  polymarketYesLabel?: string
+  polymarketUsSlug: string
+  polymarketUsLeague: 'nfl' | 'nba'
+  /** Must match `outcomes[0]` on the PM US market (the YES leg of the slug). */
+  polymarketUsYesLabel: string
+  resolutionSource: string
+  closeTime: string // ISO-8601 scheduled tip/kickoff
+  resolutionAudit: ResolutionAudit
+  notes: string
+  active: boolean
+}
+
+export function isUsPairPollable(entry: CuratedUsPairEntry, now: Date = new Date()): boolean {
+  if (!entry.active) return false
+  return Date.parse(entry.closeTime) + PAIR_RETIREMENT_GRACE_MS > now.getTime()
+}
+
+export const LIVE_WINDOW_PRE_START_MS = 15 * 60_000
+export const LIVE_WINDOW_DURATION_MS = 4 * 3_600_000
+
+/**
+ * Live-game window: 15 minutes before scheduled start through 4 hours after.
+ * Inside this window the US poller switches from 1-minute ticks to 10-second
+ * bursts because in-game cross-venue dislocations close in 5–15 seconds.
+ */
+export function isLiveGameWindow(entry: { closeTime: string }, now: Date = new Date()): boolean {
+  const start = Date.parse(entry.closeTime)
+  if (!Number.isFinite(start)) return false
+  const t = now.getTime()
+  return t >= start - LIVE_WINDOW_PRE_START_MS && t <= start + LIVE_WINDOW_DURATION_MS
+}
+
+const PM_US_NFL_AUDIT_NOTES =
+  'Kalshi rules_primary + rules_secondary read verbatim: YES on team win incl. OT; tie -> $0.50 each team; ' +
+  'postponed but begins within 48h stays open on official final result; not started within 48h -> fair price. ' +
+  'PM US market description read verbatim from gateway.polymarket.us: winner incl. OT; tie -> $0.50; delayed/' +
+  'postponed/suspended/rescheduled NOT within 48 hours of originally scheduled date/time -> last fair market ' +
+  'price; outcome sourced from relevant governing body (NFL). Exact win/OT/tie/48h-postponement match — closer ' +
+  'than PM Intl (which uses a fixed Tue/Wed 11:59pm ET 50-50 cutoff). outcomes[0] verified on the live slug. ' +
+  'Fees: PM US leg priced at api_promo profile (0.0695 * 0.30 = 0.02085 effective through Dec 31, 2026).'
+
+const PM_US_NBA_AUDIT_NOTES =
+  'Kalshi rules_primary + rules_secondary read verbatim: YES on team win (NBA has no ties; OT until winner); ' +
+  'postponed but begins within 48h stays open on official final result; cancelled/not started within 48h -> ' +
+  'fair price. PM US market description read verbatim from gateway.polymarket.us: winner incl. OT; rescheduled ' +
+  'NOT within 48 hours -> last fair market price; outcome sourced from relevant governing body (NBA). Exact ' +
+  'win/OT/48h-postponement match. outcomes[0] verified on the live slug (PM US lists home team first on some ' +
+  'slugs, e.g. Heat first in MIA-CHI). Fees: PM US leg priced at api_promo (0.02085 effective through Dec 31, 2026).'
+
+export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
+  {
+    eventKey: 'NFL-PIT-JAC-2026-12-14-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNFLGAME-26DEC14PITJAC-PIT',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nfl-pit-jax-2026-12-14',
+    polymarketUsLeague: 'nfl',
+    polymarketUsYesLabel: 'Steelers',
+    resolutionSource: 'Official NFL game result (Steelers at Jaguars, Dec 14 2026 8:15pm ET)',
+    closeTime: '2026-12-15T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:45:00Z',
+      notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Steelers","Jaguars"] → YES = Steelers = Kalshi -PIT.`,
+    },
+    notes: 'Monday Night Football. Kalshi × PM US produced 4 in-game >=2% net windows in Q1–Q3 (max 6.28%).',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-SF-LAC-2026-12-17-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNFLGAME-26DEC17SFLAC-SF',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nfl-sf-lac-2026-12-17',
+    polymarketUsLeague: 'nfl',
+    polymarketUsYesLabel: '49ers',
+    resolutionSource: 'Official NFL game result (49ers at Chargers, Dec 17 2026 8:15pm ET)',
+    closeTime: '2026-12-18T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:50:00Z',
+      notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["49ers","Chargers"] → YES = 49ers = Kalshi -SF. Not yet listed on PM Intl at audit time.`,
+    },
+    notes: 'Thursday Night Football (Dec 17, 8:15pm ET). Exclusive to Kalshi × PM US until PM Intl lists it.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-SEA-PHI-2026-12-19-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNFLGAME-26DEC19SEAPHI-SEA',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nfl-sea-phi-2026-12-19',
+    polymarketUsLeague: 'nfl',
+    polymarketUsYesLabel: 'Seahawks',
+    resolutionSource: 'Official NFL game result (Seahawks at Eagles, Dec 19 2026 5:00pm ET)',
+    closeTime: '2026-12-19T22:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:50:00Z',
+      notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Seahawks","Eagles"] → YES = Seahawks = Kalshi -SEA. Distinct eventKey from the PM Intl pair so receipts never collide.`,
+    },
+    notes: 'Saturday Dec 19 5:00pm ET featured game, Kalshi × PM US leg.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-CHI-BUF-2026-12-19-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNFLGAME-26DEC19CHIBUF-CHI',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nfl-chi-buf-2026-12-19',
+    polymarketUsLeague: 'nfl',
+    polymarketUsYesLabel: 'Bears',
+    resolutionSource: 'Official NFL game result (Bears at Bills, Dec 19 2026 8:20pm ET)',
+    closeTime: '2026-12-20T01:20:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:50:00Z',
+      notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Bears","Bills"] → YES = Bears = Kalshi -CHI. Kalshi rules_secondary verified verbatim on KXNFLGAME-26DEC19CHIBUF-CHI.`,
+    },
+    notes: 'Saturday night game. Competitive line (Kalshi 0.42/0.43 at audit) — high swing potential.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIA-CHI-2026-12-14-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC14MIACHI-MIA',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-mia-chi-2026-12-14',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Heat',
+    resolutionSource: 'Official NBA game result (Heat vs Bulls, Dec 14 2026 8:00pm ET)',
+    closeTime: '2026-12-15T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:52:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Heat","Bulls"] → YES = Heat = Kalshi -MIA (NOT -CHI).`,
+    },
+    notes: 'Monday Dec 14 8:00pm ET NBA. Tracked on all three venues across the two pair tables.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-NYK-HOU-2026-12-14-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC14NYKHOU-NYK',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-ny-hou-2026-12-14',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Rockets, Dec 14 2026 8:30pm ET)',
+    closeTime: '2026-12-15T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:52:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Knicks","Rockets"] → YES = Knicks = Kalshi -NYK. Kalshi 0.44/0.45 at audit.`,
+    },
+    notes: 'Monday Dec 14 8:30pm ET NBA. Near coin-flip on Kalshi at audit.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAS-CLE-2026-12-15-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC15SASCLE-SAS',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-sa-cle-2026-12-15',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Spurs',
+    resolutionSource: 'Official NBA game result (Spurs at Cavaliers, Dec 15 2026 8:00pm ET)',
+    closeTime: '2026-12-16T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-14)',
+      auditedAt: '2026-12-14T22:52:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Spurs","Cavaliers"] → YES = Spurs = Kalshi -SAS. Not yet listed on PM Intl at audit time.`,
+    },
+    notes: 'Tuesday Dec 15 8:00pm ET NBA. Kalshi 0.63/0.65 at audit.',
+    active: true,
+  },
+]
+
+/**
  * Cross-venue phrasing aliases: the same concept worded differently on each
  * venue. Grows as we audit real pairs in M1 — every false negative found
  * during curation should land here.

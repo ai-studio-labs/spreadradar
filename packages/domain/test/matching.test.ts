@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   assertArbitrable,
   CURATED_PAIRS,
+  CURATED_US_PAIRS,
+  isLiveGameWindow,
   isMatchCandidate,
   isPairPollable,
+  isUsPairPollable,
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
 } from '../src/matching.js'
@@ -118,5 +121,47 @@ describe('isPairPollable', () => {
 
   it('never polls a manually-retired pair', () => {
     expect(isPairPollable({ ...baseEntry, active: false }, new Date('2026-12-10T12:00:00Z'))).toBe(false)
+  })
+})
+
+describe('CURATED_US_PAIRS', () => {
+  it('every US pair carries a completed resolution audit and valid venue identifiers', () => {
+    const eventKeys = new Set(CURATED_PAIRS.map((e) => e.eventKey))
+    for (const entry of CURATED_US_PAIRS) {
+      expect(entry.resolutionAudit.audited, `${entry.eventKey} must be audited`).toBe(true)
+      expect(entry.resolutionAudit.notes.length).toBeGreaterThan(50)
+      expect(entry.resolutionAudit.auditor.length).toBeGreaterThan(0)
+      expect(entry.polymarketUsSlug).toMatch(/^aec-/)
+      expect(entry.polymarketUsYesLabel.length).toBeGreaterThan(0)
+      expect(Number.isFinite(Date.parse(entry.closeTime))).toBe(true)
+      expect(eventKeys.has(entry.eventKey), `${entry.eventKey} collides`).toBe(false)
+      eventKeys.add(entry.eventKey)
+
+      if (entry.legVenue === 'kalshi') {
+        expect(entry.kalshiTicker?.length).toBeGreaterThan(0)
+        expect(entry.kalshiSide).toMatch(/^(YES|NO)$/)
+      } else {
+        expect(entry.polymarketConditionId).toMatch(/^0x[0-9a-f]{64}$/)
+        expect(entry.polymarketYesTokenId).toMatch(/^\d+$/)
+      }
+    }
+  })
+
+  it('polls active US pairs and respects retirement grace', () => {
+    const active = CURATED_US_PAIRS.find((e) => e.active)!
+    expect(isUsPairPollable(active, new Date(Date.parse(active.closeTime) + 3600_000))).toBe(true)
+    expect(isUsPairPollable(active, new Date(Date.parse(active.closeTime) + 57 * 3600_000))).toBe(false)
+  })
+})
+
+describe('isLiveGameWindow', () => {
+  const game = { closeTime: '2026-12-15T01:15:00Z' }
+
+  it('opens 15 minutes before scheduled start and closes 4 hours after', () => {
+    expect(isLiveGameWindow(game, new Date('2026-12-15T00:59:59Z'))).toBe(false)
+    expect(isLiveGameWindow(game, new Date('2026-12-15T01:00:00Z'))).toBe(true)
+    expect(isLiveGameWindow(game, new Date('2026-12-15T03:00:00Z'))).toBe(true)
+    expect(isLiveGameWindow(game, new Date('2026-12-15T05:15:00Z'))).toBe(true)
+    expect(isLiveGameWindow(game, new Date('2026-12-15T05:15:01Z'))).toBe(false)
   })
 })

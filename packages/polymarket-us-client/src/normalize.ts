@@ -8,12 +8,25 @@ import type { PmUsBbo, PmUsBook, PmUsEvent, PmUsMarket } from './types.js'
  * YES at the bid is economically buying NO at 1 − yesBid; we verify against
  * `shortQuote` when present.
  */
+export function parsePmUsOutcomes(market: PmUsMarket): string[] {
+  if (Array.isArray(market.outcomes)) return market.outcomes
+  if (typeof market.outcomes === 'string' && market.outcomes.trim().startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(market.outcomes)
+      if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) return parsed as string[]
+    } catch {
+      // fall through to default
+    }
+  }
+  return ['Yes', 'No']
+}
+
 export function pmUsMarketToCandidate(market: PmUsMarket, event?: PmUsEvent): CandidateMeta {
   return {
     venue: 'polymarket_us',
     question: market.question ?? event?.title ?? '',
     closeTime: event?.endDate ?? event?.startTime ?? '',
-    outcomes: market.outcomes ?? ['Yes', 'No'],
+    outcomes: parsePmUsOutcomes(market),
     resolutionSource: market.description ?? '',
   }
 }

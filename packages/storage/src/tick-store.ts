@@ -1,4 +1,4 @@
-import type { Dissemination, StoredSignal, TickRecord } from './types.js'
+import type { AnyTickRecord, Dissemination, StoredSignal } from './types.js'
 
 /**
  * Persistence for the scanner. Implementations: LocalJsonlTickStore (dev,
@@ -6,7 +6,7 @@ import type { Dissemination, StoredSignal, TickRecord } from './types.js'
  */
 export interface TickStore {
   /** Append a batch of ticks to the immutable history. */
-  appendTicks(records: TickRecord[]): Promise<void>
+  appendTicks(records: AnyTickRecord[]): Promise<void>
 
   /**
    * Persist a signal write-once. Returns true if this signalId is new

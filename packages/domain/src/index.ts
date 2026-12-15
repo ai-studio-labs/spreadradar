@@ -25,10 +25,15 @@ export type { GrindOptions, TradeIntent } from './grind.js'
 export {
   assertArbitrable,
   CURATED_PAIRS,
+  CURATED_US_PAIRS,
+  isLiveGameWindow,
   isMatchCandidate,
   isPairPollable,
+  isUsPairPollable,
+  LIVE_WINDOW_DURATION_MS,
+  LIVE_WINDOW_PRE_START_MS,
   MATCH_THRESHOLD,
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
 } from './matching.js'
-export type { CandidateMeta, CuratedPairEntry, MatchScore } from './matching.js'
+export type { CandidateMeta, CuratedPairEntry, CuratedUsPairEntry, MatchScore } from './matching.js'

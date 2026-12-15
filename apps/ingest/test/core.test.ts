@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { CURATED_PAIRS, defaultFeeModels, isPairPollable } from '@spreadradar/domain'
 import type { KalshiClient } from '@spreadradar/kalshi-client'
 import type { PolymarketClient } from '@spreadradar/polyclob-client'
-import type { StoredSignal, TickRecord, TickStore } from '@spreadradar/storage'
+import type { AnyTickRecord, StoredSignal, TickStore } from '@spreadradar/storage'
 import { runTickCycle, type TickDeps } from '../src/core.js'
 
 const pair = CURATED_PAIRS.find((entry) => isPairPollable(entry)) ?? CURATED_PAIRS[0]!
 
 function memoryStore() {
-  const ticks: TickRecord[] = []
+  const ticks: AnyTickRecord[] = []
   const signals = new Map<string, StoredSignal>()
   const store: TickStore = {
     appendTicks: async (records) => {
