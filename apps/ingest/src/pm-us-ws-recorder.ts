@@ -33,7 +33,7 @@ function parseArgs(argv: string[]): RecorderArgs {
   const args: RecorderArgs = {
     durationSec: 120,
     kalshiIntervalMs: 1000,
-    outDir: path.join(process.cwd(), 'data', 'ws-ticks'),
+    outDir: path.resolve(HERE, '../../../data/ws-ticks'),
   }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
