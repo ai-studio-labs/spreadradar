@@ -714,6 +714,33 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     notes: 'Liquid macro Jan 2027 FOMC: exactly 25bp hike. Deepest non-sports pair (1.2M+ Kalshi vol).',
     active: true,
   },
+  {
+    eventKey: 'NFL-SF-LAC-2026-12-17',
+    kalshiTicker: 'KXNFLGAME-26DEC17SFLAC-SF',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01558270408a8adc34cadb8e10b2f059ea000000000000000000000000000000',
+    polymarketYesTokenId: '603395102425518264274125243030227536843831474177943596796989090321798266880',
+    polymarketYesLabel: '49ers',
+    resolutionSource: 'Official NFL game result (Chargers at 49ers, Dec 17 2026 8:15pm ET — TNF)',
+    closeTime: '2026-12-18T01:15:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-15, pending dana spot-check)',
+      auditedAt: '2026-12-15T00:00:00Z',
+      notes:
+        'Kalshi rules_primary AND rules_secondary read verbatim on this ticker 2026-12-15: "If San Francisco ' +
+        'wins the San Francisco vs Los Angeles C Pro Football game originally scheduled for Dec 17, 2026, then ' +
+        'the market resolves to Yes"; tie -> $0.50 each team; postponed <48h stays open on official result; else ' +
+        'fair price. PM description read verbatim on nfl-sf-lac-2026-12-18 (PM dates the slug in UTC): "49ers" on ' +
+        'win, OT included, tie -> 50-50, canceled/not started by Sat Dec 19 11:59pm ET -> 50-50. Win/tie/OT ' +
+        'semantics equivalent; residual risk edge-postponement only. Book verified live (30 bids / 14 asks).',
+    },
+    notes:
+      'Thursday Night Football. Kalshi 0.85/0.86 at audit; PM volume ~$41K, liquidity ~$110K. Note the ' +
+      'zero-tail conditionId (unusual but genuine — CLOB book live-verified 2026-12-15). Tracked leg is the ' +
+      '49ers favorite (grind band).',
+    active: true,
+  },
 ]
 
 /**
