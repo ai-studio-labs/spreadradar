@@ -97,6 +97,7 @@ export async function handler(): Promise<AlertCycleResult> {
       freeDelayMs: freeDelayMinutes * 60_000,
       freeDelayMinutes,
       alertCooldownMs: Number(process.env.ALERT_COOLDOWN_MINUTES ?? 60) * 60_000,
+      inGameXCCooldownMs: Number(process.env.IN_GAME_X_COOLDOWN_MINUTES ?? 5) * 60_000,
     },
     {
       xClient: x ?? undefined,

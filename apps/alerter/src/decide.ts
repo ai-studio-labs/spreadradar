@@ -1,3 +1,4 @@
+import { CURATED_PAIRS, CURATED_US_PAIRS } from '@spreadradar/domain'
 import type { StoredSignal } from '@spreadradar/storage'
 
 export interface PendingSends {
@@ -22,11 +23,20 @@ export interface ChannelLastSent {
 export const STALE_IN_GAME_MS = 15 * 60_000
 
 /**
- * True kickoff = earliest closeTime across quotes. Kalshi game markets use
- * kickoff + 48h for close_time while Polymarket uses kickoff, so the minimum
- * is the reliable start time across venues.
+ * True scheduled start time. Curated tables store the audited tip/kickoff
+ * directly — essential for Polymarket US pairs, where PM US `endDate` is
+ * tip + ~4h (expected game end) and Kalshi `close_time` is tip + 48h, so
+ * min(quote closeTimes) would put "kickoff" hours after the game started.
+ * Uncurated signals fall back to the earliest quote closeTime (PM Intl = tip).
  */
 export function kickoffMs(stored: StoredSignal): number | null {
+  const eventKey = stored.signal.eventKey
+  const curated =
+    CURATED_US_PAIRS.find((e) => e.eventKey === eventKey) ?? CURATED_PAIRS.find((e) => e.eventKey === eventKey)
+  if (curated) {
+    const ms = Date.parse(curated.closeTime)
+    if (Number.isFinite(ms)) return ms
+  }
   const times = (stored.signal.pair?.quotes ?? [])
     .map((quote) => Date.parse(quote.closeTime))
     .filter((ms) => Number.isFinite(ms))
@@ -54,6 +64,7 @@ export function decidePendingSends(
   freeDelayMs: number,
   cooldownMs = 0,
   lastSent: ChannelLastSent = {},
+  inGameXCCooldownMs?: number,
 ): PendingSends {
   const firstSeenMs = Date.parse(stored.firstSeenAt)
   const cooledDown = (lastMs: number | null | undefined): boolean =>
@@ -61,6 +72,11 @@ export function decidePendingSends(
   const xUnsent =
     stored.dissemination.xPostedAt === null && stored.dissemination.xSkippedAt == null
   const stale = isStaleInGame(stored, nowMs)
+  const kickoff = kickoffMs(stored)
+  const xCooldownMs = kickoff !== null && nowMs > kickoff && inGameXCCooldownMs !== undefined
+    ? inGameXCCooldownMs
+    : cooldownMs
+  const xCooledDown = lastSent.x == null || nowMs - lastSent.x >= xCooldownMs
 
   return {
     paid: stored.dissemination.telegramPaidSentAt === null && cooledDown(lastSent.paid),
@@ -69,7 +85,7 @@ export function decidePendingSends(
       Number.isFinite(firstSeenMs) &&
       nowMs - firstSeenMs >= freeDelayMs &&
       cooledDown(lastSent.free),
-    x: xUnsent && !stale && cooledDown(lastSent.x),
+    x: xUnsent && !stale && xCooledDown,
     skipStaleX: xUnsent && stale,
   }
 }

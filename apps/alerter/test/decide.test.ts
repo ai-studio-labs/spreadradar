@@ -89,4 +89,54 @@ describe('decidePendingSends', () => {
       paid: false, free: false, x: false, skipStaleX: false,
     })
   })
+
+  it('uses curated scheduled tip-off (not PM US tip+4h endDate) for stale in-game detection on -K-US pairs', () => {
+    // Regression for 2026-12-14: PM US endDate was 04:59Z while true tip was 01:00Z,
+    // causing 56-minute-old NBA signals to bypass isStaleInGame and dump to X at 04:15Z.
+    const pmUsSignal = {
+      signalId: 'sig_pmus',
+      eventKey: 'NBA-MIA-CHI-2026-12-14-K-US',
+      pair: {
+        quotes: [
+          { venue: 'kalshi', closeTime: '2026-12-17T01:00:00Z' },
+          { venue: 'polymarket_us', closeTime: '2026-12-15T04:59:00Z' },
+        ],
+      },
+    } as unknown as ArbSignal
+    const stored = storedWith({}, '2026-12-15T03:19:02.118Z')
+    stored.signal = pmUsSignal
+
+    // 04:15Z is 3h15m after scheduled tip (01:00Z) and 56m after firstSeen -> MUST skip X.
+    const lateNow = Date.parse('2026-12-15T04:15:41.000Z')
+    expect(decidePendingSends(stored, lateNow, DELAY)).toEqual({
+      paid: true, free: true, x: false, skipStaleX: true,
+    })
+  })
+
+  it('uses the shorter in-game X cooldown after tip-off while keeping the long cooldown pre-game', () => {
+    const pmUsSignal = {
+      signalId: 'sig_pmus2',
+      eventKey: 'NBA-SAS-CLE-2026-12-15-K-US',
+      pair: { quotes: [{ venue: 'polymarket_us', closeTime: '2026-12-16T05:00:00Z' }] },
+    } as unknown as ArbSignal
+    const HOUR = 60 * 60_000
+    const FIVE_MIN = 5 * 60_000
+
+    // Pre-game (00:30Z, tip is 01:00Z): 60-min cooldown still applies.
+    const preGame = storedWith({}, '2026-12-16T00:20:00.000Z')
+    preGame.signal = pmUsSignal
+    const preGameNow = Date.parse('2026-12-16T00:30:00.000Z')
+    expect(
+      decidePendingSends(preGame, preGameNow, DELAY, HOUR, { x: preGameNow - 10 * 60_000 }, FIVE_MIN).x,
+    ).toBe(false)
+
+    // Fresh in-game signal (firstSeen 01:09Z, evaluated 01:10Z, tip 01:00Z):
+    // 10 min since last X post > 5-min in-game cooldown -> allowed.
+    const inGame = storedWith({}, '2026-12-16T01:09:00.000Z')
+    inGame.signal = pmUsSignal
+    const inGameNow = Date.parse('2026-12-16T01:10:00.000Z')
+    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, { x: inGameNow - 10 * 60_000 }, FIVE_MIN).x).toBe(true)
+    // Only 2 min since last X post -> still muted.
+    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, { x: inGameNow - 2 * 60_000 }, FIVE_MIN).x).toBe(false)
+  })
 })

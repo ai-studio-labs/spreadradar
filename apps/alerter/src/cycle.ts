@@ -13,6 +13,8 @@ export interface AlertCycleConfig {
   freeDelayMinutes: number
   /** Minimum gap between alerts for the same eventKey, across all channels. Default 0 (no cooldown). */
   alertCooldownMs?: number
+  /** Shorter X cooldown once a game has started (default: same as alertCooldownMs). */
+  inGameXCCooldownMs?: number
 }
 
 export interface AlertCycleExtras {
@@ -80,6 +82,7 @@ export async function runAlertCycle(
       config.freeDelayMs,
       cooldownMs,
       lastSentByPair.get(stored.signal.eventKey),
+      config.inGameXCCooldownMs,
     )
     if (!due.paid && !due.free && !due.skipStaleX && !(due.x && extras.xClient)) continue
     pending += 1
