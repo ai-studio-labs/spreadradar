@@ -2,7 +2,7 @@
 
 ## Active handoffs (read first)
 
-- **Executor / paper-broker session:** paper mode WIRED + config hardened — see `docs/handoffs/2026-12-10-paper-broker-fixes.md` (addendum). Review fixes landed earlier (136→141 tests green). Open: staging/committing explicit paths; public scorecard site integration.
+- **Executor / paper-broker session:** single-leg paper mode WIRED (committed `f8fa24c`); Sunday slate pairs committed (`1875742`); PLAN.md caught up through v0.60 (committed). **Next: restart the stale Dec-4 executor daemon in paper mode (pending dana go-ahead) — TNF Dec 17 is the next live window.** Two-leg simulator is Calder's lane (`b9db5f7`); scorecard site integration still open.
 
 ## Multi-agent git discipline
 
