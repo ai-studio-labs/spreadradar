@@ -577,8 +577,11 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'equivalent; residual basis risk is edge-postponement only (Kalshi 48h fair-price vs PM Wed 11:59pm ET ' +
         '50-50), same disclosure as NFL-KC-LAR-2026-12-03. Pre-game books synced: Kalshi 0.29/0.30, PM ~0.295.',
     },
-    notes: 'Monday Night Football (Dec 14, 8:15pm ET). Pre-game efficient; primary window is live in-game.',
-    active: true,
+    notes:
+      'Monday Night Football (Dec 14, 8:15pm ET). Pre-game efficient; primary window is live in-game. ' +
+      'RETIRED 2026-12-15: game final (Jaguars won; Steelers YES settled $0.00; PM Intl condition ' +
+      '0x49168bd0...2632a delisted -> data fetch 404s).',
+    active: false,
   },
   {
     eventKey: 'NFL-SEA-PHI-2026-12-19',
