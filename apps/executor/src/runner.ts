@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { CURATED_PAIRS, type NormalizedQuote } from '@spreadradar/domain'
 import { fetchPairQuotes, newTickDeps } from '@spreadradar/ingest'
-import { KalshiClient } from '@spreadradar/kalshi-client'
+import { KalshiClient, KALSHI_PROD_BASE_URL } from '@spreadradar/kalshi-client'
 import { config } from './config.js'
 import { PnlTracker } from './fills.js'
 import { runExecutorCycle } from './core.js'
@@ -38,9 +38,10 @@ if (config.mode === 'live' && !tradingClient) {
   throw new Error('live mode requires KALSHI_KEY_ID + KALSHI_PRIVATE_KEY_PEM')
 }
 
-// Public market-data client (no creds) — paper settlement resolution and
-// the scorecard's mark-to-exit quotes.
-const dataClient = new KalshiClient({ baseUrl: config.kalshiBaseUrl })
+// Public market-data client (no creds) — always PRODUCTION: paper settlement
+// resolution and scorecard MTM describe the real Kalshi markets, regardless
+// of which trading host live mode is pointed at.
+const dataClient = new KalshiClient({ baseUrl: KALSHI_PROD_BASE_URL })
 
 const broker =
   config.mode === 'paper'
