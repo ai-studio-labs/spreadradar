@@ -2,7 +2,7 @@
 
 ## Active handoffs (read first)
 
-- **Executor / paper-broker session:** single-leg paper mode WIRED (committed `f8fa24c`); Sunday slate pairs committed (`1875742`); PLAN.md caught up through v0.60 (committed). **Next: restart the stale Dec-4 executor daemon in paper mode (pending dana go-ahead) — TNF Dec 17 is the next live window.** Two-leg simulator is Calder's lane (`b9db5f7`); scorecard site integration still open.
+- **Executor / paper-broker session:** paper daemon RESTARTED in paper mode (`b62d021` prod-settlement fix, `f2143db` TNF pair, polling 7 pairs) — first live test is TNF Dec 17. Single-leg broker + scorecard committed (`f8fa24c`); two-leg simulator is Calder's lane. Open: public scorecard site integration (post-TNF).
 
 ## Multi-agent git discipline
 
