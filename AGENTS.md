@@ -2,7 +2,7 @@
 
 ## Active handoffs (read first)
 
-- **Executor / paper-broker session:** paper daemon live in paper mode, polling **6 pairs** (PIT-JAC retired post-settlement 2026-12-15; `b62d021` prod-settlement fix, `f2143db`/`93dfecf` TNF pair) — first live test is TNF Dec 17. Single-leg broker + scorecard committed (`f8fa24c`); two-leg simulator is Calder's lane. Open: public scorecard site integration (post-TNF). Retirement is manual `active: false` + rebuild + restart — no auto-retire exists.
+- **Executor / paper-broker session:** paper daemon live in paper mode, polling **6 pairs** (PIT-JAC retired post-settlement 2026-12-15; `b62d021` prod-settlement fix, `f2143db`/`93dfecf` TNF pair) — first live test is TNF Dec 17. Single-leg broker + scorecard committed (`f8fa24c`); two-leg simulator is Calder's lane. Scorecard is **public** at `spreadradar.ailabs.it.com/scorecard.json` (`docs/handoffs/2026-12-15-scorecard-site-publish.md` — executor-side publisher done; optional site panel + convention check are Calder's). Retirement is manual `active: false` + rebuild + restart — no auto-retire exists.
 
 ## Multi-agent git discipline
 

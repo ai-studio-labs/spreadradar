@@ -1,5 +1,4 @@
 import path from 'node:path'
-import { CURATED_PAIRS, type NormalizedQuote } from '@spreadradar/domain'
 import { fetchPairQuotes, newTickDeps } from '@spreadradar/ingest'
 import { KalshiClient, KALSHI_PROD_BASE_URL } from '@spreadradar/kalshi-client'
 import { config } from './config.js'
@@ -8,7 +7,7 @@ import { runExecutorCycle } from './core.js'
 import { LocalJsonlLedgerStore } from './ledger.js'
 import { PaperBroker } from './paper/broker.js'
 import type { PortfolioState } from './risk.js'
-import { computeScorecard } from './scorecard.js'
+import { buildScorecard } from './scorecard-report.js'
 import { DryRunOrderSink, LiveOrderSink, PaperOrderSink } from './sink.js'
 
 /**
@@ -130,30 +129,9 @@ async function settlePaperMarkets(): Promise<void> {
   }
 }
 
-/** Current Kalshi quotes by ticker, for the scorecard's mark-to-exit. */
-async function fetchKalshiQuotesByTicker(): Promise<Map<string, NormalizedQuote>> {
-  const quotes = new Map<string, NormalizedQuote>()
-  const entries = CURATED_PAIRS.filter((entry) => entry.active)
-  for (const entry of entries) {
-    try {
-      const { kalshiQuote } = await fetchPairQuotes(entry, tickDeps)
-      quotes.set(kalshiQuote.marketId, kalshiQuote)
-    } catch {
-      // stale/absent quote → that ticker's open positions mark at 0
-    }
-  }
-  return quotes
-}
-
 async function printScorecard(): Promise<void> {
   if (!broker) throw new Error('--scorecard requires EXECUTOR_MODE=paper')
-  const state = await broker.sync()
-  const card = computeScorecard({
-    state,
-    startingBalanceDollars: config.paper.startingBalanceDollars,
-    quotes: await fetchKalshiQuotesByTicker(),
-  })
-  console.log(JSON.stringify(card, null, 2))
+  console.log(JSON.stringify(await buildScorecard(broker, config.paper.startingBalanceDollars), null, 2))
 }
 
 async function cycle(): Promise<void> {
