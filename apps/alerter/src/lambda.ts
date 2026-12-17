@@ -97,7 +97,6 @@ export async function handler(): Promise<AlertCycleResult> {
       freeDelayMs: freeDelayMinutes * 60_000,
       freeDelayMinutes,
       alertCooldownMs: Number(process.env.ALERT_COOLDOWN_MINUTES ?? 60) * 60_000,
-      inGameXCCooldownMs: Number(process.env.IN_GAME_X_COOLDOWN_MINUTES ?? 5) * 60_000,
     },
     {
       xClient: x ?? undefined,
@@ -106,7 +105,7 @@ export async function handler(): Promise<AlertCycleResult> {
     },
   )
   console.log(
-    `alert cycle: ${result.paidSent} paid, ${result.freeSent} free, ${result.xSent} x, ${result.xSkipped} xSkipped, ${result.pending} pending`,
+    `alert cycle: ${result.paidSent} paid, ${result.freeSent} free, ${result.xSent} x, ${result.xSkipped} xSkipped, ${result.xRecapsSent} xRecaps, ${result.pending} pending`,
   )
   if (x) {
     try {

@@ -1,20 +1,18 @@
-import type { TickStore } from '@spreadradar/storage'
+import type { StoredSignal, TickStore } from '@spreadradar/storage'
 import { KalshiClient } from '@spreadradar/kalshi-client'
-import { decidePendingSends } from './decide.js'
+import { decidePendingSends, gameKeyOf, kickoffMs, RECAP_WINDOW_MS } from './decide.js'
 import { buildPublicLog, type PublicLog } from './public-log.js'
-import { fetchSettlements } from './settlements.js'
+import { fetchSettlements, type MarketStatusReader, type SettlementInfo } from './settlements.js'
 import { formatAlert, TelegramClient } from './telegram.js'
-import { formatTweet } from './x.js'
+import { formatRecapTweet, formatTweet } from './x.js'
 
 export interface AlertCycleConfig {
   paidChannel: string
   freeChannel: string
   freeDelayMs: number
   freeDelayMinutes: number
-  /** Minimum gap between alerts for the same eventKey, across all channels. Default 0 (no cooldown). */
+  /** Minimum gap between Telegram alerts for the same eventKey. Default 0 (no cooldown). */
   alertCooldownMs?: number
-  /** Shorter X cooldown once a game has started (default: same as alertCooldownMs). */
-  inGameXCCooldownMs?: number
 }
 
 export interface AlertCycleExtras {
@@ -24,6 +22,8 @@ export interface AlertCycleExtras {
   logUrl?: string
   /** When present, the public log is refreshed every cycle. */
   publishPublicLog?: (log: PublicLog) => Promise<void>
+  /** Optional market-status reader override for settlement checks (defaults to public Kalshi reads). */
+  marketReader?: MarketStatusReader
 }
 
 export interface AlertCycleResult {
@@ -31,14 +31,17 @@ export interface AlertCycleResult {
   freeSent: number
   xSent: number
   xSkipped: number
+  xRecapsSent: number
   pending: number
 }
 
 /**
  * One dissemination cycle against any TickStore (local dir or S3): send every
  * due alert and record it in the signal's dissemination state, so restarts
- * and duplicate invocations never double-post. X failures are logged and
- * retried next cycle without blocking Telegram delivery.
+ * and duplicate invocations never double-post. X gets at most one first-edge
+ * tweet per game (earliest signal wins, shared across -K-US / PM Intl legs)
+ * plus one post-settlement recap tweet. X failures are logged and retried
+ * next cycle without blocking Telegram delivery.
  */
 export async function runAlertCycle(
   store: TickStore,
@@ -46,13 +49,16 @@ export async function runAlertCycle(
   config: AlertCycleConfig,
   extras: AlertCycleExtras = {},
 ): Promise<AlertCycleResult> {
-  const signals = await store.listSignals()
+  const signals = (await store.listSignals()).slice().sort((a, b) => Date.parse(a.firstSeenAt) - Date.parse(b.firstSeenAt))
   const now = Date.now()
+  const nowIso = new Date(now).toISOString()
   const cooldownMs = config.alertCooldownMs ?? 0
 
-  // Most recent alert per pair, tracked PER CHANNEL — a delayed free send
-  // must not suppress an instant X post for a fresh dislocation.
+  // Telegram cooldowns stay per eventKey; X is limited to ONE first-edge tweet
+  // per canonical game (so K×PM-Intl and K×PM-US of the same game don't double-post).
   const lastSentByPair = new Map<string, { paid: number | null; free: number | null; x: number | null }>()
+  const xPostedGames = new Set<string>()
+  const xRecapGames = new Set<string>()
   for (const stored of signals) {
     const entry = lastSentByPair.get(stored.signal.eventKey) ?? { paid: null, free: null, x: null }
     const timestamps = [
@@ -67,36 +73,41 @@ export async function runAlertCycle(
       entry[channel] = Math.max(entry[channel] ?? 0, ms)
     }
     lastSentByPair.set(stored.signal.eventKey, entry)
+    if (stored.dissemination.xPostedAt) xPostedGames.add(gameKeyOf(stored.signal.eventKey))
+    if (stored.dissemination.xRecapPostedAt) xRecapGames.add(gameKeyOf(stored.signal.eventKey))
   }
 
   let paidSent = 0
   let freeSent = 0
   let xSent = 0
   let xSkipped = 0
+  let xRecapsSent = 0
   let pending = 0
 
   for (const stored of signals) {
+    const gameKey = gameKeyOf(stored.signal.eventKey)
     const due = decidePendingSends(
       stored,
       now,
       config.freeDelayMs,
       cooldownMs,
       lastSentByPair.get(stored.signal.eventKey),
-      config.inGameXCCooldownMs,
+      xPostedGames.has(gameKey),
     )
-    if (!due.paid && !due.free && !due.skipStaleX && !(due.x && extras.xClient)) continue
+    if (!due.paid && !due.free && !due.skipStaleX && !due.skipDuplicateX && !(due.x && extras.xClient)) continue
     pending += 1
 
-    if (due.skipStaleX && extras.xClient) {
-      await store.updateDissemination(stored.signalId, { xSkippedAt: new Date().toISOString() })
+    if ((due.skipStaleX || due.skipDuplicateX) && extras.xClient) {
+      await store.updateDissemination(stored.signalId, { xSkippedAt: nowIso })
       xSkipped += 1
-      console.log(`X post skipped (stale in-game signal): ${stored.signalId} (${stored.signal.eventKey})`)
+      const reason = due.skipStaleX ? 'stale in-game signal' : 'game already alerted on X'
+      console.log(`X post skipped (${reason}): ${stored.signalId} (${stored.signal.eventKey})`)
     }
 
     if (due.paid) {
       await telegram.sendMessage(config.paidChannel, formatAlert(stored.signal, { variant: 'instant' }))
       await store.updateDissemination(stored.signalId, {
-        telegramPaidSentAt: new Date().toISOString(),
+        telegramPaidSentAt: nowIso,
       })
       paidSent += 1
       console.log(`PAID alert sent: ${stored.signalId} (${stored.signal.eventKey})`)
@@ -108,7 +119,7 @@ export async function runAlertCycle(
         formatAlert(stored.signal, { variant: 'delayed', freeDelayMinutes: config.freeDelayMinutes }),
       )
       await store.updateDissemination(stored.signalId, {
-        telegramFreeSentAt: new Date().toISOString(),
+        telegramFreeSentAt: nowIso,
       })
       freeSent += 1
       console.log(`FREE alert sent: ${stored.signalId} (${stored.signal.eventKey})`)
@@ -117,7 +128,8 @@ export async function runAlertCycle(
     if (due.x && extras.xClient) {
       try {
         await extras.xClient.postTweet(formatTweet(stored.signal, extras.logUrl))
-        await store.updateDissemination(stored.signalId, { xPostedAt: new Date().toISOString() })
+        await store.updateDissemination(stored.signalId, { xPostedAt: nowIso })
+        xPostedGames.add(gameKey)
         xSent += 1
         console.log(`X post sent: ${stored.signalId} (${stored.signal.eventKey})`)
       } catch (error) {
@@ -129,15 +141,46 @@ export async function runAlertCycle(
     }
   }
 
-  if (extras.publishPublicLog) {
-    let settlements
+  let settlements: Map<string, SettlementInfo> | undefined
+  if (extras.publishPublicLog || extras.xClient) {
     try {
-      settlements = await fetchSettlements(new KalshiClient(), signals)
+      settlements = await fetchSettlements(extras.marketReader ?? new KalshiClient(), signals)
     } catch (error) {
       console.error('settlement fetch failed (cycle continues):', error instanceof Error ? error.message : error)
     }
+  }
+
+  if (extras.publishPublicLog) {
     await extras.publishPublicLog(buildPublicLog(signals, settlements))
   }
 
-  return { paidSent, freeSent, xSent, xSkipped, pending }
+  if (extras.xClient && settlements) {
+    const byGame = new Map<string, StoredSignal[]>()
+    for (const stored of signals) {
+      const gameKey = gameKeyOf(stored.signal.eventKey)
+      const group = byGame.get(gameKey) ?? []
+      group.push(stored)
+      byGame.set(gameKey, group)
+    }
+    for (const [gameKey, group] of byGame) {
+      if (xRecapGames.has(gameKey) || !xPostedGames.has(gameKey)) continue
+      const kickoff = kickoffMs(group[0]!)
+      if (kickoff === null || now - kickoff > RECAP_WINDOW_MS) continue
+      if (!group.every((s) => settlements.has(s.signalId))) continue
+
+      try {
+        await extras.xClient.postTweet(formatRecapTweet(gameKey, group, extras.logUrl))
+        for (const s of group) {
+          await store.updateDissemination(s.signalId, { xRecapPostedAt: nowIso })
+        }
+        xRecapGames.add(gameKey)
+        xRecapsSent += 1
+        console.log(`X recap sent: ${gameKey} (${group.length} receipts)`)
+      } catch (error) {
+        console.error(`X recap failed for ${gameKey} (will retry):`, error instanceof Error ? error.message : error)
+      }
+    }
+  }
+
+  return { paidSent, freeSent, xSent, xSkipped, xRecapsSent, pending }
 }

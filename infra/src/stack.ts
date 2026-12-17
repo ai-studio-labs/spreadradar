@@ -166,7 +166,6 @@ export class SpreadRadarStack extends Stack {
         TELEGRAM_FREE_CHANNEL: TELEGRAM_FREE_CHANNEL,
         TELEGRAM_PAID_CHANNEL: TELEGRAM_PAID_CHANNEL,
         FREE_DELAY_MINUTES: '30',
-        IN_GAME_X_COOLDOWN_MINUTES: '5',
         X_SECRET_ARN: xSecret.secretArn,
         PUBLIC_BUCKET: publicSite.bucketName,
         LOG_URL: `https://${PUBLIC_DOMAIN}`,

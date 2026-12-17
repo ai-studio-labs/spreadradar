@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
-import type { ArbSignal } from '@spreadradar/domain'
+import { takerPackageCost, type ArbSignal } from '@spreadradar/domain'
+import type { StoredSignal } from '@spreadradar/storage'
 
 const REQUEST_TIMEOUT_MS = 10_000
 const TWEET_LIMIT = 280
@@ -132,6 +133,35 @@ export function formatTweet(signal: ArbSignal, logUrl?: string): string {
   if (text.length > TWEET_LIMIT) {
     text = `${text.slice(0, TWEET_LIMIT - 1)}…`
   }
+  return text
+}
+
+/** One post-settlement summary per game — replaces the rapid-fire in-game repeat alerts X was suppressing. */
+export function formatRecapTweet(gameKey: string, signals: StoredSignal[], logUrl?: string): string {
+  const sorted = signals.slice().sort((a, b) => Date.parse(a.firstSeenAt) - Date.parse(b.firstSeenAt))
+  const edges = sorted.map((s) => takerPackageCost(s.signal.direction).netEdgePct)
+  const maxEdgeRaw = Math.max(...edges)
+  const minEdge = Math.min(...edges) * 100
+  const maxEdge = maxEdgeRaw * 100
+  const usesPmUs = sorted.some(
+    (s) => s.signal.direction.cheapVenue === 'polymarket_us' || s.signal.direction.expensiveVenue === 'polymarket_us',
+  )
+  const feeNote = usesPmUs ? ' (PM US promo fees)' : ''
+  const best = sorted[edges.indexOf(maxEdgeRaw)]!
+  const depth = best.signal.maxContracts !== undefined ? ` · ~${compact(best.signal.maxContracts)} ct` : ''
+  const count = sorted.length
+  const range = count === 1 ? `${maxEdge.toFixed(1)}% net` : `${minEdge.toFixed(1)}%–${maxEdge.toFixed(1)}% net`
+
+  const lines = [
+    `🏁 ${gameKey} — final receipts`,
+    `${count} cross-venue edge${count === 1 ? '' : 's'} logged (${range} of fees${feeNote}). Every one paid $1.00 at settlement.`,
+    `Largest: ${maxEdge.toFixed(1)}% net${depth}`,
+  ]
+  if (logUrl) lines.push(`📊 ${logUrl}`)
+
+  let text = lines.join('\n')
+  if (weightedTweetLength(text) > TWEET_LIMIT) text = lines.slice(0, 3).join('\n')
+  if (weightedTweetLength(text) > TWEET_LIMIT) text = `${text.slice(0, TWEET_LIMIT - 1)}…`
   return text
 }
 

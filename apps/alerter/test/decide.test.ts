@@ -23,9 +23,9 @@ function storedWith(
 describe('decidePendingSends', () => {
   it('new signal: paid and X due immediately, free not due until the delay elapses', () => {
     const stored = storedWith({})
-    expect(decidePendingSends(stored, T0, DELAY)).toEqual({ paid: true, free: false, x: true, skipStaleX: false })
-    expect(decidePendingSends(stored, T0 + DELAY - 1, DELAY)).toEqual({ paid: true, free: false, x: true, skipStaleX: false })
-    expect(decidePendingSends(stored, T0 + DELAY, DELAY)).toEqual({ paid: true, free: true, x: true, skipStaleX: false })
+    expect(decidePendingSends(stored, T0, DELAY)).toEqual({ paid: true, free: false, x: true, skipStaleX: false, skipDuplicateX: false })
+    expect(decidePendingSends(stored, T0 + DELAY - 1, DELAY)).toEqual({ paid: true, free: false, x: true, skipStaleX: false, skipDuplicateX: false })
+    expect(decidePendingSends(stored, T0 + DELAY, DELAY)).toEqual({ paid: true, free: true, x: true, skipStaleX: false, skipDuplicateX: false })
   })
 
   it('nothing is due once every channel has been sent', () => {
@@ -34,13 +34,13 @@ describe('decidePendingSends', () => {
       free: '2026-11-29T21:30:05Z',
       x: '2026-11-29T21:00:06Z',
     })
-    expect(decidePendingSends(stored, T0 + 10 * DELAY, DELAY)).toEqual({ paid: false, free: false, x: false, skipStaleX: false })
+    expect(decidePendingSends(stored, T0 + 10 * DELAY, DELAY)).toEqual({ paid: false, free: false, x: false, skipStaleX: false, skipDuplicateX: false })
   })
 
   it('free stays pending if paid and X were sent but the delay has not elapsed', () => {
     const stored = storedWith({ paid: '2026-11-29T21:00:05Z', x: '2026-11-29T21:00:06Z' })
-    expect(decidePendingSends(stored, T0 + 60_000, DELAY)).toEqual({ paid: false, free: false, x: false, skipStaleX: false })
-    expect(decidePendingSends(stored, T0 + DELAY + 60_000, DELAY)).toEqual({ paid: false, free: true, x: false, skipStaleX: false })
+    expect(decidePendingSends(stored, T0 + 60_000, DELAY)).toEqual({ paid: false, free: false, x: false, skipStaleX: false, skipDuplicateX: false })
+    expect(decidePendingSends(stored, T0 + DELAY + 60_000, DELAY)).toEqual({ paid: false, free: true, x: false, skipStaleX: false, skipDuplicateX: false })
   })
 
   it('applies cooldowns per channel, not across channels', () => {
@@ -48,10 +48,10 @@ describe('decidePendingSends', () => {
     const recentFree = T0 - 5 * 60_000
     const recentX = T0 - 5 * 60_000
     expect(decidePendingSends(stored, T0, DELAY, 60 * 60_000, { free: recentFree })).toEqual({
-      paid: true, free: false, x: true, skipStaleX: false,
+      paid: true, free: false, x: true, skipStaleX: false, skipDuplicateX: false,
     })
     expect(decidePendingSends(stored, T0, DELAY, 60 * 60_000, { x: recentX })).toEqual({
-      paid: true, free: false, x: false, skipStaleX: false,
+      paid: true, free: false, x: false, skipStaleX: false, skipDuplicateX: false,
     })
   })
 
@@ -71,12 +71,12 @@ describe('decidePendingSends', () => {
     inGame.signal = liveSignal
     const afterKickoffStale = Date.parse('2026-11-30T00:20:00.000Z')
     expect(decidePendingSends(inGame, afterKickoffStale, DELAY)).toEqual({
-      paid: true, free: true, x: false, skipStaleX: true,
+      paid: true, free: true, x: false, skipStaleX: true, skipDuplicateX: false,
     })
 
     const beforeKickoff = Date.parse('2026-11-29T23:00:00.000Z')
     expect(decidePendingSends(inGame, beforeKickoff, DELAY)).toEqual({
-      paid: true, free: true, x: true, skipStaleX: false,
+      paid: true, free: true, x: true, skipStaleX: false, skipDuplicateX: false,
     })
 
     const settled = storedWith(
@@ -86,7 +86,7 @@ describe('decidePendingSends', () => {
     settled.signal = liveSignal
     settled.dissemination.xSkippedAt = '2026-11-30T00:20:01.000Z'
     expect(decidePendingSends(settled, afterKickoffStale + 60_000, DELAY)).toEqual({
-      paid: false, free: false, x: false, skipStaleX: false,
+      paid: false, free: false, x: false, skipStaleX: false, skipDuplicateX: false,
     })
   })
 
@@ -109,34 +109,29 @@ describe('decidePendingSends', () => {
     // 04:15Z is 3h15m after scheduled tip (01:00Z) and 56m after firstSeen -> MUST skip X.
     const lateNow = Date.parse('2026-12-15T04:15:41.000Z')
     expect(decidePendingSends(stored, lateNow, DELAY)).toEqual({
-      paid: true, free: true, x: false, skipStaleX: true,
+      paid: true, free: true, x: false, skipStaleX: true, skipDuplicateX: false,
     })
   })
 
-  it('uses the shorter in-game X cooldown after tip-off while keeping the long cooldown pre-game', () => {
+  it('suppresses repeat X alerts once the game already has an X alert, while leaving Telegram due', () => {
     const pmUsSignal = {
       signalId: 'sig_pmus2',
       eventKey: 'NBA-SAS-CLE-2026-12-15-K-US',
       pair: { quotes: [{ venue: 'polymarket_us', closeTime: '2026-12-16T05:00:00Z' }] },
     } as unknown as ArbSignal
     const HOUR = 60 * 60_000
-    const FIVE_MIN = 5 * 60_000
 
-    // Pre-game (00:30Z, tip is 01:00Z): 60-min cooldown still applies.
     const preGame = storedWith({}, '2026-12-16T00:20:00.000Z')
     preGame.signal = pmUsSignal
     const preGameNow = Date.parse('2026-12-16T00:30:00.000Z')
     expect(
-      decidePendingSends(preGame, preGameNow, DELAY, HOUR, { x: preGameNow - 10 * 60_000 }, FIVE_MIN).x,
-    ).toBe(false)
+      decidePendingSends(preGame, preGameNow, DELAY, HOUR, { x: preGameNow - 10 * 60_000 }, true),
+    ).toEqual({ paid: true, free: false, x: false, skipStaleX: false, skipDuplicateX: true })
 
-    // Fresh in-game signal (firstSeen 01:09Z, evaluated 01:10Z, tip 01:00Z):
-    // 10 min since last X post > 5-min in-game cooldown -> allowed.
     const inGame = storedWith({}, '2026-12-16T01:09:00.000Z')
     inGame.signal = pmUsSignal
     const inGameNow = Date.parse('2026-12-16T01:10:00.000Z')
-    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, { x: inGameNow - 10 * 60_000 }, FIVE_MIN).x).toBe(true)
-    // Only 2 min since last X post -> still muted.
-    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, { x: inGameNow - 2 * 60_000 }, FIVE_MIN).x).toBe(false)
+    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, { x: inGameNow - 10 * 60_000 }, true).skipDuplicateX).toBe(true)
+    expect(decidePendingSends(inGame, inGameNow, DELAY, HOUR, {}, false).x).toBe(true)
   })
 })

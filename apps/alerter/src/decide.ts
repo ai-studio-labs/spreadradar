@@ -10,7 +10,17 @@ export interface PendingSends {
   x: boolean
   /** Mark X as skipped: the signal went stale in-game before it could be posted. */
   skipStaleX: boolean
+  /** Mark X as skipped: this game already has its one first-edge X alert. */
+  skipDuplicateX: boolean
 }
+
+/** Canonical game id: Kalshi×PM Intl and Kalshi×PM US pairs of the same game share one X alert + recap. */
+export function gameKeyOf(eventKey: string): string {
+  return eventKey.replace(/-K-US$/, '')
+}
+
+/** Only recap games that tipped within this window (prevents retroactive recap bursts for old games on deploy). */
+export const RECAP_WINDOW_MS = 12 * 60 * 60_000
 
 /** Per-channel last-alert timestamps for one eventKey. */
 export interface ChannelLastSent {
@@ -55,8 +65,10 @@ export function isStaleInGame(stored: StoredSignal, nowMs: number): boolean {
  * until sent; free becomes due once the configured delay has elapsed since
  * firstSeenAt. Cooldowns are tracked PER CHANNEL: a delayed free-tier send
  * must never mute an instant X receipt for a fresh dislocation. Every
- * detection is still stored and published to the public log — only channel
- * dissemination is rate-limited. Pure and clock-injected for testability.
+ * detection is still stored and published to the public log — X gets at most
+ * one first-edge alert per game (plus one post-settlement recap in cycle.ts)
+ * so rapid-fire template repeats don't trip X's spam filter. Pure and
+ * clock-injected for testability.
  */
 export function decidePendingSends(
   stored: StoredSignal,
@@ -64,7 +76,7 @@ export function decidePendingSends(
   freeDelayMs: number,
   cooldownMs = 0,
   lastSent: ChannelLastSent = {},
-  inGameXCCooldownMs?: number,
+  xGameAlreadyPosted = false,
 ): PendingSends {
   const firstSeenMs = Date.parse(stored.firstSeenAt)
   const cooledDown = (lastMs: number | null | undefined): boolean =>
@@ -72,11 +84,7 @@ export function decidePendingSends(
   const xUnsent =
     stored.dissemination.xPostedAt === null && stored.dissemination.xSkippedAt == null
   const stale = isStaleInGame(stored, nowMs)
-  const kickoff = kickoffMs(stored)
-  const xCooldownMs = kickoff !== null && nowMs > kickoff && inGameXCCooldownMs !== undefined
-    ? inGameXCCooldownMs
-    : cooldownMs
-  const xCooledDown = lastSent.x == null || nowMs - lastSent.x >= xCooldownMs
+  const xCooledDown = lastSent.x == null || nowMs - lastSent.x >= cooldownMs
 
   return {
     paid: stored.dissemination.telegramPaidSentAt === null && cooledDown(lastSent.paid),
@@ -85,7 +93,8 @@ export function decidePendingSends(
       Number.isFinite(firstSeenMs) &&
       nowMs - firstSeenMs >= freeDelayMs &&
       cooledDown(lastSent.free),
-    x: xUnsent && !stale && xCooledDown,
+    x: xUnsent && !stale && !xGameAlreadyPosted && xCooledDown,
     skipStaleX: xUnsent && stale,
+    skipDuplicateX: xUnsent && !stale && xGameAlreadyPosted,
   }
 }

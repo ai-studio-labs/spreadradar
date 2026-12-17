@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ArbSignal } from '@spreadradar/domain'
-import { buildOAuth1Header, formatTweet, weightedTweetLength, XClient, type XCredentials } from '../src/x.js'
+import { buildOAuth1Header, formatRecapTweet, formatTweet, weightedTweetLength, XClient, type XCredentials } from '../src/x.js'
+import { newStoredSignal } from '@spreadradar/storage'
 
 const CREDS: XCredentials = {
   apiKey: 'test-api-key',
@@ -123,6 +124,32 @@ describe('formatTweet', () => {
     expect(pmUsTweet).toContain('(PM US API promo)')
     expect(pmUsTweet.length).toBeLessThanOrEqual(280)
     expect(formatTweet(SIGNAL, undefined)).not.toContain('PM US API promo')
+  })
+})
+
+describe('formatRecapTweet', () => {
+  it('summarizes all game receipts within 280 weighted chars and discloses PM US promo fees', () => {
+    const mk = (id: string, ask: number) =>
+      newStoredSignal({
+        ...SIGNAL,
+        signalId: id,
+        eventKey: 'NBA-LAL-MIN-2026-12-16-K-US',
+        maxContracts: 29_978,
+        direction: { cheapVenue: 'kalshi', expensiveVenue: 'polymarket_us', cheapYesAsk: ask, expensiveNoAsk: 0.35 },
+      })
+    const tweet = formatRecapTweet('NBA-LAL-MIN-2026-12-16', [mk('s1', 0.6), mk('s2', 0.55)], 'https://spreadradar.ailabs.it.com')
+    expect(weightedTweetLength(tweet)).toBeLessThanOrEqual(280)
+    expect(tweet).toContain('🏁 NBA-LAL-MIN-2026-12-16 — final receipts')
+    expect(tweet).toContain('2 cross-venue edges logged')
+    expect(tweet).toContain('PM US promo fees')
+    expect(tweet).toContain('~30k ct')
+    expect(tweet).toContain('https://spreadradar.ailabs.it.com')
+  })
+
+  it('handles singular receipts and very long game keys within the limit', () => {
+    const single = formatRecapTweet('A'.repeat(200), [newStoredSignal(SIGNAL)], 'https://spreadradar.ailabs.it.com')
+    expect(weightedTweetLength(single)).toBeLessThanOrEqual(280)
+    expect(formatRecapTweet('NFL-SF-LAC-2026-12-17', [newStoredSignal(SIGNAL)])).toContain('1 cross-venue edge logged')
   })
 })
 

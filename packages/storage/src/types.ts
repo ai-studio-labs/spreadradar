@@ -42,6 +42,8 @@ export interface Dissemination {
   xPostedAt: string | null
   /** Set when an in-game signal aged past the freshness window before X could post it. */
   xSkippedAt?: string | null
+  /** Set once the game's single post-settlement recap tweet has been posted to X. */
+  xRecapPostedAt?: string | null
 }
 
 /**
