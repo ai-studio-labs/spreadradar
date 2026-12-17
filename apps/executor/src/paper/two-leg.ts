@@ -23,8 +23,9 @@ import type { TickLeg, UsTickRecord } from '@spreadradar/storage'
  * deterministic simultaneous-IOC execution model.
  *
  * Honesty rules (conservative by construction):
- * - Both legs are sent as IOC limit orders at the detection tick's asks.
- * - Fills are never better than the limit price.
+ * - Both legs are sent as IOC limit orders at detection ask + `priceProtectionCents`,
+ *   clamped so even a worst-case fill on both legs clears `minWorstCaseNetEdgePct`.
+ * - Fills execute at min(limit, confirmation ask) — never better than the limit price.
  * - Confirmation uses the first observed tick at or after `detectedAt + latencyMs`.
  *   A leg whose ask moved above our limit by confirmation filled ZERO (the
  *   quote was pulled or sniped ahead of us); a leg still marketable fills up
@@ -70,6 +71,12 @@ export interface TwoLegAttemptEvent {
   residualRealizedPnlDollars: number
   /** Quoted net edge per pair at detection (before per-order cent round-up). */
   quotedNetEdgePct: number
+  /** Walk-away IOC limit prices (detection ask + price protection, capped so worst-case fill stays net-positive). */
+  cheapLimitPrice?: number
+  expensiveLimitPrice?: number
+  /** Actual simulated fill prices (min(limit, confirmation ask)); absent when that leg filled 0. */
+  cheapFillPrice?: number
+  expensiveFillPrice?: number
   /** Hypothetical P&L if both legs had filled targetPairs with zero latency (clipped to depth). */
   perfectCapturePnlDollars: number
   /** Standard-rate PM US P&L for targetPairs (apples-to-apples post-promo fee sensitivity). */
@@ -158,6 +165,14 @@ export interface TwoLegSimConfig {
   cooldownMs: number
   pmUsFeeProfile: PolymarketUsFeeProfile
   /**
+   * Max cents each IOC limit may walk above the detection ask to absorb 1-tick
+   * quote movement during the round-trip. Clamped per attempt so even a
+   * worst-case fill on both legs clears `minWorstCaseNetEdgePct`.
+   */
+  priceProtectionCents: number
+  /** Minimum net edge (after fees) required at the walk-away limit prices. */
+  minWorstCaseNetEdgePct: number
+  /**
    * 'simultaneous': fire both IOCs at detection.
    * 'sequential': fire only at `firstLeg` (default the lagging PM US quote);
    * send the hedge IOC only after the first leg confirms a fill, sized to that fill.
@@ -174,6 +189,8 @@ export const DEFAULT_TWO_LEG_CONFIG: TwoLegSimConfig = {
   maxConfirmGapMs: 30_000,
   cooldownMs: 60_000,
   pmUsFeeProfile: 'api_promo',
+  priceProtectionCents: 1,
+  minWorstCaseNetEdgePct: 0.005,
   executionMode: 'simultaneous',
   firstLeg: 'polymarket_us',
 }
@@ -194,11 +211,14 @@ interface PendingAttempt {
   direction: ArbDirection
   targetPairs: number
   quotedNetEdgePct: number
+  cheapLimitPrice: number
+  expensiveLimitPrice: number
   perfectCapturePnlDollars: number
   pairedPnlAtStandardFeeDollars: number
   stage: 'confirm_both' | 'confirm_first' | 'confirm_hedge'
   hedgeStartMs?: number
   firstFill?: number
+  firstFillPrice?: number
   firstQuoteAtFill?: NormalizedQuote
 }
 
@@ -281,6 +301,12 @@ export class TwoLegPaperSimulator {
     if (!(this.config.clipUsdPerLeg > 0) || !(this.config.startingBalanceDollars > 0)) {
       throw new Error('clipUsdPerLeg and startingBalanceDollars must be positive')
     }
+    if (!(this.config.priceProtectionCents >= 0) || !Number.isFinite(this.config.priceProtectionCents)) {
+      throw new Error('priceProtectionCents must be finite and >= 0')
+    }
+    if (!(this.config.minWorstCaseNetEdgePct >= 0 && this.config.minWorstCaseNetEdgePct < 1)) {
+      throw new Error('minWorstCaseNetEdgePct must be in [0, 1)')
+    }
     this.feeModels = buildTwoLegFeeModels(this.config.pmUsFeeProfile)
     this.standardFeeModels = buildTwoLegFeeModels('api_standard')
     this.state = foldTwoLegEvents(deps.priorEvents ?? [], this.config.startingBalanceDollars)
@@ -320,7 +346,7 @@ export class TwoLegPaperSimulator {
         const firstIsCheap = this.firstLegIsCheap(attempt.direction)
         const [qCheap, qExp] = quotesForDirectionFromLegs(tick, attempt.direction)
         const firstQuote = firstIsCheap ? qCheap : qExp
-        const firstLimit = firstIsCheap ? attempt.direction.cheapYesAsk : attempt.direction.expensiveNoAsk
+        const firstLimit = firstIsCheap ? attempt.cheapLimitPrice : attempt.expensiveLimitPrice
         const firstAsk = firstIsCheap ? firstQuote.askPrice : round4(1 - firstQuote.bidPrice)
         const firstDepth = firstQuoteAskDepth(firstQuote, firstIsCheap, attempt.targetPairs)
         if (firstAsk > firstLimit || firstDepth < 1) {
@@ -331,6 +357,7 @@ export class TwoLegPaperSimulator {
         }
         attempt.stage = 'confirm_hedge'
         attempt.firstFill = firstDepth
+        attempt.firstFillPrice = firstAsk
         attempt.firstQuoteAtFill = firstQuote
         attempt.hedgeStartMs = tickMs
         stillPending.push(attempt)
@@ -380,7 +407,8 @@ export class TwoLegPaperSimulator {
     const signal = detectArb(pair, { feeModels: this.feeModels, minNetEdgePct: this.config.minNetEdgePct })
     if (!signal) return emitted
 
-    const sized = this.sizeAttempt(signal.pair, signal.direction, state.cashDollars)
+    const limits = this.computeLimits(signal.direction)
+    const sized = this.sizeAttempt(signal.pair, signal.direction, limits, state.cashDollars)
     if (!sized) return emitted
 
     const attemptId = `twoleg-${++this.seq}-${signal.signalId.slice(4, 12)}`
@@ -393,6 +421,8 @@ export class TwoLegPaperSimulator {
       direction: signal.direction,
       targetPairs: sized.targetPairs,
       quotedNetEdgePct: signal.netEdgePct,
+      cheapLimitPrice: limits.cheapLimit,
+      expensiveLimitPrice: limits.expLimit,
       perfectCapturePnlDollars: sized.perfectCapturePnlDollars,
       pairedPnlAtStandardFeeDollars: sized.pairedPnlAtStandardFeeDollars,
       stage: this.config.executionMode === 'sequential' ? 'confirm_first' : 'confirm_both',
@@ -445,26 +475,51 @@ export class TwoLegPaperSimulator {
     return emitted
   }
 
+  /**
+   * Walk-away IOC limits: detection ask + up to `priceProtectionCents` on each
+   * leg, reduced until even a worst-case fill on both legs clears
+   * `minWorstCaseNetEdgePct` after per-contract fees. Never emits two limits
+   * whose sum could lock in a loss.
+   */
+  private computeLimits(direction: ArbDirection): { cheapLimit: number; expLimit: number } {
+    const maxSlip = Math.floor(this.config.priceProtectionCents)
+    for (let slip = maxSlip; slip >= 0; slip--) {
+      const cheapLimit = round2(Math.min(0.99, direction.cheapYesAsk + slip / 100))
+      const expLimit = round2(Math.min(0.99, direction.expensiveNoAsk + slip / 100))
+      const worstCost =
+        cheapLimit +
+        expLimit +
+        feeForOrder(this.feeModels[direction.cheapVenue], 'YES', cheapLimit, 100) / 100 +
+        feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', expLimit, 100) / 100
+      if (1 - worstCost >= this.config.minWorstCaseNetEdgePct - 1e-9) {
+        return { cheapLimit, expLimit }
+      }
+    }
+    return { cheapLimit: direction.cheapYesAsk, expLimit: direction.expensiveNoAsk }
+  }
+
   private sizeAttempt(
     pair: MatchedPair,
     direction: ArbDirection,
+    limits: { cheapLimit: number; expLimit: number },
     cashDollars: number,
   ): { targetPairs: number; perfectCapturePnlDollars: number; pairedPnlAtStandardFeeDollars: number } | null {
     const [qCheap, qExp] = quotesForDirection(pair, direction)
     let target = Math.min(
-      Math.floor(this.config.clipUsdPerLeg / direction.cheapYesAsk),
-      Math.floor(this.config.clipUsdPerLeg / direction.expensiveNoAsk),
+      Math.floor(this.config.clipUsdPerLeg / limits.cheapLimit),
+      Math.floor(this.config.clipUsdPerLeg / limits.expLimit),
     )
     if (qCheap.askSize !== undefined) target = Math.min(target, Math.max(0, Math.floor(qCheap.askSize)))
     if (qExp.bidSize !== undefined) target = Math.min(target, Math.max(0, Math.floor(qExp.bidSize)))
-    const perPairGross = direction.cheapYesAsk + direction.expensiveNoAsk
-    const perPairFees =
-      feeForOrder(this.feeModels[direction.cheapVenue], 'YES', direction.cheapYesAsk, 100) / 100 +
-      feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', direction.expensiveNoAsk, 100) / 100
-    target = Math.min(target, Math.floor(cashDollars / (perPairGross + perPairFees)))
+    const worstPairCost =
+      limits.cheapLimit +
+      limits.expLimit +
+      feeForOrder(this.feeModels[direction.cheapVenue], 'YES', limits.cheapLimit, 100) / 100 +
+      feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', limits.expLimit, 100) / 100
+    target = Math.min(target, Math.floor(cashDollars / worstPairCost))
     if (target < 1) return null
 
-    const cost = target * perPairGross
+    const detectCost = target * (direction.cheapYesAsk + direction.expensiveNoAsk)
     const fees =
       feeForOrder(this.feeModels[direction.cheapVenue], 'YES', direction.cheapYesAsk, target) +
       feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', direction.expensiveNoAsk, target)
@@ -474,20 +529,31 @@ export class TwoLegPaperSimulator {
 
     return {
       targetPairs: target,
-      perfectCapturePnlDollars: round4(target - cost - fees),
-      pairedPnlAtStandardFeeDollars: round4(target - cost - stdFees),
+      perfectCapturePnlDollars: round4(target - detectCost - fees),
+      pairedPnlAtStandardFeeDollars: round4(target - detectCost - stdFees),
     }
   }
 
   private buildConfirmedAttempt(attempt: PendingAttempt, confirmTick: UsTickRecord): TwoLegAttemptEvent {
-    const { direction, targetPairs } = attempt
-    const [qCheap, qExp] = quotesForDirectionFromLegs(confirmTick, direction)
+    const { targetPairs } = attempt
+    const [qCheap, qExp] = quotesForDirectionFromLegs(confirmTick, attempt.direction)
     const cheapDepth = firstQuoteAskDepth(qCheap, true, targetPairs)
     const expDepth = firstQuoteAskDepth(qExp, false, targetPairs)
 
-    const cheapFill = qCheap.askPrice <= direction.cheapYesAsk ? cheapDepth : 0
-    const expensiveFill = round4(1 - qExp.bidPrice) <= direction.expensiveNoAsk ? expDepth : 0
-    return this.buildAttemptFromFills(attempt, confirmTick, cheapFill, expensiveFill, qCheap, qExp)
+    const cheapAsk = qCheap.askPrice
+    const expAsk = round4(1 - qExp.bidPrice)
+    const cheapOk = cheapAsk <= attempt.cheapLimitPrice
+    const expOk = expAsk <= attempt.expensiveLimitPrice
+    return this.buildAttemptFromFills(
+      attempt,
+      confirmTick,
+      cheapOk ? cheapDepth : 0,
+      expOk ? expDepth : 0,
+      qCheap,
+      qExp,
+      cheapOk ? cheapAsk : undefined,
+      expOk ? expAsk : undefined,
+    )
   }
 
   private buildSequentialHedgeAttempt(
@@ -501,23 +567,36 @@ export class TwoLegPaperSimulator {
 
     if (hedgeGapExceeded) {
       // Hedge could not be verified inside the gap window: conservatively market-out of leg 1 at its last seen bid.
-      const fallbackTick = attempt.firstQuoteAtFill ? confirmTick : confirmTick
       return this.buildAttemptFromFills(
         attempt,
-        fallbackTick,
+        confirmTick,
         firstIsCheap ? firstFill : 0,
         firstIsCheap ? 0 : firstFill,
         firstIsCheap && attempt.firstQuoteAtFill ? attempt.firstQuoteAtFill : qCheap,
         !firstIsCheap && attempt.firstQuoteAtFill ? attempt.firstQuoteAtFill : qExp,
+        firstIsCheap ? attempt.firstFillPrice : undefined,
+        firstIsCheap ? undefined : attempt.firstFillPrice,
       )
     }
 
     const hedgeIsCheap = !firstIsCheap
     const hedgeQuote = hedgeIsCheap ? qCheap : qExp
-    const hedgeLimit = hedgeIsCheap ? attempt.direction.cheapYesAsk : attempt.direction.expensiveNoAsk
+    const hedgeWalkLimit = hedgeIsCheap ? attempt.cheapLimitPrice : attempt.expensiveLimitPrice
+    const firstFillPrice = attempt.firstFillPrice ?? (firstIsCheap ? attempt.cheapLimitPrice : attempt.expensiveLimitPrice)
+    // Cap the hedge limit so the ACTUAL first-leg fill + hedge fill still clear minWorstCaseNetEdgePct.
+    const firstVenue = firstIsCheap ? attempt.direction.cheapVenue : attempt.direction.expensiveVenue
+    const hedgeVenue = hedgeIsCheap ? attempt.direction.cheapVenue : attempt.direction.expensiveVenue
+    const estFees =
+      feeForOrder(this.feeModels[firstVenue], firstIsCheap ? 'YES' : 'NO', firstFillPrice, 100) / 100 +
+      feeForOrder(this.feeModels[hedgeVenue], hedgeIsCheap ? 'YES' : 'NO', hedgeWalkLimit, 100) / 100
+    const maxAffordable = Math.floor((1 - firstFillPrice - this.config.minWorstCaseNetEdgePct - estFees) * 100 + 1e-9) / 100
+    const hedgeLimit = Math.min(hedgeWalkLimit, Math.max(0.01, round2(maxAffordable)))
+
     const hedgeAsk = hedgeIsCheap ? hedgeQuote.askPrice : round4(1 - hedgeQuote.bidPrice)
     const hedgeDepth = Math.min(firstFill, firstQuoteAskDepth(hedgeQuote, hedgeIsCheap, firstFill))
-    const hedgeFill = hedgeAsk <= hedgeLimit ? hedgeDepth : 0
+    const hedgeOk = hedgeAsk <= hedgeLimit
+    const hedgeFill = hedgeOk ? hedgeDepth : 0
+    const hedgeFillPrice = hedgeOk ? hedgeAsk : undefined
 
     return this.buildAttemptFromFills(
       attempt,
@@ -526,6 +605,8 @@ export class TwoLegPaperSimulator {
       firstIsCheap ? hedgeFill : firstFill,
       qCheap,
       qExp,
+      firstIsCheap ? firstFillPrice : hedgeFillPrice,
+      firstIsCheap ? hedgeFillPrice : firstFillPrice,
     )
   }
 
@@ -543,8 +624,12 @@ export class TwoLegPaperSimulator {
     expensiveFill: number,
     qCheap: NormalizedQuote,
     qExp: NormalizedQuote,
+    cheapFillPrice?: number,
+    expensiveFillPrice?: number,
   ): TwoLegAttemptEvent {
     const { direction, targetPairs } = attempt
+    const cPx = cheapFill > 0 ? (cheapFillPrice ?? direction.cheapYesAsk) : undefined
+    const ePx = expensiveFill > 0 ? (expensiveFillPrice ?? direction.expensiveNoAsk) : undefined
     const paired = Math.min(cheapFill, expensiveFill)
     const residual = Math.abs(cheapFill - expensiveFill)
     const residualIsCheap = cheapFill > expensiveFill
@@ -552,12 +637,10 @@ export class TwoLegPaperSimulator {
     const residualSide: OutcomeSide | undefined = residual > 0 ? (residualIsCheap ? 'YES' : 'NO') : undefined
 
     const entryDebit =
-      cheapFill * direction.cheapYesAsk +
-      expensiveFill * direction.expensiveNoAsk +
-      (cheapFill > 0 ? feeForOrder(this.feeModels[direction.cheapVenue], 'YES', direction.cheapYesAsk, cheapFill) : 0) +
-      (expensiveFill > 0
-        ? feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', direction.expensiveNoAsk, expensiveFill)
-        : 0)
+      (cPx !== undefined ? cheapFill * cPx : 0) +
+      (ePx !== undefined ? expensiveFill * ePx : 0) +
+      (cPx !== undefined ? feeForOrder(this.feeModels[direction.cheapVenue], 'YES', cPx, cheapFill) : 0) +
+      (ePx !== undefined ? feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', ePx, expensiveFill) : 0)
 
     // Unwind any unmatched residual immediately at the confirmation tick's exit bid.
     let residualExitCredit = 0
@@ -569,9 +652,11 @@ export class TwoLegPaperSimulator {
     }
 
     const pairedEntryCost =
-      paired * (direction.cheapYesAsk + direction.expensiveNoAsk) +
-      (paired > 0 ? feeForOrder(this.feeModels[direction.cheapVenue], 'YES', direction.cheapYesAsk, paired) : 0) +
-      (paired > 0 ? feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', direction.expensiveNoAsk, paired) : 0)
+      cPx !== undefined && ePx !== undefined
+        ? paired * (cPx + ePx) +
+          (paired > 0 ? feeForOrder(this.feeModels[direction.cheapVenue], 'YES', cPx, paired) : 0) +
+          (paired > 0 ? feeForOrder(this.feeModels[direction.expensiveVenue], 'NO', ePx, paired) : 0)
+        : 0
     const residualRealized = round4(residualExitCredit - (entryDebit - pairedEntryCost))
 
     const outcome: TwoLegOutcome =
@@ -596,6 +681,10 @@ export class TwoLegPaperSimulator {
       residualExitCreditDollars: round4(residualExitCredit),
       residualRealizedPnlDollars: residualRealized,
       quotedNetEdgePct: attempt.quotedNetEdgePct,
+      cheapLimitPrice: attempt.cheapLimitPrice,
+      expensiveLimitPrice: attempt.expensiveLimitPrice,
+      cheapFillPrice: cPx,
+      expensiveFillPrice: ePx,
       perfectCapturePnlDollars: attempt.perfectCapturePnlDollars,
       pairedPnlAtStandardFeeDollars: attempt.pairedPnlAtStandardFeeDollars,
       confirmTs: confirmTick.ts,
@@ -682,4 +771,8 @@ function firstQuoteAskDepth(quote: NormalizedQuote, isYesBuy: boolean, cap: numb
 
 function round4(value: number): number {
   return Math.round(value * 10000) / 10000
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100
 }

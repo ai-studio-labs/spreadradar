@@ -20,7 +20,7 @@ import { computeTwoLegScorecard } from './two-leg-scorecard.js'
  * Usage:
  *   npx tsx src/two-leg-runner.ts --data <dir-with-jsonl> [--out scorecard.json]
  *   DATA_BUCKET=<lake> npx tsx src/two-leg-runner.ts --s3 [--since 2026-12-15] [--publish-bucket <publicSite>] [--out scorecard.json]
- * Flags: --clip 100 --latency-ms 500 --fee-profile api_promo|api_standard|web_tier1
+ * Flags: --clip 100 --bankroll 1000 --latency-ms 500 --price-protection-cents 1 --fee-profile api_promo|api_standard|web_tier1
  */
 
 interface Args {
@@ -30,7 +30,10 @@ interface Args {
   out?: string
   publishBucket?: string
   clipUsdPerLeg: number
+  bankrollUsd: number
   latencyMs: number
+  priceProtectionCents: number
+  cooldownMs: number
   feeProfile: PolymarketUsFeeProfile
   mode: TwoLegExecutionMode
 }
@@ -39,7 +42,10 @@ function parseArgs(argv: string[]): Args {
   const args: Args = {
     s3: false,
     clipUsdPerLeg: DEFAULT_TWO_LEG_CONFIG.clipUsdPerLeg,
+    bankrollUsd: DEFAULT_TWO_LEG_CONFIG.startingBalanceDollars,
     latencyMs: DEFAULT_TWO_LEG_CONFIG.latencyMs,
+    priceProtectionCents: DEFAULT_TWO_LEG_CONFIG.priceProtectionCents,
+    cooldownMs: DEFAULT_TWO_LEG_CONFIG.cooldownMs,
     feeProfile: DEFAULT_TWO_LEG_CONFIG.pmUsFeeProfile,
     mode: DEFAULT_TWO_LEG_CONFIG.executionMode,
   }
@@ -63,8 +69,17 @@ function parseArgs(argv: string[]): Args {
     } else if (flag === '--clip' && val) {
       args.clipUsdPerLeg = Number(val)
       i++
+    } else if (flag === '--bankroll' && val) {
+      args.bankrollUsd = Number(val)
+      i++
     } else if (flag === '--latency-ms' && val) {
       args.latencyMs = Number(val)
+      i++
+    } else if (flag === '--price-protection-cents' && val) {
+      args.priceProtectionCents = Number(val)
+      i++
+    } else if (flag === '--cooldown-ms' && val) {
+      args.cooldownMs = Number(val)
       i++
     } else if (flag === '--fee-profile' && val) {
       if (val !== 'api_promo' && val !== 'api_standard' && val !== 'web_tier1') {
@@ -150,8 +165,11 @@ async function main(): Promise<void> {
   const sim = new TwoLegPaperSimulator({
     ledger,
     config: {
+      startingBalanceDollars: args.bankrollUsd,
       clipUsdPerLeg: args.clipUsdPerLeg,
       latencyMs: args.latencyMs,
+      priceProtectionCents: args.priceProtectionCents,
+      cooldownMs: args.cooldownMs,
       pmUsFeeProfile: args.feeProfile,
       executionMode: args.mode,
     },
@@ -197,7 +215,10 @@ async function main(): Promise<void> {
 
   const s = scorecard
   console.log(`Two-leg paper replay — ${ticks.length} us_ticks (${ticks[0]?.ts ?? '–'} → ${ticks[ticks.length - 1]?.ts ?? '–'})`)
-  console.log(`  clip $${s.config.clipUsdPerLeg}/leg · latency ${s.config.latencyMs}ms · PM US profile ${s.config.pmUsFeeProfile}`)
+  console.log(
+    `  clip $${s.config.clipUsdPerLeg}/leg · bankroll $${s.config.startingBalanceDollars} · latency ${s.config.latencyMs}ms · ` +
+      `price protection ${s.config.priceProtectionCents}c · PM US profile ${s.config.pmUsFeeProfile}`,
+  )
   console.log(
     `  attempts ${s.attempts.total}: clean ${s.attempts.bothFilled}, leg-risk ${s.attempts.legRiskUnwound}, missed ${s.attempts.bothMissed}, aborted-first ${s.attempts.abortedFirstMissed}, unverified ${s.attempts.unverifiedGap}`,
   )

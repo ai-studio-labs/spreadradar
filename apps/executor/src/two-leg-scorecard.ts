@@ -6,8 +6,9 @@ import type { TwoLegSimConfig, TwoLegSimState } from './paper/two-leg.js'
  */
 
 export const TWO_LEG_FILL_MODEL_DISCLOSURE =
-  'Paper simulation only — no real orders on either venue. IOC limits at detection asks; ' +
-  'fills confirmed on the first observed tick at or after latencyMs (never filled better than limit). ' +
+  'Paper simulation only — no real orders on either venue. IOC limits at detection ask + priceProtectionCents ' +
+  '(clamped so worst-case two-leg fill clears minWorstCaseNetEdgePct); fills at min(limit, confirmation ask) ' +
+  'on the first observed tick at or after latencyMs. ' +
   'A leg whose ask moved above our limit by confirmation fills 0; still-marketable legs fill up to ' +
   'min(target, detection depth, confirmation depth). Matched pairs lock $1.00 at settlement; any unmatched ' +
   'residual is unwound immediately at the confirmation exit bid, paying taker fees twice. ' +

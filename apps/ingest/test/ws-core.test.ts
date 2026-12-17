@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CURATED_US_PAIRS, defaultFeeModels, type NormalizedQuote } from '@spreadradar/domain'
-import { buildHighFreqTick } from '../src/ws-core.js'
+import { buildDualWsTick, buildHighFreqTick, kalshiTopToQuote } from '../src/ws-core.js'
 
 const entry = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-SF-LAC-2026-12-17-K-US')!
 
@@ -55,5 +55,77 @@ describe('buildHighFreqTick', () => {
     const book = { marketSlug: entry.polymarketUsSlug, bids: [], offers: [] }
     expect(buildHighFreqTick({ ...base, pmUsBook: { ...book, state: 'MARKET_STATE_EXPIRED' }, kalshiQuote })).toBeNull()
     expect(buildHighFreqTick({ ...base, pmUsBook: { ...book, state: 'MARKET_STATE_OPEN' } })).toBeNull()
+  })
+})
+
+describe('buildDualWsTick', () => {
+  const pmUsQuote: NormalizedQuote = {
+    venue: 'polymarket_us',
+    eventKey: entry.eventKey,
+    marketId: entry.polymarketUsSlug,
+    marketQuestion: '49ers at Chargers',
+    outcome: 'YES',
+    bidPrice: 0.64,
+    askPrice: 0.65,
+    bidSize: 500,
+    askSize: 37080,
+    closeTime: entry.closeTime,
+    resolutionSource: entry.resolutionSource,
+    asOf: '2026-12-17T01:30:00.000Z',
+  }
+
+  it('emits immediately on a Kalshi WS push with near-zero Kalshi staleness and the cached PM US quote', () => {
+    const tick = buildDualWsTick({
+      entry,
+      kalshiTop: { yesBid: 0.73, yesBidSize: 1000, yesAsk: 0.74, yesAskSize: 1200 },
+      kalshiAsOf: '2026-12-17T01:30:00.170Z',
+      kalshiExchangeTsMs: Date.parse('2026-12-17T01:30:00.170Z'),
+      pmUsQuote,
+      pmUsTransactTime: '2026-12-17T01:30:00.000Z',
+      trigger: 'kalshi_ws',
+      recvTs: '2026-12-17T01:30:00.180Z',
+      feeModels: defaultFeeModels(),
+    })
+
+    expect(tick).not.toBeNull()
+    expect(tick!.source).toBe('dual_ws')
+    expect(tick!.trigger).toBe('kalshi_ws')
+    expect(tick!.kalshiLagMs).toBe(10)
+    expect(tick!.kalshi).toMatchObject({ bid: 0.73, ask: 0.74, bidSize: 1000, askSize: 1200 })
+    expect(tick!.signal?.direction.cheapVenue).toBe('polymarket_us')
+  })
+
+  it('flips YES top-of-book for NO-side pairs (noBid = 1 - yesAsk, noAsk = 1 - yesBid)', () => {
+    const noEntry = { ...entry, kalshiSide: 'NO' as const }
+    const q = kalshiTopToQuote(
+      noEntry,
+      { yesBid: 0.94, yesBidSize: 100, yesAsk: 0.95, yesAskSize: 200 },
+      '2026-12-17T01:30:00.000Z',
+    )
+    expect(q.bidPrice).toBe(0.05)
+    expect(q.askPrice).toBe(0.06)
+    expect(q.bidSize).toBe(200)
+    expect(q.askSize).toBe(100)
+  })
+
+  it('waits until both legs have streamed at least once', () => {
+    expect(
+      buildDualWsTick({
+        entry,
+        pmUsQuote,
+        trigger: 'pm_us_ws',
+        recvTs: '2026-12-17T01:30:00.180Z',
+        feeModels: defaultFeeModels(),
+      }),
+    ).toBeNull()
+    expect(
+      buildDualWsTick({
+        entry,
+        kalshiTop: { yesBid: 0.73, yesBidSize: 1000, yesAsk: 0.74, yesAskSize: 1200 },
+        trigger: 'kalshi_ws',
+        recvTs: '2026-12-17T01:30:00.180Z',
+        feeModels: defaultFeeModels(),
+      }),
+    ).toBeNull()
   })
 })

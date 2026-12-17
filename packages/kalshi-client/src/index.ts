@@ -2,6 +2,21 @@ export { KalshiClient, KALSHI_DEMO_BASE_URL, KALSHI_PROD_BASE_URL } from './clie
 export type { KalshiClientOptions } from './client.js'
 export { dollars, marketToCandidate, marketToQuote, yesBidAsk } from './normalize.js'
 export type { MarketToQuoteOptions } from './normalize.js'
+export {
+  buildKalshiWsAuthHeaders,
+  connectKalshiOrderbookSocket,
+  KalshiOrderBook,
+  KALSHI_DEMO_WS_URL,
+  KALSHI_PROD_WS_URL,
+  KALSHI_WS_PATH,
+} from './ws.js'
+export type {
+  KalshiBookUpdate,
+  KalshiOrderbookSocketHandle,
+  KalshiOrderbookSocketOptions,
+  KalshiWsCredentials,
+  KalshiYesTopOfBook,
+} from './ws.js'
 export type {
   BookSide,
   CancelledOrder,

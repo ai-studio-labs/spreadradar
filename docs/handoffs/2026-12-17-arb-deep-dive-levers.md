@@ -30,7 +30,7 @@ In live trading, you send an IOC with a **walk-away limit** (e.g. best ask + 1�
 | 0¢ (current) | $1,000 | 17 | 10 | 0 | $92.49 |
 | **1¢** | $1,000 | **23** | **4** | 0 | **$358.01** |
 
-Takeaway: **1¢ of price protection** nearly doubled net P&L on $100 clips and cut unwinds from 9 → 3. Note: the current `two-leg-runner.ts` also starves size when open packages lock up cash (unsettled SAS-CLE wasn't settled in that run because the pair was retired from `CURATED_US_PAIRS`, so `kalshiTickerByEvent` skipped settlement) — raising clips from $100 → $500 without settling open packages *reduced* P&L (-$7.36) due to shrinking cash + a single -$35.59 unwind.
+Takeaway: **1¢ of price protection** nearly doubled net P&L on $100 clips and cut unwinds from 9 → 3. Note: the ad-hoc sweep script above did not call `sim.settle()` (unlike `two-leg-runner.ts`, which settles retired pairs fine because `CURATED_US_PAIRS` retains `active: false` entries), so open packages locked up the default $1,000 paper bankroll — sizing clips against available cash *reduced* P&L at $500 (-$7.36) due to a single -$35.59 unwind. **Shipped in v0.71:** `two-leg.ts` now supports `priceProtectionCents` (default 1, clamped by `minWorstCaseNetEdgePct` = 0.5%) and `two-leg-runner.ts` adds `--bankroll`, `--price-protection-cents`, and `--cooldown-ms`. Re-running the full simulator on Spurs–Cavs ($100 clips, 1¢ protection, 5s cooldown, $5k bankroll): **43 attempts (39 clean / 4 leg-risk), +$162.64 net (81.4% capture)**, +$94.19 at post-promo standard fees; at $1,000 clips / $25k bankroll: **+$645.52 net**.
 
 ## Lever 2 — Stream Kalshi via WebSocket (kill the 1s REST staleness)
 

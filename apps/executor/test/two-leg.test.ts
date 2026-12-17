@@ -86,19 +86,24 @@ describe('TwoLegPaperSimulator', () => {
     expect(emitted).toHaveLength(1)
     const a = emitted[0]!
     expect(a.outcome).toBe('both_filled')
-    expect(a.targetPairs).toBe(153)
-    expect(a.pairedContracts).toBe(153)
+    // Sized at the 1c walk-away limit (0.66) so worst-case spend stays within $100/leg.
+    expect(a.targetPairs).toBe(151)
+    expect(a.cheapLimitPrice).toBe(0.66)
+    expect(a.expensiveLimitPrice).toBe(0.28)
+    expect(a.cheapFillPrice).toBe(0.65)
+    expect(a.expensiveFillPrice).toBe(0.27)
+    expect(a.pairedContracts).toBe(151)
     expect(a.residualContracts).toBe(0)
 
     const fees = buildTwoLegFeeModels('api_promo')
     const expectedDebit =
-      153 * (0.65 + 0.27) +
-      feeForOrder(fees.polymarket_us, 'YES', 0.65, 153) +
-      feeForOrder(fees.kalshi, 'NO', 0.27, 153)
+      151 * (0.65 + 0.27) +
+      feeForOrder(fees.polymarket_us, 'YES', 0.65, 151) +
+      feeForOrder(fees.kalshi, 'NO', 0.27, 151)
     expect(a.entryDebitDollars).toBeCloseTo(expectedDebit, 4)
 
     const pnl = await sim.settle(entry.eventKey, 'no', '2026-12-15T05:00:00Z')
-    expect(pnl).toBeCloseTo(153 - expectedDebit, 3)
+    expect(pnl).toBeCloseTo(151 - expectedDebit, 3)
     expect(sim.getState().cashDollars).toBeCloseTo(DEFAULT_TWO_LEG_CONFIG.startingBalanceDollars + pnl, 3)
 
     // Duplicate settlement is a no-op.
@@ -122,11 +127,11 @@ describe('TwoLegPaperSimulator', () => {
     expect(a!.outcome).toBe('leg_risk_unwound')
     expect(a!.pairedContracts).toBe(0)
     expect(a!.cheapFill).toBe(0)
-    expect(a!.expensiveFill).toBe(153)
+    expect(a!.expensiveFill).toBe(151)
     expect(a!.residualVenue).toBe('kalshi')
     expect(a!.residualSide).toBe('NO')
     expect(a!.residualRealizedPnlDollars).toBeLessThan(0)
-    expect(a!.residualExitCreditDollars).toBeLessThan(153 * 0.27)
+    expect(a!.residualExitCreditDollars).toBeLessThan(151 * 0.27)
 
     const score = computeTwoLegScorecard(sim.getState(), sim.config)
     expect(score.attempts.legRiskUnwound).toBe(1)
@@ -147,11 +152,11 @@ describe('TwoLegPaperSimulator', () => {
   it('locks the matched subset and unwinds the residual when confirmation depth shrinks on one leg', async () => {
     const sim = newSim()
     await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.73, 0.74, 0.64, 0.65))
-    // PM US still 0.65 ask but only 40 ct left; Kalshi fills all 153 NO -> 40 paired, 113 Kalshi NO unwound.
+    // PM US still 0.65 ask but only 40 ct left; Kalshi fills all 151 NO -> 40 paired, 111 Kalshi NO unwound.
     const [a] = await sim.onTick(makeTick('2026-12-15T03:16:10.000Z', 0.73, 0.74, 0.64, 0.65, { uAskSize: 40 }))
     expect(a!.outcome).toBe('leg_risk_unwound')
     expect(a!.pairedContracts).toBe(40)
-    expect(a!.residualContracts).toBe(113)
+    expect(a!.residualContracts).toBe(111)
     expect(a!.residualSide).toBe('NO')
 
     const score = computeTwoLegScorecard(sim.getState(), sim.config)
@@ -164,6 +169,42 @@ describe('TwoLegPaperSimulator', () => {
       3,
     )
     expect(score.capture.simulatedNetPnlDollars).toBeLessThan(0)
+  })
+
+  it('1c price protection absorbs a 1-tick adverse move cleanly instead of unwinding a leg', async () => {
+    const sim = newSim()
+    await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.73, 0.74, 0.64, 0.65))
+    // PM US ask ticks up 1c to 0.66 (still <= 0.66 walk-away limit); Kalshi NO stays 0.27.
+    const [a] = await sim.onTick(makeTick('2026-12-15T03:16:09.600Z', 0.73, 0.74, 0.65, 0.66))
+    expect(a!.outcome).toBe('both_filled')
+    expect(a!.pairedContracts).toBe(151)
+    expect(a!.residualContracts).toBe(0)
+    expect(a!.cheapFillPrice).toBe(0.66)
+    expect(a!.expensiveFillPrice).toBe(0.27)
+    expect(a!.pairedCostWithFeesDollars).toBeLessThan(151)
+  })
+
+  it('priceProtectionCents: 0 reproduces strict detection-ask limits (1c move misses that leg)', async () => {
+    const sim = newSim(new MemoryTwoLegLedgerStore(), { priceProtectionCents: 0 })
+    await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.73, 0.74, 0.64, 0.65))
+    const [a] = await sim.onTick(makeTick('2026-12-15T03:16:09.600Z', 0.73, 0.74, 0.65, 0.66))
+    expect(a!.outcome).toBe('leg_risk_unwound')
+    expect(a!.cheapFill).toBe(0)
+    expect(a!.expensiveFill).toBe(153)
+  })
+
+  it('clamps walk-away limits on thin edges so a worst-case double fill can never lock in a loss', async () => {
+    // K YES 0.49/0.50 + PM US 0.43/0.44: cheap PM US YES @ 0.44 + NO Kalshi @ 0.51 -> 5c gross (~2.74% net).
+    // Asking for 3c protection per leg (6c total) exceeds the edge, so limits must clamp to 1c per leg (0.45 + 0.52 = 0.97).
+    const sim = newSim(new MemoryTwoLegLedgerStore(), { priceProtectionCents: 3, minWorstCaseNetEdgePct: 0.005 })
+    await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.49, 0.50, 0.43, 0.44))
+    const [a] = await sim.onTick(makeTick('2026-12-15T03:16:10.000Z', 0.49, 0.50, 0.44, 0.45))
+    expect(a).toBeDefined()
+    expect(a!.cheapLimitPrice).toBe(0.45)
+    expect(a!.expensiveLimitPrice).toBe(0.52)
+    expect(a!.cheapLimitPrice! + a!.expensiveLimitPrice!).toBeLessThan(0.99)
+    expect(a!.outcome).toBe('both_filled')
+    expect(a!.pairedCostWithFeesDollars).toBeLessThan(a!.pairedContracts)
   })
 
   it('marks attempts with no confirming tick inside maxConfirmGapMs as unverified_gap', async () => {
