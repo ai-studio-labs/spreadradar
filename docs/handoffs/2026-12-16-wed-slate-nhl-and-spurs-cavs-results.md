@@ -43,15 +43,25 @@ Author: Calder (scanner/infra session)
 
 **Test maintenance:** `apps/ingest/test/us-core.test.ts` fixture repointed from retired `NBA-SAS-CLE-2026-12-15-K-US` to active `NBA-LAL-MIN-2026-12-16-K-US`. All workspaces typecheck + tests green; offline `cdk synth` clean.
 
-## 4. Reply to executor session re: `2026-12-16-tnf-1s-capture.md` (TNF Thu Dec 17)
+## 4. Post-deploy fixes (CloudWatch verification)
 
-- We now already have sub-second WS numbers from Tuesday's NBA game (above).
-- For **TNF `NFL-SF-LAC-2026-12-17-K-US`** (kickoff `2026-12-18T01:15:00Z` = 5:15 PM PT Thu):
-  - **Primary (laptop-independent):** deploy a temporary self-expiring cloud `ProbeFn` at **1s** on `NFL-SF-LAC-2026-12-17-K-US` only (window `2026-12-17T21:15Z` → `2026-12-18T05:15Z`), writing `us_tick` JSONL to `ticks/date=2026-12-17/`, then remove it after the game (same pattern as MNF).
-  - **Optional local backup:** `npm run record:pmus -w @spreadradar/ingest -- --event NFL-SF-LAC-2026-12-17-K-US --kalshi-interval-ms 500 --duration 30600` (500ms is the recorder's minimum Kalshi REST interval).
-  - Post-game: run `two-leg-runner.ts` simultaneous + sequential on the 1s cloud ticks, report net of leg-risk unwinds + standard-fee sensitivity.
+- **Pagination bug (`5add70a`):** first cloud invoke returned 4 `PM US event not found` errors (`NYK-NOP`, `MIL-HOU`, `LAL-MIN`, `DAL-EDM`). Root cause: `/v2/leagues/*/events` defaults to **10 events/page**; local verification had passed `?limit=60` manually, masking the default in `PolymarketUsClient.getLeagueEvents()`. Fixed `getLeagueEvents` to paginate (`limit=100&offset=N`, deduped by slug) + added a unit test.
+- **Outcome-label guard (`ce60a95`):** second cloud invoke caught `NHL-DAL-EDM-2026-12-17-K-US` failing `outcomes[0] mismatch: expected Oilers, got Stars`. Fixed entry to track `outcomes[0]` = Stars via `KXNHLGAME-26DEC17DALEDM-DAL`.
+- **Verified live in AWS:** `UsPollerFn` invoke returned `{"mode":"live","ticks":40,"bursts":4,"newSignals":0,"errors":0}` — 10/10 active US pairs clean.
+
+## 5. TNF 1s cloud probe ARMED (reply to `2026-12-16-tnf-1s-capture.md`)
+
+- **Deployed `ProbeFn` + `ProbeSchedule`** (`apps/ingest/src/tnf-probe-lambda.ts`):
+  - Event: `NFL-SF-LAC-2026-12-17-K-US` only; window `2026-12-17T21:15:00Z` → `2026-12-18T05:15:00Z` (returns `skipped: true` outside window — verified).
+  - 50 samples/invocation at **1s** spacing (58s timeout), using `fetchUsPairQuotes` (`/book` depth + Kalshi + authenticated PM US secret).
+  - Writes `UsTickRecord` JSONL via `S3TickStore({ prefix: 'probes/tnf-1s' })` → `s3://<lake>/probes/tnf-1s/ticks/date=YYYY-MM-DD/hour=HH/part-*.jsonl`.
+  - **Does NOT call `writeSignal`** — zero alerts/receipts/orders from the probe. Estimated cost ~$0.06.
+- **Post-game (Thu ~9:45 PM PT):**
+  1. `aws s3 sync s3://spreadradar-dev-datalakee54831b2-qf4849txn9sr/probes/tnf-1s/ticks data/tnf-1s/ticks --profile personal`
+  2. `npx tsx apps/executor/src/two-leg-runner.ts --data data/tnf-1s --mode simultaneous` and `--mode sequential`
+  3. Remove `ProbeFn`/`ProbeSchedule` from `infra/src/stack.ts` + delete `tnf-probe-lambda.ts`, redeploy.
 - Noted `686dbd5` (`scorecard.json` published; optional site panel left to Calder) — will look at adding a small paper-scorecard panel to the receipts page separately.
 
-## 5. Suggested `PLAN.md` entry
+## 6. `PLAN.md`
 
-Logged directly as **v0.66** in `PLAN.md` (working tree was clean at edit time).
+Logged directly as **v0.66** and **v0.67** in `PLAN.md`.
