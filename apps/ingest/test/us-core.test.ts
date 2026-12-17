@@ -6,7 +6,7 @@ import type { PolymarketUsClient } from '@spreadradar/polymarket-us-client'
 import type { AnyTickRecord, StoredSignal, TickStore } from '@spreadradar/storage'
 import { runUsTickCycle, type UsTickDeps } from '../src/us-core.js'
 
-const activePair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NBA-SAS-CLE-2026-12-15-K-US')!
+const activePair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NBA-LAL-MIN-2026-12-16-K-US')!
 
 function memoryStore() {
   const ticks: AnyTickRecord[] = []
@@ -31,8 +31,8 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
   const kalshi = {
     getMarket: async (ticker: string) => ({
       ticker,
-      title: 'Spurs at Cavaliers',
-      close_time: '2026-12-18T01:00:00Z',
+      title: 'Lakers at Timberwolves',
+      close_time: '2026-12-20T02:30:00Z',
       yes_bid_dollars: (kalshiYesAsk - 0.01).toFixed(4),
       yes_ask_dollars: kalshiYesAsk.toFixed(4),
       yes_bid_size_fp: '2000.00',
@@ -44,13 +44,13 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
     getLeagueEvents: async () => [
       {
         id: '1',
-        slug: 'nba-sa-cle-2026-12-15',
-        title: 'Spurs vs Cavaliers',
+        slug: 'nba-lal-min-2026-12-16',
+        title: 'Lakers vs Timberwolves',
         markets: [
           {
-            slug: 'aec-nba-sa-cle-2026-12-15',
-            question: 'Spurs vs Cavaliers',
-            outcomes: '["Spurs","Cavaliers"]',
+            slug: 'aec-nba-lal-min-2026-12-16',
+            question: 'Lakers vs Timberwolves',
+            outcomes: '["Lakers","Timberwolves"]',
           },
         ],
       },
@@ -105,8 +105,8 @@ describe('runUsTickCycle', () => {
     deps.polymarketUs.getLeagueEvents = async () => [
       {
         id: '1',
-        slug: 'nba-sa-cle-2026-12-15',
-        markets: [{ slug: 'aec-nba-sa-cle-2026-12-15', outcomes: '["Cavaliers","Spurs"]' }],
+        slug: 'nba-lal-min-2026-12-16',
+        markets: [{ slug: 'aec-nba-lal-min-2026-12-16', outcomes: '["Timberwolves","Lakers"]' }],
       },
     ]
     const { store } = memoryStore()

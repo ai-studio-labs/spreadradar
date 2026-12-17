@@ -744,6 +744,82 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
       '49ers favorite (grind band).',
     active: true,
   },
+  {
+    eventKey: 'NBA-NYK-NOP-2026-12-16',
+    kalshiTicker: 'KXNBAGAME-26DEC16NYKNOP-NYK',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x56c5f19d62034ac066611d5df04632540c8039a09954ab6568f99a034544dd0c',
+    polymarketYesTokenId: '42112985145754355448518103762459185770000254829836557067660456370819126968315',
+    polymarketYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Pelicans, Dec 16 2026 8:00pm ET)',
+    closeTime: '2026-12-17T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes:
+        'Kalshi KXNBAGAME-26DEC16NYKNOP-NYK rules_primary + rules_secondary read verbatim 2026-12-16: YES iff ' +
+        'New York beats New Orleans in game originally scheduled Dec 16, 2026 (NBA decides winner incl. OT); ' +
+        'postponed <48h stays open on official final result; cancelled/not started within 48h -> fair price. ' +
+        'PM nba-nyk-nop-2026-12-16 moneyline market[0] read verbatim: Knicks win -> "Knicks", OT included; ' +
+        'if outcome not definitively determined before abandonment, canceled / not started by Fri Dec 18 ' +
+        '11:59pm ET / abandoned with no official result by then -> 50-50. Win/OT semantics equivalent; ' +
+        'residual basis risk is edge-postponement/abandonment only (Kalshi 48h fair-price vs PM Fri 11:59pm ET ' +
+        '50-50). PM event volume ~$320K at audit.',
+    },
+    notes: 'Wednesday Dec 16 8:00pm ET (5:00pm PT) NBA. Tracked on PM Intl and PM US.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIL-HOU-2026-12-16',
+    kalshiTicker: 'KXNBAGAME-26DEC16MILHOU-MIL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x57dd9ccd07ac811dda9851ff9c50d78098b00c1cfce0a02b65ac8ecdc8133fc1',
+    polymarketYesTokenId: '65303506320216923236986946372905448933187303403368893811328347256581997657115',
+    polymarketYesLabel: 'Bucks',
+    resolutionSource: 'Official NBA game result (Bucks at Rockets, Dec 16 2026 8:30pm ET)',
+    closeTime: '2026-12-17T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes:
+        'Kalshi KXNBAGAME-26DEC16MILHOU-MIL rules_primary + rules_secondary read verbatim 2026-12-16: YES iff ' +
+        'Milwaukee beats Houston in game originally scheduled Dec 16, 2026 (NBA decides winner incl. OT); ' +
+        'postponed <48h stays open on official final result; cancelled/not started within 48h -> fair price. ' +
+        'PM nba-mil-hou-2026-12-16 moneyline market[0] read verbatim: Bucks win -> "Bucks", OT included; ' +
+        'canceled / not started by Fri Dec 18 11:59pm ET / abandoned with no official result by then -> 50-50 ' +
+        '(unless outcome definitively determined under rules before abandonment). Win/OT semantics equivalent; ' +
+        'residual basis risk edge-postponement/abandonment only. PM event volume ~$241K at audit.',
+    },
+    notes: 'Wednesday Dec 16 8:30pm ET (5:30pm PT) NBA. Tracked on PM Intl and PM US.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAL-MIN-2026-12-16',
+    kalshiTicker: 'KXNBAGAME-26DEC16LALMIN-LAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0xf74fbfa2220eb377e6c001015f5ef249941bc3ab4254757fbfdcec06ffecb779',
+    polymarketYesTokenId: '75107358609191639477923875122890478286531864751321758741473398485861170845289',
+    polymarketYesLabel: 'Lakers',
+    resolutionSource: 'Official NBA game result (Lakers at Timberwolves, Dec 16 2026 9:30pm ET)',
+    closeTime: '2026-12-17T02:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes:
+        'Kalshi KXNBAGAME-26DEC16LALMIN-LAL rules_primary + rules_secondary read verbatim 2026-12-16: YES iff ' +
+        'LA Lakers beat Minnesota in game originally scheduled Dec 16, 2026 (NBA decides winner incl. OT); ' +
+        'postponed <48h stays open on official final result; cancelled/not started within 48h -> fair price. ' +
+        'PM nba-lal-min-2026-12-16 moneyline market[0] read verbatim: Lakers win -> "Lakers", OT included; ' +
+        'canceled / not started by Fri Dec 18 11:59pm ET / abandoned with no official result by then -> 50-50 ' +
+        '(unless outcome definitively determined under rules before abandonment). Win/OT semantics equivalent; ' +
+        'residual basis risk edge-postponement/abandonment only. Deepest NBA game tonight: PM event vol ~$672K.',
+    },
+    notes: 'Wednesday Dec 16 9:30pm ET (6:30pm PT) marquee NBA game. Tracked on PM Intl and PM US.',
+    active: true,
+  },
 ]
 
 /**
@@ -765,7 +841,7 @@ export interface CuratedUsPairEntry {
   polymarketYesTokenId?: string
   polymarketYesLabel?: string
   polymarketUsSlug: string
-  polymarketUsLeague: 'nfl' | 'nba'
+  polymarketUsLeague: 'nfl' | 'nba' | 'nhl'
   /** Must match `outcomes[0]` on the PM US market (the YES leg of the slug). */
   polymarketUsYesLabel: string
   resolutionSource: string
@@ -811,6 +887,15 @@ const PM_US_NBA_AUDIT_NOTES =
   'NOT within 48 hours -> last fair market price; outcome sourced from relevant governing body (NBA). Exact ' +
   'win/OT/48h-postponement match. outcomes[0] verified on the live slug (PM US lists home team first on some ' +
   'slugs, e.g. Heat first in MIA-CHI). Fees: PM US leg priced at api_promo (0.02085 effective through Dec 31, 2026).'
+
+const PM_US_NHL_AUDIT_NOTES =
+  'Kalshi rules_primary + rules_secondary read verbatim: YES on team win (NHL games decide a winner via OT + ' +
+  'shootout); postponed but begins within 48h stays open on official final result; cancelled/not started ' +
+  'within 48h -> fair price. PM US market description read verbatim from gateway.polymarket.us: winner incl. ' +
+  'OT and any shootout; delayed/postponed/suspended/rescheduled NOT within 48 hours -> last fair market price; ' +
+  'outcome sourced from NHL. Exact win/OT/shootout/48h-postponement match — closer than PM Intl fixed-cutoff ' +
+  'wording. outcomes[0] verified on the live slug. Fees: PM US leg priced at api_promo (0.02085 effective ' +
+  'through Dec 31, 2026).'
 
 export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
   {
@@ -949,7 +1034,143 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:52:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Spurs","Cavaliers"] → YES = Spurs = Kalshi -SAS. Not yet listed on PM Intl at audit time.`,
     },
-    notes: 'Tuesday Dec 15 8:00pm ET NBA. Kalshi 0.63/0.65 at audit.',
+    notes:
+      'Tuesday Dec 15 8:00pm ET NBA. Kalshi 0.63/0.65 at audit. ' +
+      'RETIRED 2026-12-16: game final (Spurs won; all 14 receipts settled $1.00, up to 11.93% net; ' +
+      '71,483-tick sub-second WS capture archived for two-leg replay).',
+    active: false,
+  },
+  {
+    eventKey: 'NBA-NYK-NOP-2026-12-16-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC16NYKNOP-NYK',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-ny-no-2026-12-16',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Pelicans, Dec 16 2026 8:00pm ET)',
+    closeTime: '2026-12-17T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Knicks","Pelicans"] → YES = Knicks = Kalshi -NYK. Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16NYKNOP-NYK.`,
+    },
+    notes: 'Wednesday Dec 16 8:00pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl).',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIL-HOU-2026-12-16-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC16MILHOU-MIL',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-mil-hou-2026-12-16',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Bucks',
+    resolutionSource: 'Official NBA game result (Bucks at Rockets, Dec 16 2026 8:30pm ET)',
+    closeTime: '2026-12-17T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Bucks","Rockets"] → YES = Bucks = Kalshi -MIL (NOT -HOU). Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16MILHOU-MIL.`,
+    },
+    notes: 'Wednesday Dec 16 8:30pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl).',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAL-MIN-2026-12-16-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC16LALMIN-LAL',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-lal-min-2026-12-16',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: 'Lakers',
+    resolutionSource: 'Official NBA game result (Lakers at Timberwolves, Dec 16 2026 9:30pm ET)',
+    closeTime: '2026-12-17T02:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Lakers","Timberwolves"] → YES = Lakers = Kalshi -LAL. Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16LALMIN-LAL.`,
+    },
+    notes: 'Wednesday Dec 16 9:30pm ET marquee NBA game (PM Intl vol ~$672K), Kalshi × PM US leg.',
+    active: true,
+  },
+  {
+    eventKey: 'NHL-NYI-COL-2026-12-16-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNHLGAME-26DEC16NYICOL-NYI',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nhl-nyi-col-2026-12-16',
+    polymarketUsLeague: 'nhl',
+    polymarketUsYesLabel: 'Islanders',
+    resolutionSource: 'Official NHL game result (Islanders at Avalanche, Dec 16 2026 9:00pm ET)',
+    closeTime: '2026-12-17T02:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Islanders","Avalanche"] → YES = Islanders = Kalshi -NYI. First NHL cross-venue pair on SpreadRadar.`,
+    },
+    notes: 'Wednesday Dec 16 9:00pm ET NHL — first NHL pairs (Polymarket US lists NHL moneylines; PM Intl does not yet).',
+    active: true,
+  },
+  {
+    eventKey: 'NHL-SJ-VGK-2026-12-16-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNHLGAME-26DEC16SJVGK-SJ',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nhl-sj-veg-2026-12-16',
+    polymarketUsLeague: 'nhl',
+    polymarketUsYesLabel: 'Sharks',
+    resolutionSource: 'Official NHL game result (Sharks at Golden Knights, Dec 16 2026 10:00pm ET)',
+    closeTime: '2026-12-17T03:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:20:00Z',
+      notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Sharks","Golden Knights"] → YES = Sharks = Kalshi -SJ (PM US slug uses veg for VGK).`,
+    },
+    notes: 'Wednesday Dec 16 10:00pm ET (7:00pm PT) West Coast NHL game, Kalshi × PM US.',
+    active: true,
+  },
+  {
+    eventKey: 'NHL-LA-PIT-2026-12-17-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNHLGAME-26DEC17LAPIT-LA',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nhl-la-pit-2026-12-17',
+    polymarketUsLeague: 'nhl',
+    polymarketUsYesLabel: 'Kings',
+    resolutionSource: 'Official NHL game result (Kings at Penguins, Dec 17 2026 7:00pm ET)',
+    closeTime: '2026-12-18T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:22:00Z',
+      notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Kings","Penguins"] → YES = Kings = Kalshi -LA. Kalshi primary/secondary read verbatim on KXNHLGAME-26DEC17LAPIT-LA.`,
+    },
+    notes: 'Thursday Dec 17 7:00pm ET (4:00pm PT) NHL, Kalshi × PM US.',
+    active: true,
+  },
+  {
+    eventKey: 'NHL-DAL-EDM-2026-12-17-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNHLGAME-26DEC17DALEDM-EDM',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nhl-dal-edm-2026-12-17',
+    polymarketUsLeague: 'nhl',
+    polymarketUsYesLabel: 'Oilers',
+    resolutionSource: 'Official NHL game result (Stars at Oilers, Dec 17 2026 8:00pm ET)',
+    closeTime: '2026-12-18T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-16)',
+      auditedAt: '2026-12-17T01:22:00Z',
+      notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Stars","Oilers"] → YES = Oilers = Kalshi -EDM (NOT -DAL). Kalshi primary/secondary read verbatim on KXNHLGAME-26DEC17DALEDM-EDM.`,
+    },
+    notes: 'Thursday Dec 17 8:00pm ET (5:00pm PT) NHL, Kalshi × PM US.',
     active: true,
   },
 ]

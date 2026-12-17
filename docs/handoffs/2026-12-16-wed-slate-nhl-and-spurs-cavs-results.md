@@ -1,0 +1,57 @@
+# 2026-12-16 — Spurs–Cavs sub-second replay results, NHL launch (PM US) & Wednesday slate
+
+Author: Calder (scanner/infra session)
+
+## 1. Spurs–Cavs sub-second capture & two-leg replay (Tue Dec 15)
+
+- **Capture:** `npm run record:pmus -w @spreadradar/ingest -- --event NBA-SAS-CLE-2026-12-15-K-US --duration 23400` ran 13:01→19:31 PT detached (`nohup` + `caffeinate`).
+- **File:** `data/ws-ticks/pm-us-ws-2026-12-15T21-01-09-840Z.jsonl` (54 MB, gitignored).
+- **Ticks:** **71,483** sub-second ticks; **1,658** signal prints across **37 distinct in-game episodes** (>2s gap = new episode). Zero pre-game edges; episodes ran 5:41 PM → 7:28 PM PT, lasting **0.3–16.5s** (median ~4.5s). Avg PM US exchange `transactTime` lag **~105ms**.
+- **Receipts:** all **14** SAS-CLE receipts settled at **$1.00** (Spurs beat Cavs; `KXNBAGAME-26DEC15SASCLE-SAS` finalized YES). Public receipts now **46** total. Pair retired (`active: false`).
+
+### Replay (`two-leg-runner.ts --data data/ws-ticks`, $100/leg clip, 500ms latency, PM US `api_promo`)
+
+| Mode | Attempts | Clean / Leg-risk / Missed / Aborted | Perfect capture | Simulated net | Capture % | Residual unwind P&L | Post-promo standard-fee net |
+|---|---|---|---|---|---|---|---|
+| `simultaneous` | 14 | 10 / 4 / 0 / 0 | $52.73 | **+$15.34** | 29.1% | −$17.46 | +$3.65 |
+| `sequential` | 14 | 10 / 2 / 0 / 2 | $53.52 | **+$26.01** | 48.6% | −$7.25 | +$14.22 |
+
+- **Contrast with 10s grid:** simultaneous went from **−$10.39** on Monday's 10s bursts to **+$15.34** on sub-second pushes — confirming the earlier loss was an artifact of 10.7–39.1s coarse confirmation lag, not necessarily unfillable quotes.
+- **Remaining caveats before any execution discussion:**
+  1. Kalshi quotes in `pm-us-ws-recorder.ts` are REST-polled every 1s (`avgKalshiAge ~530ms`), whereas PM US streams via WS. Pairing a fresh PM US push with a up-to-1.1s-old Kalshi quote can overstate or understate true simultaneous fillability.
+  2. Single game, 14 attempts at $100/leg. Sequential's edge comes partly from aborting before firing Kalshi when PM US moves.
+  3. **`AGENTS.md` Kalshi-only live-execution guardrail stands.** Detection/paper only.
+
+## 2. NHL is live on Polymarket US (PM Intl still futures-only)
+
+- Wednesday NHL watch: `gamma-api.polymarket.com` returned 20 `nhl-*` slugs, all futures/awards/old playoffs (0 game moneylines). However **`gateway.polymarket.us/v2/leagues/nhl/events` has 38 active NHL games**, starting Dec 16.
+- **Verbatim rules audit (Kalshi `KXNHLGAME` vs PM US `aec-nhl-*`):**
+  - Kalshi primary: YES on team win in game originally scheduled for date. Secondary: postponed but begins within 48h stays open on official final result; cancelled/not started within 48h → fair price.
+  - PM US description: winner incl. **overtime and any shootout**; delayed/postponed/suspended/rescheduled **not within 48 hours** → last fair market price; outcome sourced from NHL.
+  - Exact win/OT/shootout/48h-postponement equivalence. Encoded in `PM_US_NHL_AUDIT_NOTES`; `CuratedUsPairEntry.polymarketUsLeague` widened to `'nfl' | 'nba' | 'nhl'`.
+
+## 3. Active slate after this refresh (deployed `SpreadRadar-dev`)
+
+**Retired:** `NBA-SAS-CLE-2026-12-15-K-US` (final).
+
+**New Kalshi × PM US (`CURATED_US_PAIRS`):**
+- Tonight Wed Dec 16: `NBA-NYK-NOP-2026-12-16-K-US` (8pm ET), `NBA-MIL-HOU-2026-12-16-K-US` (8:30pm ET), `NBA-LAL-MIN-2026-12-16-K-US` (9:30pm ET, ~$672K PM Intl vol), `NHL-NYI-COL-2026-12-16-K-US` (9pm ET), `NHL-SJ-VGK-2026-12-16-K-US` (10pm ET / 7pm PT).
+- Thu Dec 17: `NHL-LA-PIT-2026-12-17-K-US` (7pm ET), `NHL-DAL-EDM-2026-12-17-K-US` (8pm ET).
+
+**New Kalshi × PM Intl (`CURATED_PAIRS`):**
+- Tonight Wed Dec 16: `NBA-NYK-NOP-2026-12-16`, `NBA-MIL-HOU-2026-12-16`, `NBA-LAL-MIN-2026-12-16` (verbatim rules read; residual edge-postponement basis risk disclosed: Kalshi 48h fair-price vs PM Fri Dec 18 11:59pm ET 50-50).
+
+**Test maintenance:** `apps/ingest/test/us-core.test.ts` fixture repointed from retired `NBA-SAS-CLE-2026-12-15-K-US` to active `NBA-LAL-MIN-2026-12-16-K-US`. All workspaces typecheck + tests green; offline `cdk synth` clean.
+
+## 4. Reply to executor session re: `2026-12-16-tnf-1s-capture.md` (TNF Thu Dec 17)
+
+- We now already have sub-second WS numbers from Tuesday's NBA game (above).
+- For **TNF `NFL-SF-LAC-2026-12-17-K-US`** (kickoff `2026-12-18T01:15:00Z` = 5:15 PM PT Thu):
+  - **Primary (laptop-independent):** deploy a temporary self-expiring cloud `ProbeFn` at **1s** on `NFL-SF-LAC-2026-12-17-K-US` only (window `2026-12-17T21:15Z` → `2026-12-18T05:15Z`), writing `us_tick` JSONL to `ticks/date=2026-12-17/`, then remove it after the game (same pattern as MNF).
+  - **Optional local backup:** `npm run record:pmus -w @spreadradar/ingest -- --event NFL-SF-LAC-2026-12-17-K-US --kalshi-interval-ms 500 --duration 30600` (500ms is the recorder's minimum Kalshi REST interval).
+  - Post-game: run `two-leg-runner.ts` simultaneous + sequential on the 1s cloud ticks, report net of leg-risk unwinds + standard-fee sensitivity.
+- Noted `686dbd5` (`scorecard.json` published; optional site panel left to Calder) — will look at adding a small paper-scorecard panel to the receipts page separately.
+
+## 5. Suggested `PLAN.md` entry
+
+Logged directly as **v0.66** in `PLAN.md` (working tree was clean at edit time).
