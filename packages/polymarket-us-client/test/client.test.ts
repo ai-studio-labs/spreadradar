@@ -25,8 +25,29 @@ describe('PolymarketUsClient host routing & auth', () => {
     const calls = mockFetchJson({ events: [] })
     const client = new PolymarketUsClient({ credentials: CREDS })
     await client.getLeagueEvents('nba')
-    expect(calls[0]!.url).toBe('https://gateway.polymarket.us/v2/leagues/nba/events')
+    expect(calls[0]!.url).toBe('https://gateway.polymarket.us/v2/leagues/nba/events?limit=100&offset=0')
     expect(calls[0]!.headers['X-PM-Access-Key']).toBeUndefined()
+  })
+
+  it('paginates league events past the 10-event default so later same-day games are not dropped', async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ id: String(i), slug: `nba-game-${i}`, title: `Game ${i}` }))
+    const page2 = [{ id: '100', slug: 'nba-lal-min-2026-12-16', title: 'Lakers vs Timberwolves' }]
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url)
+        const offset = new URL(url).searchParams.get('offset')
+        return new Response(JSON.stringify({ events: offset === '0' ? page1 : page2 }), { status: 200 })
+      }),
+    )
+    const events = await new PolymarketUsClient().getLeagueEvents('nba')
+    expect(urls).toEqual([
+      'https://gateway.polymarket.us/v2/leagues/nba/events?limit=100&offset=0',
+      'https://gateway.polymarket.us/v2/leagues/nba/events?limit=100&offset=100',
+    ])
+    expect(events).toHaveLength(101)
+    expect(events.at(-1)?.slug).toBe('nba-lal-min-2026-12-16')
   })
 
   it('routes authenticated /book to api.polymarket.us with X-PM-* headers, and keyless to gateway', async () => {

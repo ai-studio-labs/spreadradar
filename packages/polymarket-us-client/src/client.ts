@@ -15,6 +15,7 @@ import type {
 export const PM_US_GATEWAY_BASE_URL = 'https://gateway.polymarket.us'
 export const PM_US_API_BASE_URL = 'https://api.polymarket.us'
 const REQUEST_TIMEOUT_MS = 10_000
+const LEAGUE_EVENTS_PAGE_SIZE = 100
 
 export interface PolymarketUsClientOptions {
   baseUrl?: string
@@ -52,12 +53,23 @@ export class PolymarketUsClient {
     return this.baseUrl
   }
 
-  async getLeagueEvents(leagueSlug: 'nfl' | 'nba' | string): Promise<PmUsEvent[]> {
-    const response = await this.fetchJson<PmUsLeagueEventsResponse>(
-      'GET',
-      `/v2/leagues/${encodeURIComponent(leagueSlug)}/events`,
-    )
-    return response.events ?? []
+  async getLeagueEvents(leagueSlug: 'nfl' | 'nba' | 'nhl' | string): Promise<PmUsEvent[]> {
+    const events: PmUsEvent[] = []
+    const seen = new Set<string>()
+    for (let offset = 0; ; offset += LEAGUE_EVENTS_PAGE_SIZE) {
+      const response = await this.fetchJson<PmUsLeagueEventsResponse>(
+        'GET',
+        `/v2/leagues/${encodeURIComponent(leagueSlug)}/events?limit=${LEAGUE_EVENTS_PAGE_SIZE}&offset=${offset}`,
+      )
+      const page = response.events ?? []
+      for (const event of page) {
+        if (seen.has(event.slug)) continue
+        seen.add(event.slug)
+        events.push(event)
+      }
+      if (page.length < LEAGUE_EVENTS_PAGE_SIZE) break
+    }
+    return events
   }
 
   async getMarketBbo(slug: string): Promise<PmUsBbo> {
