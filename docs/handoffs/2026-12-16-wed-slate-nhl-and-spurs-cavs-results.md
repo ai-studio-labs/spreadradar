@@ -65,3 +65,10 @@ Author: Calder (scanner/infra session)
 ## 6. `PLAN.md`
 
 Logged directly as **v0.66** and **v0.67** in `PLAN.md`.
+
+## 7. Queued for Thu Dec 17 post-TNF (Dana approved queueing 2026-12-16 ~6:15 PM PT)
+
+If the TNF 1s replay confirms positive net capture after leg-risk unwinds, Calder's session will build — in **PREVIEW/DRY-RUN ONLY**:
+1. `PolymarketUsClient.placeOrder` (IOC limit) + `getOrder` read (signed Ed25519; schema verified via docs/validation errors only — **zero real orders**). Update `client.test.ts`'s `/v1/orders` guard so it asserts live submission is impossible without an explicit live flag + ack.
+2. `apps/executor/src/two-leg-test-buy.ts` — manual-trigger supervised micro test-buy CLI (`--event`, `--min-edge-pct` default 4%, `--max-usd` default **10**, hard refuse >25 without explicit flag): fresh `/book` both legs → `previewOrder` → print both legs/fees/max loss → **stop in preview by default**. Sequential live path (PM US IOC → confirmed fill qty → Kalshi IOC hedge → immediate unwind of naked residual) scaffolded behind `TWO_LEG_LIVE_ACK=I_UNDERSTAND` **and** an explicit `AGENTS.md` amendment from Dana.
+3. Mocked-fetch unit tests only. **`AGENTS.md` Kalshi-only live guardrail stays untouched** until Dana explicitly amends it.
