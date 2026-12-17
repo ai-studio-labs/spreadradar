@@ -1,0 +1,7 @@
+[
+  "Last night I recorded 71,483 sub-second order-book updates during Spurs–Cavs (Kalshi × Polymarket US).\n\nPre-game: zero arb windows in 4 hours.\nIn-game: 37 windows, every one right after a play.\n\nWhat sub-second data shows that 1-minute polling hides 🧵",
+  "How long did the 37 windows last?\n\n• Shortest: 0.3 seconds\n• Median: ~4.5 seconds\n• Longest: 16.5 seconds\n\nPolymarket US's matching engine was only ~105ms behind the play. The gap came from one venue's market makers repricing seconds slower than the other's.",
+  "I replayed the tape through a two-leg paper simulator ($100 per leg, 500ms delay, net of taker fees):\n\n• Both legs at once: +$15.34 (failed-leg unwinds cost $17.46)\n• Lagging venue first, then hedge: +$26.01\n\nOn 10-second snapshots, the same strategy lost $10.39.",
+  "Tonight's games are reinforcing it across two sports:\n\n• Knicks–Pelicans: 26 windows up to 15.4% net, all settled $1.00\n• First NHL pairs tracked: Islanders–Avalanche hit 14.5% net, Sharks–Golden Knights 13.3%\n\nEvery window is timestamped and settled publicly.",
+  "The honest takeaway: cross-venue prediction-market arb is real, but it's a latency and leg-risk problem, not free money. Polymarket US's API fee promo also ends Dec 31.\n\nEvery receipt + settlement proof:\nhttps://spreadradar.ailabs.it.com"
+]

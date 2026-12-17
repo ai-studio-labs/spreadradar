@@ -146,7 +146,7 @@ export function formatRecapTweet(gameKey: string, signals: StoredSignal[], logUr
   const usesPmUs = sorted.some(
     (s) => s.signal.direction.cheapVenue === 'polymarket_us' || s.signal.direction.expensiveVenue === 'polymarket_us',
   )
-  const feeNote = usesPmUs ? ' (PM US promo fees)' : ''
+  const feeNote = usesPmUs ? ', PM US promo' : ''
   const best = sorted[edges.indexOf(maxEdgeRaw)]!
   const depth = best.signal.maxContracts !== undefined ? ` · ~${compact(best.signal.maxContracts)} ct` : ''
   const count = sorted.length

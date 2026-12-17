@@ -141,7 +141,7 @@ describe('formatRecapTweet', () => {
     expect(weightedTweetLength(tweet)).toBeLessThanOrEqual(280)
     expect(tweet).toContain('🏁 NBA-LAL-MIN-2026-12-16 — final receipts')
     expect(tweet).toContain('2 cross-venue edges logged')
-    expect(tweet).toContain('PM US promo fees')
+    expect(tweet).toContain('net of fees, PM US promo)')
     expect(tweet).toContain('~30k ct')
     expect(tweet).toContain('https://spreadradar.ailabs.it.com')
   })
