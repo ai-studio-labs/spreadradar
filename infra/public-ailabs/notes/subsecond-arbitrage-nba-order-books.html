@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How fast do prediction-market arbitrage windows close? 71,483 sub-second ticks — ailabs notes</title>
+  <meta name="description" content="I recorded 71,483 sub-second Polymarket US WebSocket book updates paired with Kalshi quotes during a full NBA game. Zero arbitrage windows pre-game; 37 in-game windows with a median life of 4.1 seconds — and what a 500ms paper bot actually kept." />
+  <meta property="og:title" content="How fast do prediction-market arbitrage windows close? 71,483 sub-second ticks" />
+  <meta property="og:description" content="Zero pre-game windows, 37 in-game dislocations lasting 0.013–16.5s, and what a two-leg paper bot kept after fees and failed-leg unwinds." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ailabs.it.com/notes/subsecond-arbitrage-nba-order-books.html" />
+  <meta property="og:image" content="https://ailabs.it.com/notes/og-spread-duration.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How fast do prediction-market arbitrage windows close? 71,483 sub-second ticks" />
+  <meta name="twitter:description" content="Zero pre-game windows, 37 in-game dislocations lasting 0.013–16.5s, and what a two-leg paper bot kept after fees and failed-leg unwinds." />
+  <meta name="twitter:image" content="https://ailabs.it.com/notes/og-spread-duration.png" />
+  <link rel="canonical" href="https://ailabs.it.com/notes/subsecond-arbitrage-nba-order-books.html" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Article","headline":"How fast do prediction-market arbitrage windows close? 71,483 sub-second ticks","description":"I recorded 71,483 sub-second Polymarket US WebSocket book updates paired with Kalshi quotes during a full NBA game. Zero arbitrage windows pre-game; 37 in-game windows with a median life of 4.1 seconds — and what a 500ms paper bot actually kept.","author":{"@type":"Organization","name":"ailabs","url":"https://ailabs.it.com/"},"publisher":{"@type":"Organization","name":"ailabs"},"datePublished":"2026-12-16","mainEntityOfPage":"https://ailabs.it.com/notes/subsecond-arbitrage-nba-order-books.html"}
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 700px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; line-height: 1.25; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2.2rem; }
+    h2 { font-size: 1.05rem; color: #fff; margin: 2.4rem 0 .8rem; }
+    p { line-height: 1.85; margin: 0 0 1.3rem; font-size: .95rem; }
+    code { background: #131822; border: 1px solid #232b3a; border-radius: 4px; padding: .1rem .35rem; font-size: .88em; color: #fff; }
+    blockquote {
+      border-left: 3px solid #e84142; margin: 1.8rem 0; padding: .2rem 0 .2rem 1.2rem;
+      color: #fff; font-weight: 600; line-height: 1.7;
+    }
+    .tbl { overflow-x: auto; margin: 1.4rem 0 1.8rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    th { text-align: left; color: #8b94a7; font-weight: normal; padding: .5rem .6rem; border-bottom: 1px solid #232b3a; }
+    td { padding: .55rem .6rem; border-bottom: 1px solid #171d29; color: #d5dbe5; }
+    td.num, th.num { text-align: right; }
+    .pos { color: #4ade80; }
+    .neg { color: #f87171; }
+    hr { border: none; border-top: 1px solid #232b3a; margin: 2.5rem 0; }
+    .foot { color: #566072; font-size: .85rem; line-height: 2; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com/notes/">← notes</a>
+
+  <h1>How fast do prediction-market arbitrage windows close? 71,483 sub-second ticks</h1>
+  <div class="meta">December 16, 2026 · ailabs · 5 min</div>
+
+  <p>Last week I measured <a href="/notes/how-long-do-arbitrage-spreads-last.html">102,164 minute-by-minute
+  Kalshi × Polymarket ticks</a> and found that 89% of in-game spreads of 3%+ lasted one minute or less.
+  But a one-minute poll hides what happens inside that minute. Does a gap sit still for 55 seconds,
+  or does it flash open for three seconds after a dunk and vanish?</p>
+
+  <p>On December 15, 2026, I pointed a zero-dependency WebSocket recorder at Polymarket US's market
+  stream for <strong>San Antonio Spurs at Cleveland Cavaliers</strong>, pairing every pushed order-book
+  update with a one-second Kalshi quote refresh. The capture ran 6.5 hours (1:01 PM – 7:31 PM PT)
+  and wrote <strong>71,483 sub-second ticks</strong> (54 MB of JSONL).</p>
+
+  <h2>Pre-game: four hours, 10,732 ticks, zero windows</h2>
+
+  <p>From 1:01 PM PT until the 5:00 PM PT tip-off, the two venues produced <strong>zero</strong>
+  windows of 2% or greater net of taker fees across 10,732 book updates. Even 40 minutes into the
+  game, the books stayed locked together.</p>
+
+  <p>Then the first dislocation hit at 5:41 PM PT. Over the next 107 minutes, the scanner recorded
+  <strong>1,658 signal ticks</strong> (≥2% net of taker fees) grouped into <strong>37 distinct episodes</strong>
+  (a new episode starts after a 2-second gap with no signal).</p>
+
+  <blockquote>In live NBA markets, 60% of arbitrage windows lasted five seconds or less — and the shortest lasted 13 milliseconds.</blockquote>
+
+  <h2>How long 37 live windows actually lasted</h2>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Episode duration (≥2% net of taker fees)</th><th class="num">Episodes</th><th class="num">Share</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Shortest single burst</td><td class="num">0.013s (13ms)</td><td class="num">—</td></tr>
+        <tr><td>≤ 2 seconds</td><td class="num">10</td><td class="num">27.0%</td></tr>
+        <tr><td>≤ 5 seconds (cumulative)</td><td class="num pos">22</td><td class="num">59.5%</td></tr>
+        <tr><td>Median episode</td><td class="num">4.12s</td><td class="num">—</td></tr>
+        <tr><td>90th percentile</td><td class="num">9.47s</td><td class="num">—</td></tr>
+        <tr><td>Longest episode</td><td class="num">16.45s</td><td class="num">—</td></tr>
+        <tr><td>Longer than 10 seconds</td><td class="num">4</td><td class="num">10.8%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Two details stood out. First, Polymarket US's own matching-engine timestamp (<code>transactTime</code>)
+  trailed our receipt by only <strong>~105ms on average</strong> during these windows — the exchange feed
+  itself wasn't slow. The gap opened because one venue's market makers repriced a play seconds before
+  the other's.</p>
+
+  <p>Second, neither venue was always the slow one. Across the 1,658 signal ticks, <strong>Kalshi was the
+  cheaper leg 854 times</strong> (21 episodes) and <strong>Polymarket US was cheaper 804 times</strong>
+  (16 episodes). Whichever book reprices second creates the opportunity.</p>
+
+  <h2>Quoted edge vs. captured edge: a 500ms paper bot</h2>
+
+  <p>Seeing a 7% gap on two screens is not the same as locking it in. If you send both orders and one
+  venue's price moves before your order arrives, you either miss the trade or end up holding a naked,
+  directional position on a basketball game.</p>
+
+  <p>I replayed all 71,483 ticks through our deterministic two-leg paper simulator using
+  <strong>$100 per leg</strong>, a <strong>500ms confirmation delay</strong>, visible top-of-book depth,
+  Kalshi's per-order cent-rounded taker fee, and Polymarket US's API promo fee (0.02085 coefficient).
+  Any unmatched residual contracts were immediately unwound at the confirmation bid, paying taker fees twice:</p>
+
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr><th>Execution mode ($100/leg, 500ms)</th><th class="num">Attempts</th><th class="num">Clean / Leg-risk / Aborted</th><th class="num">Net P&amp;L</th><th class="num">Capture</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Zero-latency benchmark</td><td class="num">14</td><td class="num">—</td><td class="num">$52.73–$53.52</td><td class="num">100%</td></tr>
+        <tr><td>Simultaneous (both IOC at once)</td><td class="num">14</td><td class="num">10 / 4 / 0</td><td class="num pos">+$15.34</td><td class="num">29.1%</td></tr>
+        <tr><td>Sequential (PM US first, then hedge)</td><td class="num">14</td><td class="num">10 / 2 / 2</td><td class="num pos">+$26.01</td><td class="num">48.6%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>In simultaneous mode, four failed-leg unwinds cost <strong>−$17.46</strong> — more than half the
+  gross edge. Buying the lagging leg first and only hedging on Kalshi after a confirmed fill cut unwind
+  losses to <strong>−$7.25</strong> (with two clean aborts that cost $0).</p>
+
+  <p>Contrast that with replaying Monday's NBA games on a <strong>10-second polling grid</strong>: because
+  "500ms confirmation" actually landed 10.7–39.1 seconds later on that grid, simultaneous execution lost
+  <strong class="neg">−$10.39</strong>. Sampling frequency alone flipped the sign of the backtest.</p>
+
+  <h2>Three caveats before anyone calls this free money</h2>
+
+  <p>
+    <strong>1. The Kalshi leg was polled, not streamed.</strong> In this capture Kalshi quotes refreshed
+    every 1 second (~530ms average age during episodes) while Polymarket US streamed over WebSocket.
+    Some quoted pairs may have already moved on Kalshi's real-time book. A true apples-to-apples test
+    needs live streams on both venues.<br/><br/>
+    <strong>2. One game at $100 clips is a tiny sample.</strong> Fourteen attempts in one NBA game tells
+    us the mechanics are plausible, not that the strategy prints money every night. Quoted depth also
+    varies wildly: the night's 7.79% window showed ~29,978 contracts, while an 11.93% window held ~2,219.<br/><br/>
+    <strong>3. The fee promo ends December 31, 2026.</strong> Re-pricing the same replay at Polymarket US's
+    standard API fee (0.0695 coefficient) drops simultaneous net from <strong>+$15.34 to +$3.65</strong>
+    (sequential drops from +$26.01 to +$14.22). After New Year's, thin windows get thinner.
+  </p>
+
+  <h2>What we're doing with this</h2>
+
+  <p>SpreadRadar's public scanner remains <strong>detection-only</strong>, and operator live execution
+  stays <strong>Kalshi-only</strong> under hard risk limits while cross-venue execution stays in paper mode.
+  Every confirmed window — including tonight's first NHL pairs on Polymarket US, which hit 14.5% net on
+  Islanders–Avalanche — is timestamped and settled publicly.</p>
+
+  <p>Every receipt and settlement proof is at
+  <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a>. For the exact fee formulas
+  behind these numbers, see <a href="/notes/kalshi-vs-polymarket-fees.html">Kalshi vs Polymarket fees</a>;
+  for why rule-auditing matters more than speed, read
+  <a href="/notes/my-arbitrage-scanner-logged-24-fake-signals.html">how my scanner logged 24 fake signals</a>.</p>
+
+  <hr/>
+
+  <div class="foot">
+    Live receipts: <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a><br/>
+    Source (MIT): <a href="https://github.com/ai-studio-labs/spreadradar">github.com/ai-studio-labs/spreadradar</a><br/>
+    Methodology: 71,483 sub-second Polymarket US WebSocket book pushes (`wss://api.polymarket.us/v1/ws/markets`) paired with 1s Kalshi Trade API v2 quotes for `KXNBAGAME-26DEC15SASCLE-SAS` × `aec-nba-sa-cle-2026-12-15`, Dec 15 2026 21:01Z → Dec 16 03:31Z. Episode = consecutive ≥2% net-of-fee ticks separated by ≤2s. Paper replay: $100/leg clip, 500ms latency, simultaneous vs. sequential hedge-on-confirm, taker fees both legs, immediate residual unwind at confirmation bid.
+  </div>
+</main>
+</body>
+</html>
