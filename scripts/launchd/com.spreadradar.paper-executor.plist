@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  SpreadRadar paper executor — user LaunchAgent.
+
+  Source of truth: scripts/launchd/com.spreadradar.paper-executor.plist
+  Install:   cp scripts/launchd/com.spreadradar.paper-executor.plist ~/Library/LaunchAgents/
+             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.spreadradar.paper-executor.plist
+  Restart:   npm run build && launchctl kickstart -k gui/$(id -u)/com.spreadradar.paper-executor
+             (rebuild is required — the job runs dist/, not src)
+  Stop:      launchctl bootout gui/$(id -u)/com.spreadradar.paper-executor
+  Logs:      apps/executor/logs/launchd.{out,err}.log
+
+  Notes:
+  - Runs the compiled dist/ (never tsx/src) so the runtime artifact is exactly
+    what typecheck+build verified; single-writer on the paper ledger.
+  - EXECUTOR_MODE=paper is set here (not in .env) so interactive runs keep
+    their own mode; the app's env loader never overrides existing vars.
+  - Node path is nvm-versioned: update ProgramArguments on node upgrades.
+  - KeepAlive throttles to one restart per 30s if it crash-loops; check
+    launchd.err.log before re-enabling after a config/code change.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.spreadradar.paper-executor</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/dana/.nvm/versions/node/v26.15.0/bin/node</string>
+    <string>dist/runner.js</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>EXECUTOR_MODE</key>
+    <string>paper</string>
+    <key>PATH</key>
+    <string>/Users/dana/.nvm/versions/node/v26.15.0/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor/logs/launchd.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor/logs/launchd.err.log</string>
+</dict>
+</plist>
