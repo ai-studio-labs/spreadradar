@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest'
-import { createWsFrameDecoder, encodeWsFrame, verifyWsAccept, type WsFrame } from '../src/ws.js'
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import https from 'node:https'
+import { PassThrough } from 'node:stream'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  connectPmUsMarketSocket,
+  createWsFrameDecoder,
+  encodeWsFrame,
+  verifyWsAccept,
+  type WsFrame,
+} from '../src/ws.js'
 
 describe('RFC 6455 frame codec', () => {
   it('verifies the RFC 6455 Section 1.3 handshake accept hash', () => {
@@ -40,5 +49,53 @@ describe('RFC 6455 frame codec', () => {
   it('rejects oversized frames instead of allocating unbounded memory', () => {
     const decode = createWsFrameDecoder(() => {}, 1024)
     expect(() => decode(encodeWsFrame(0x1, Buffer.alloc(2048), false))).toThrow(/too large/)
+  })
+})
+
+describe('connectPmUsMarketSocket', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('reports upgraded-socket errors and closes cleanly instead of crashing on ECONNRESET', async () => {
+    const upgraded = new PassThrough()
+    let upgradeHandler: ((res: { headers: Record<string, string> }, socket: PassThrough, head: Buffer) => void) | undefined
+    let wsKey = ''
+
+    vi.spyOn(https, 'request').mockImplementation(((options: { headers: Record<string, string> }) => {
+      wsKey = options.headers['Sec-WebSocket-Key']!
+      const req = {
+        on: (event: string, handler: (...args: never[]) => void) => {
+          if (event === 'upgrade') upgradeHandler = handler as unknown as typeof upgradeHandler
+          return req
+        },
+        end: vi.fn(),
+        destroy: vi.fn(),
+      }
+      return req
+    }) as unknown as typeof https.request)
+
+    const { privateKey } = generateKeyPairSync('ed25519')
+    const rawSecret = Buffer.from(privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32)).toString('base64')
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    const handle = connectPmUsMarketSocket({
+      credentials: { keyId: 'key-1', secretKey: rawSecret },
+      slugs: ['aec-test'],
+      onMessage: vi.fn(),
+      onError,
+      onClose,
+    })
+
+    const accept = createHash('sha1').update(`${wsKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+    upgradeHandler!({ headers: { 'sec-websocket-accept': accept } }, upgraded, Buffer.alloc(0))
+    expect(handle.connected).toBe(true)
+
+    const reset = new Error('read ECONNRESET')
+    upgraded.emit('error', reset)
+
+    expect(onError).toHaveBeenCalledWith(reset)
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledWith(1006, 'socket closed')
+      expect(handle.connected).toBe(false)
+    })
   })
 })

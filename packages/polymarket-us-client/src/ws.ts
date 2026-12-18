@@ -41,7 +41,9 @@ export function connectPmUsMarketSocket(options: PmUsMarketSocketOptions): PmUsM
   let fragments: Buffer[] = []
 
   const send = (opcode: WsOpcode, payload: Buffer): void => {
-    if (socket && !closed && !socket.destroyed) socket.write(encodeWsFrame(opcode, payload, true))
+    if (socket && !closed && !socket.destroyed && socket.writable) {
+      socket.write(encodeWsFrame(opcode, payload, true))
+    }
   }
 
   const req = https.request({
@@ -104,6 +106,10 @@ export function connectPmUsMarketSocket(options: PmUsMarketSocketOptions): PmUsM
         options.onError?.(error instanceof Error ? error : new Error(String(error)))
         socket?.destroy()
       }
+    })
+    socket.on('error', (error: Error) => {
+      if (!closed) options.onError?.(error)
+      socket?.destroy()
     })
     socket.on('close', () => {
       if (!closed) {

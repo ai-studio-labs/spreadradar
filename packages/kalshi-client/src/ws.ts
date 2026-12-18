@@ -182,12 +182,14 @@ export function connectKalshiOrderbookSocket(options: KalshiOrderbookSocketOptio
   let nextCmdId = 1
 
   const sendJson = (value: unknown): void => {
-    if (socket && !closed && !socket.destroyed) {
+    if (socket && !closed && !socket.destroyed && socket.writable) {
       socket.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(value)), true))
     }
   }
   const send = (opcode: WsOpcode, payload: Buffer): void => {
-    if (socket && !closed && !socket.destroyed) socket.write(encodeWsFrame(opcode, payload, true))
+    if (socket && !closed && !socket.destroyed && socket.writable) {
+      socket.write(encodeWsFrame(opcode, payload, true))
+    }
   }
 
   const requestSnapshots = (): void => {
@@ -312,6 +314,10 @@ export function connectKalshiOrderbookSocket(options: KalshiOrderbookSocketOptio
         options.onError?.(error instanceof Error ? error : new Error(String(error)))
         socket?.destroy()
       }
+    })
+    socket.on('error', (error: Error) => {
+      if (!closed) options.onError?.(error)
+      socket?.destroy()
     })
     socket.on('close', () => {
       if (!closed) {
