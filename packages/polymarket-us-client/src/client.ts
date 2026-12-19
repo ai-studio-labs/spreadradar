@@ -1,14 +1,17 @@
 import type { KeyObject } from 'node:crypto'
 import { buildPmUsAuthHeaders, parsePmUsPrivateKey, type PolymarketUsCredentials } from './auth.js'
 import type {
+  PmUsBalancesResponse,
   PmUsBbo,
   PmUsBboResponse,
   PmUsBook,
   PmUsBookResponse,
   PmUsEvent,
   PmUsLeagueEventsResponse,
+  PmUsOpenOrdersResponse,
   PmUsOrderPreviewRequest,
   PmUsOrderPreviewResponse,
+  PmUsOrderResponse,
   PmUsPositionsResponse,
 } from './types.js'
 
@@ -23,11 +26,14 @@ export interface PolymarketUsClientOptions {
 }
 
 /**
- * Public market-data client for the CFTC-regulated Polymarket US exchange.
- * Keyless against gateway.polymarket.us by default; when `credentials` are
- * supplied, requests are Ed25519-signed against api.polymarket.us (20 req/s
- * per-key budget + portfolio/order-preview endpoints). Never places orders —
- * the only write-shaped endpoint exposed here is the non-executing preview.
+ * Client for the CFTC-regulated Polymarket US exchange. Keyless against
+ * gateway.polymarket.us by default; with `credentials`, Ed25519-signed against
+ * api.polymarket.us (20 req/s per-key budget + portfolio/order endpoints).
+ *
+ * Write safety: `previewOrder` never executes. `placeOrder` and
+ * `cancelAllOrders` are explicit caller-invoked writes and NEVER auto-retry on
+ * 429/5xx/network errors — the caller must reconcile via `getOpenOrders` and
+ * reuse the same `Idempotency-Key` rather than risk a duplicate order.
  */
 export class PolymarketUsClient {
   private readonly baseUrl: string
@@ -102,15 +108,61 @@ export class PolymarketUsClient {
     return this.fetchJson<PmUsOrderPreviewResponse>('POST', '/v1/order/preview', { request: order })
   }
 
+  /** Read-only USD balances (requires credentials). */
+  async getBalances(): Promise<PmUsBalancesResponse> {
+    this.requireCredentials()
+    return this.fetchJson<PmUsBalancesResponse>('GET', '/v1/account/balances')
+  }
+
+  /** Read-only open orders (requires credentials). */
+  async getOpenOrders(): Promise<PmUsOpenOrdersResponse> {
+    this.requireCredentials()
+    return this.fetchJson<PmUsOpenOrdersResponse>('GET', '/v1/orders/open')
+  }
+
+  /**
+   * Submit a live order (bare body per official SDK; `Idempotency-Key` header
+   * dedupes retries for 24h). `price.value` is ALWAYS the YES-side price even
+   * for `ORDER_INTENT_BUY_SHORT` (buy NO). Never auto-retried: on timeout/5xx,
+   * reconcile via `getOpenOrders()` and reuse the SAME idempotencyKey.
+   */
+  async placeOrder(order: PmUsOrderPreviewRequest, idempotencyKey: string): Promise<PmUsOrderResponse> {
+    this.requireCredentials()
+    if (!idempotencyKey || Buffer.byteLength(idempotencyKey, 'utf8') > 255) {
+      throw new Error('placeOrder requires a non-empty Idempotency-Key (<= 255 bytes)')
+    }
+    return this.fetchJson<PmUsOrderResponse>('POST', '/v1/orders', order, {
+      extraHeaders: { 'Idempotency-Key': idempotencyKey },
+      retry: false,
+    })
+  }
+
+  /** Cancel all open orders (optionally scoped to `slugs`; empty/omitted = all). Never auto-retried. */
+  async cancelAllOrders(slugs?: string[]): Promise<Record<string, unknown>> {
+    this.requireCredentials()
+    return this.fetchJson<Record<string, unknown>>(
+      'POST',
+      '/v1/orders/open/cancel',
+      slugs && slugs.length > 0 ? { slugs } : {},
+      { retry: false },
+    )
+  }
+
   private requireCredentials(): void {
     if (!this.credentials) throw new Error('Polymarket US credentials are required for this endpoint')
   }
 
-  private async fetchJson<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    const maxAttempts = 3
+  private async fetchJson<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    options: { extraHeaders?: Record<string, string>; retry?: boolean } = {},
+  ): Promise<T> {
+    const maxAttempts = options.retry === false ? 1 : 3
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const headers: Record<string, string> = {
         'user-agent': 'spreadradar/0.1 (+https://spreadradar.ailabs.it.com)',
+        ...options.extraHeaders,
       }
       if (body !== undefined) headers['content-type'] = 'application/json'
       const baseUrl = this.baseUrlFor(path)
@@ -126,7 +178,7 @@ export class PolymarketUsClient {
       })
       if (response.ok) return (await response.json()) as T
 
-      const retryable = response.status === 429 || response.status >= 500
+      const retryable = options.retry !== false && (response.status === 429 || response.status >= 500)
       if (!retryable || attempt === maxAttempts - 1) {
         const detail = await response.text().catch(() => '')
         throw new Error(

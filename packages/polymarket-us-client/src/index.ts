@@ -14,16 +14,22 @@ export type { PmUsMarketSocketHandle, PmUsMarketSocketOptions, WsFrame, WsOpcode
 export { parsePmUsOutcomes, pmUsBboToQuote, pmUsBookToQuote, pmUsMarketToCandidate } from './normalize.js'
 export type { PmUsToQuoteOptions } from './normalize.js'
 export type {
+  PmUsBalancesResponse,
   PmUsBbo,
   PmUsBboResponse,
   PmUsBook,
   PmUsBookLevel,
   PmUsBookResponse,
   PmUsEvent,
+  PmUsExecution,
   PmUsLeagueEventsResponse,
   PmUsMarket,
   PmUsMoney,
+  PmUsOpenOrdersResponse,
+  PmUsOrder,
+  PmUsOrderIntent,
   PmUsOrderPreviewRequest,
   PmUsOrderPreviewResponse,
+  PmUsOrderResponse,
   PmUsPositionsResponse,
 } from './types.js'

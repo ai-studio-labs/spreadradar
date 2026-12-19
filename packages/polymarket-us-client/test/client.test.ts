@@ -82,5 +82,60 @@ describe('PolymarketUsClient host routing & auth', () => {
   it('refuses account endpoints when constructed without credentials', async () => {
     const client = new PolymarketUsClient()
     await expect(client.getPortfolioPositions()).rejects.toThrow(/credentials are required/)
+    await expect(client.getBalances()).rejects.toThrow(/credentials are required/)
+    await expect(client.placeOrder({} as never, 'key')).rejects.toThrow(/credentials are required/)
+    await expect(client.cancelAllOrders()).rejects.toThrow(/credentials are required/)
+  })
+
+  it('placeOrder sends a bare body + exact Idempotency-Key header to /v1/orders', async () => {
+    const calls = mockFetchJson({ id: 'ord-1', executions: [] })
+    const client = new PolymarketUsClient({ credentials: CREDS })
+    const order = {
+      marketSlug: 'aec-nba-bos-nyk-2026-12-20',
+      type: 'ORDER_TYPE_LIMIT' as const,
+      price: { value: '0.4100', currency: 'USD' },
+      quantity: 24,
+      tif: 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL' as const,
+      intent: 'ORDER_INTENT_BUY_SHORT' as const,
+      manualOrderIndicator: 'MANUAL_ORDER_INDICATOR_AUTOMATIC' as const,
+    }
+    const res = await client.placeOrder(order, 'idem-abc-123')
+    expect(res.id).toBe('ord-1')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.url).toBe('https://api.polymarket.us/v1/orders')
+    expect(calls[0]!.headers['Idempotency-Key']).toBe('idem-abc-123')
+    expect(calls[0]!.headers['X-PM-Signature']).toBeTruthy()
+    expect(JSON.parse(calls[0]!.body!)).toEqual(order)
+  })
+
+  it('placeOrder validates idempotency key and NEVER auto-retries on HTTP 500', async () => {
+    const fetchMock = vi.fn(async () => new Response('internal error', { status: 500 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PolymarketUsClient({ credentials: CREDS })
+    const order = {
+      marketSlug: 'aec-test',
+      type: 'ORDER_TYPE_LIMIT' as const,
+      price: { value: '0.5000', currency: 'USD' },
+      quantity: 1,
+      tif: 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL' as const,
+      intent: 'ORDER_INTENT_BUY_LONG' as const,
+    }
+    await expect(client.placeOrder(order, '')).rejects.toThrow(/Idempotency-Key/)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await expect(client.placeOrder(order, 'idem-1')).rejects.toThrow(/500/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('getBalances and cancelAllOrders hit signed account/order endpoints', async () => {
+    const calls = mockFetchJson({ balances: [] })
+    const client = new PolymarketUsClient({ credentials: CREDS })
+    await client.getBalances()
+    await client.cancelAllOrders()
+    await client.cancelAllOrders(['aec-test'])
+    expect(calls[0]!.url).toBe('https://api.polymarket.us/v1/account/balances')
+    expect(calls[1]!.url).toBe('https://api.polymarket.us/v1/orders/open/cancel')
+    expect(JSON.parse(calls[1]!.body!)).toEqual({})
+    expect(JSON.parse(calls[2]!.body!)).toEqual({ slugs: ['aec-test'] })
   })
 })

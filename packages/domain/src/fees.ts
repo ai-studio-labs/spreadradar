@@ -127,15 +127,17 @@ export class PolymarketTakerFeeModel implements FeeModel {
  * Profiles:
  * - `api_promo`: API taker Θ = 0.0695 with the 70% API taker rebate through Dec 31, 2026
  *   (effective Θ = 0.02085). Rebate is credited back, not deducted at match time.
- * - `api_standard`: API taker Θ = 0.0695 (standard rate / post-promo).
+ * - `api_standard`: API taker Θ = 0.0695 (top API volume tier / new-account first 7 days).
+ * - `api_base`: API taker Θ = 0.095 (<$10k trailing 30-day taker volume — conservative post-promo default).
  * - `web_tier1`: app/web trader with <$10k trailing 30-day taker volume, Θ = 0.11.
  * Makers pay zero and may earn tiered rebates (not counted toward entry edge).
  */
-export type PolymarketUsFeeProfile = 'api_promo' | 'api_standard' | 'web_tier1'
+export type PolymarketUsFeeProfile = 'api_promo' | 'api_standard' | 'api_base' | 'web_tier1'
 
 const PM_US_THETA: Record<PolymarketUsFeeProfile, number> = {
   api_promo: 0.0695 * 0.3,
   api_standard: 0.0695,
+  api_base: 0.095,
   web_tier1: 0.11,
 }
 

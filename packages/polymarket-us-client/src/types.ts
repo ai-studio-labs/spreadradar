@@ -88,10 +88,69 @@ export interface PmUsOrderPreviewRequest {
   manualOrderIndicator?: 'MANUAL_ORDER_INDICATOR_AUTOMATIC' | 'MANUAL_ORDER_INDICATOR_MANUAL'
 }
 
-/** Preview response shape varies by gateway version; keep known fields optional and retain raw payload. */
+export type PmUsOrderIntent =
+  | 'ORDER_INTENT_BUY_LONG'
+  | 'ORDER_INTENT_SELL_LONG'
+  | 'ORDER_INTENT_BUY_SHORT'
+  | 'ORDER_INTENT_SELL_SHORT'
+
+export interface PmUsOrder {
+  id: string
+  marketSlug: string
+  side?: 'ORDER_SIDE_BUY' | 'ORDER_SIDE_SELL' | string
+  type?: string
+  price?: PmUsMoney
+  quantity?: number
+  cumQuantity?: number
+  leavesQuantity?: number
+  tif?: string
+  intent?: PmUsOrderIntent
+  state?: string
+  outcomeSide?: 'OUTCOME_SIDE_YES' | 'OUTCOME_SIDE_NO' | string
+  action?: string
+  avgPx?: PmUsMoney
+  commissionNotionalTotalCollected?: PmUsMoney
+  marketMetadata?: { slug?: string; title?: string; outcome?: string; eventSlug?: string }
+}
+
+/** Preview returns { order }; retained index signature covers gateway version drift. */
 export interface PmUsOrderPreviewResponse {
+  order?: PmUsOrder
   orderId?: string
   state?: number | string
-  executions?: Array<Record<string, unknown>>
+  executions?: PmUsExecution[]
   [key: string]: unknown
+}
+
+export interface PmUsExecution {
+  id?: string
+  order?: PmUsOrder
+  lastShares?: string
+  lastPx?: PmUsMoney
+  type?: string
+  text?: string
+  orderRejectReason?: string
+  tradeId?: string
+  aggressor?: boolean
+  transactTime?: string
+}
+
+export interface PmUsOrderResponse {
+  id: string
+  executions?: PmUsExecution[]
+}
+
+export interface PmUsOpenOrdersResponse {
+  orders?: PmUsOrder[]
+  nextCursor?: string
+  eof?: boolean
+}
+
+export interface PmUsBalancesResponse {
+  balances?: Array<{
+    currency?: string
+    balance?: PmUsMoney
+    available?: PmUsMoney
+    [key: string]: unknown
+  }>
 }

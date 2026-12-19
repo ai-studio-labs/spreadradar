@@ -1,0 +1,230 @@
+import {
+  feeForOrder,
+  KalshiPerContractFeeModel,
+  PolymarketUsFeeModel,
+  type OutcomeSide,
+  type PolymarketUsFeeProfile,
+} from '@spreadradar/domain'
+import type { CreateOrderParams } from '@spreadradar/kalshi-client'
+import type { PmUsOrderPreviewRequest } from '@spreadradar/polymarket-us-client'
+
+export const MICRO_ARB_DEFAULT_CLIP_USD = 10
+export const MICRO_ARB_MAX_CLIP_USD = 25
+
+export interface VenueYesQuote {
+  yesBid: number
+  yesAsk: number
+  yesBidSize: number
+  yesAskSize: number
+  asOf: string
+}
+
+export interface MicroArbMarketQuotes {
+  kalshiTicker: string
+  pmUsSlug: string
+  kalshi: VenueYesQuote
+  polymarketUs: VenueYesQuote
+}
+
+export interface MicroArbPlanConfig {
+  clipUsdPerLeg?: number
+  priceProtectionCents?: number
+  minNetEdgePct?: number
+  minWorstCaseNetEdgePct?: number
+  pmUsFeeProfile?: PolymarketUsFeeProfile
+}
+
+export type MicroArbDirection = 'YES_KALSHI__NO_PMUS' | 'NO_KALSHI__YES_PMUS'
+
+export interface PlannedLeg<TOrder> {
+  venue: 'kalshi' | 'polymarket_us'
+  outcome: OutcomeSide
+  /** Contract cost per share (YES price for YES buys, 1 - YES price for NO buys). */
+  contractLimitPrice: number
+  contracts: number
+  worstCaseSpendUsd: number
+  worstCaseFeeUsd: number
+  order: TOrder
+}
+
+export interface MicroArbPlan {
+  direction: MicroArbDirection
+  contracts: number
+  detectionCost: number
+  detectionNetEdgePct: number
+  worstCaseCostPerPair: number
+  worstCaseNetEdgePct: number
+  worstCaseSpendUsd: number
+  worstCaseNetProfitUsd: number
+  postPromoBaseNetProfitUsd: number
+  kalshi: PlannedLeg<CreateOrderParams> & { venue: 'kalshi' }
+  polymarketUs: PlannedLeg<PmUsOrderPreviewRequest> & { venue: 'polymarket_us' }
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000
+}
+
+function isUsableQuote(q: VenueYesQuote): boolean {
+  return (
+    Number.isFinite(q.yesBid) &&
+    Number.isFinite(q.yesAsk) &&
+    q.yesBid > 0 &&
+    q.yesAsk < 1 &&
+    q.yesBid < q.yesAsk &&
+    q.yesBidSize > 0 &&
+    q.yesAskSize > 0
+  )
+}
+
+/**
+ * Pure micro-arb order planner for Kalshi × Polymarket US. Zero I/O.
+ *
+ * Both legs are IOC limits: detection contract ask + up to `priceProtectionCents`,
+ * stepped down until even a worst-case fill on BOTH legs at the ACTUAL contract
+ * count (including Kalshi's per-order cent round-up) clears
+ * `minWorstCaseNetEdgePct`. Contract count is floored so each leg's worst-case
+ * spend stays within `clipUsdPerLeg`.
+ *
+ * Polymarket US convention (verified against live `/v1/order/preview` + official
+ * SDK 2026-12-18): `price.value` is ALWAYS the YES-side price. Buying NO uses
+ * `ORDER_INTENT_BUY_SHORT` (sells YES) at `1 - noContractLimit`.
+ */
+export function planMicroArb(
+  quotes: MicroArbMarketQuotes,
+  config: MicroArbPlanConfig = {},
+): MicroArbPlan | null {
+  const clip = config.clipUsdPerLeg ?? MICRO_ARB_DEFAULT_CLIP_USD
+  if (!(clip > 0 && clip <= MICRO_ARB_MAX_CLIP_USD)) {
+    throw new Error(`clipUsdPerLeg must be in (0, ${MICRO_ARB_MAX_CLIP_USD}], got ${clip}`)
+  }
+  if (!isUsableQuote(quotes.kalshi) || !isUsableQuote(quotes.polymarketUs)) return null
+
+  const maxSlip = Math.floor(config.priceProtectionCents ?? 1)
+  const minEdge = config.minNetEdgePct ?? 0.02
+  const minWorst = config.minWorstCaseNetEdgePct ?? 0.005
+  const profile = config.pmUsFeeProfile ?? 'api_promo'
+  const kFee = new KalshiPerContractFeeModel()
+  const pFee = new PolymarketUsFeeModel(profile)
+  const pBaseFee = new PolymarketUsFeeModel('api_base')
+
+  const candidates: Array<{
+    direction: MicroArbDirection
+    kalshiOutcome: OutcomeSide
+    pmUsOutcome: OutcomeSide
+    kAsk: number
+    pAsk: number
+    available: number
+    detectionNetEdgePct: number
+  }> = [
+    {
+      direction: 'YES_KALSHI__NO_PMUS',
+      kalshiOutcome: 'YES',
+      pmUsOutcome: 'NO',
+      kAsk: quotes.kalshi.yesAsk,
+      pAsk: round4(1 - quotes.polymarketUs.yesBid),
+      available: Math.min(quotes.kalshi.yesAskSize, quotes.polymarketUs.yesBidSize),
+      detectionNetEdgePct: 0,
+    },
+    {
+      direction: 'NO_KALSHI__YES_PMUS',
+      kalshiOutcome: 'NO',
+      pmUsOutcome: 'YES',
+      kAsk: round4(1 - quotes.kalshi.yesBid),
+      pAsk: quotes.polymarketUs.yesAsk,
+      available: Math.min(quotes.kalshi.yesBidSize, quotes.polymarketUs.yesAskSize),
+      detectionNetEdgePct: 0,
+    },
+  ]
+
+  let best: MicroArbPlan | null = null
+
+  for (const c of candidates) {
+    const grossCost = round4(c.kAsk + c.pAsk)
+    if (grossCost >= 1) continue
+    const detCost =
+      grossCost +
+      kFee.costPerContract(c.kalshiOutcome, c.kAsk) +
+      pFee.costPerContract(c.pmUsOutcome, c.pAsk)
+    c.detectionNetEdgePct = round4(1 - detCost)
+    if (c.detectionNetEdgePct < minEdge) continue
+
+    for (let slip = maxSlip; slip >= 0; slip--) {
+      const kLimit = round2(Math.min(0.99, c.kAsk + slip / 100))
+      const pLimit = round2(Math.min(0.99, c.pAsk + slip / 100))
+      const contracts = Math.min(c.available, Math.floor(clip / Math.max(kLimit, pLimit)))
+      if (contracts < 1) continue
+
+      const kFeeTotal = feeForOrder(kFee, c.kalshiOutcome, kLimit, contracts)
+      const pFeeTotal = feeForOrder(pFee, c.pmUsOutcome, pLimit, contracts)
+      const spend = round4(contracts * (kLimit + pLimit))
+      const worstCostPerPair = round4(
+        kLimit + pLimit + (kFeeTotal + pFeeTotal) / contracts,
+      )
+      const worstEdge = round4(1 - worstCostPerPair)
+      if (worstEdge < minWorst - 1e-9) continue
+
+      const baseFeeTotal = feeForOrder(pBaseFee, c.pmUsOutcome, pLimit, contracts)
+      const kOrder: CreateOrderParams = {
+        ticker: quotes.kalshiTicker,
+        action: 'buy',
+        side: c.kalshiOutcome === 'YES' ? 'yes' : 'no',
+        type: 'limit',
+        count: contracts,
+        priceDollars: kLimit,
+        timeInForce: 'IOC',
+      }
+      const pYesSidePrice = c.pmUsOutcome === 'YES' ? pLimit : round2(1 - pLimit)
+      if (pYesSidePrice < 0.01 || pYesSidePrice > 0.99) continue
+      const pOrder: PmUsOrderPreviewRequest = {
+        marketSlug: quotes.pmUsSlug,
+        type: 'ORDER_TYPE_LIMIT',
+        price: { value: pYesSidePrice.toFixed(4), currency: 'USD' },
+        quantity: contracts,
+        tif: 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL',
+        intent: c.pmUsOutcome === 'YES' ? 'ORDER_INTENT_BUY_LONG' : 'ORDER_INTENT_BUY_SHORT',
+        manualOrderIndicator: 'MANUAL_ORDER_INDICATOR_AUTOMATIC',
+      }
+
+      const plan: MicroArbPlan = {
+        direction: c.direction,
+        contracts,
+        detectionCost: round4(detCost),
+        detectionNetEdgePct: c.detectionNetEdgePct,
+        worstCaseCostPerPair: worstCostPerPair,
+        worstCaseNetEdgePct: worstEdge,
+        worstCaseSpendUsd: spend,
+        worstCaseNetProfitUsd: round4(contracts * (1 - worstCostPerPair)),
+        postPromoBaseNetProfitUsd: round4(
+          contracts - spend - kFeeTotal - baseFeeTotal,
+        ),
+        kalshi: {
+          venue: 'kalshi',
+          outcome: c.kalshiOutcome,
+          contractLimitPrice: kLimit,
+          contracts,
+          worstCaseSpendUsd: round4(contracts * kLimit),
+          worstCaseFeeUsd: kFeeTotal,
+          order: kOrder,
+        },
+        polymarketUs: {
+          venue: 'polymarket_us',
+          outcome: c.pmUsOutcome,
+          contractLimitPrice: pLimit,
+          contracts,
+          worstCaseSpendUsd: round4(contracts * pLimit),
+          worstCaseFeeUsd: pFeeTotal,
+          order: pOrder,
+        },
+      }
+      if (!best || plan.detectionNetEdgePct > best.detectionNetEdgePct) best = plan
+      break
+    }
+  }
+
+  return best
+}
