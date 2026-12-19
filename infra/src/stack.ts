@@ -130,32 +130,6 @@ export class SpreadRadarStack extends Stack {
       description: 'SpreadRadar: Polymarket US pairs (1m idle, 10s live-game bursts)',
     })
 
-    // Temporary 1s Kalshi × PM US capture for TNF Dec 17 (self-gated 21:15Z Dec 17 -> 05:15Z Dec 18).
-    // Writes replayable us_tick JSONL under probes/tnf-1s/ticks/ only (no signals/alerts). Remove post-game.
-    const probeFn = new NodejsFunction(this, 'ProbeFn', {
-      ...shared,
-      timeout: Duration.seconds(58),
-      entry: path.join(HERE, '../../apps/ingest/src/tnf-probe-lambda.ts'),
-      environment: {
-        DATA_BUCKET: lake.bucketName,
-        PM_US_SECRET_ARN: pmUsSecret.secretArn,
-        PROBE_EVENT_KEY: 'NFL-SF-LAC-2026-12-17-K-US',
-        PROBE_START_AT: '2026-12-17T21:15:00Z',
-        PROBE_EXPIRES_AT: '2026-12-18T05:15:00Z',
-        SAMPLES_PER_INVOCATION: '50',
-        INTERVAL_MS: '1000',
-        LIVE_BUDGET_MS: '50000',
-      },
-    })
-    lake.grantReadWrite(probeFn)
-    pmUsSecret.grantRead(probeFn)
-
-    new Rule(this, 'ProbeSchedule', {
-      schedule: Schedule.rate(Duration.minutes(1)),
-      targets: [new LambdaFunction(probeFn)],
-      description: 'SpreadRadar: temporary 1s TNF capture probe (self-expires 2026-12-18T05:15Z)',
-    })
-
     // Alerter: one dissemination cycle per invocation (instant paid / delayed free).
     const alerterFn = new NodejsFunction(this, 'AlerterFn', {
       ...shared,

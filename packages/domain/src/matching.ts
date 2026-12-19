@@ -741,8 +741,10 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     notes:
       'Thursday Night Football. Kalshi 0.85/0.86 at audit; PM volume ~$41K, liquidity ~$110K. Note the ' +
       'zero-tail conditionId (unusual but genuine — CLOB book live-verified 2026-12-15). Tracked leg is the ' +
-      '49ers favorite (grind band).',
-    active: true,
+      '49ers favorite (grind band). RETIRED 2026-12-18: game final — 49ers won, SF YES settled $1.00 (Kalshi ' +
+      'close 2026-12-18T04:25:22Z). First single-leg paper trade: 10ct YES @ 0.81 filled 01:22Z, +$1.79 net. ' +
+      'PM Intl delisted post-game (404s).',
+    active: false,
   },
   {
     eventKey: 'NBA-NYK-NOP-2026-12-16',
@@ -767,8 +769,8 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'residual basis risk is edge-postponement/abandonment only (Kalshi 48h fair-price vs PM Fri 11:59pm ET ' +
         '50-50). PM event volume ~$320K at audit.',
     },
-    notes: 'Wednesday Dec 16 8:00pm ET (5:00pm PT) NBA. Tracked on PM Intl and PM US.',
-    active: true,
+    notes: 'Wednesday Dec 16 8:00pm ET (5:00pm PT) NBA. Tracked on PM Intl and PM US. RETIRED 2026-12-18: game final — Knicks won (NYK YES $1.00); PM Intl delisted post-game.',
+    active: false,
   },
   {
     eventKey: 'NBA-MIL-HOU-2026-12-16',
@@ -792,8 +794,8 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         '(unless outcome definitively determined under rules before abandonment). Win/OT semantics equivalent; ' +
         'residual basis risk edge-postponement/abandonment only. PM event volume ~$241K at audit.',
     },
-    notes: 'Wednesday Dec 16 8:30pm ET (5:30pm PT) NBA. Tracked on PM Intl and PM US.',
-    active: true,
+    notes: 'Wednesday Dec 16 8:30pm ET (5:30pm PT) NBA. Tracked on PM Intl and PM US. RETIRED 2026-12-18: game final — Rockets won (MIL YES $0.00); PM Intl delisted post-game.',
+    active: false,
   },
   {
     eventKey: 'NBA-LAL-MIN-2026-12-16',
@@ -817,8 +819,8 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         '(unless outcome definitively determined under rules before abandonment). Win/OT semantics equivalent; ' +
         'residual basis risk edge-postponement/abandonment only. Deepest NBA game tonight: PM event vol ~$672K.',
     },
-    notes: 'Wednesday Dec 16 9:30pm ET (6:30pm PT) marquee NBA game. Tracked on PM Intl and PM US.',
-    active: true,
+    notes: 'Wednesday Dec 16 9:30pm ET (6:30pm PT) marquee NBA game. Tracked on PM Intl and PM US. RETIRED 2026-12-18: game final — Lakers won (LAL YES $1.00); PM Intl delisted post-game.',
+    active: false,
   },
 ]
 
@@ -935,8 +937,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:50:00Z',
       notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["49ers","Chargers"] → YES = 49ers = Kalshi -SF. Not yet listed on PM Intl at audit time.`,
     },
-    notes: 'Thursday Night Football (Dec 17, 8:15pm ET). Exclusive to Kalshi × PM US until PM Intl lists it.',
-    active: true,
+    notes: 'Thursday Night Football (Dec 17, 8:15pm ET). Exclusive to Kalshi × PM US until PM Intl lists it. RETIRED 2026-12-18: game final — 49ers won (SF YES $1.00). 1s cloud probe captured 21,767 ticks (21:15Z→04:41Z); two-leg 500ms replay: 2 attempts, +$5.50 net (46.3% capture), +$4.72 post-promo.',
+    active: false,
   },
   {
     eventKey: 'NFL-SEA-PHI-2026-12-19-K-US',
@@ -1056,8 +1058,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:20:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Knicks","Pelicans"] → YES = Knicks = Kalshi -NYK. Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16NYKNOP-NYK.`,
     },
-    notes: 'Wednesday Dec 16 8:00pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl).',
-    active: true,
+    notes: 'Wednesday Dec 16 8:00pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl). RETIRED 2026-12-18: game final — Knicks won (NYK YES $1.00).',
+    active: false,
   },
   {
     eventKey: 'NBA-MIL-HOU-2026-12-16-K-US',
@@ -1075,8 +1077,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:20:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Bucks","Rockets"] → YES = Bucks = Kalshi -MIL (NOT -HOU). Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16MILHOU-MIL.`,
     },
-    notes: 'Wednesday Dec 16 8:30pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl).',
-    active: true,
+    notes: 'Wednesday Dec 16 8:30pm ET NBA, Kalshi × PM US leg (also paired vs PM Intl). RETIRED 2026-12-18: game final — Rockets won (MIL YES $0.00).',
+    active: false,
   },
   {
     eventKey: 'NBA-LAL-MIN-2026-12-16-K-US',
@@ -1094,8 +1096,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:20:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Slug outcomes ["Lakers","Timberwolves"] → YES = Lakers = Kalshi -LAL. Kalshi primary/secondary read verbatim on KXNBAGAME-26DEC16LALMIN-LAL.`,
     },
-    notes: 'Wednesday Dec 16 9:30pm ET marquee NBA game (PM Intl vol ~$672K), Kalshi × PM US leg.',
-    active: true,
+    notes: 'Wednesday Dec 16 9:30pm ET marquee NBA game (PM Intl vol ~$672K), Kalshi × PM US leg. RETIRED 2026-12-18: game final — Lakers won (LAL YES $1.00).',
+    active: false,
   },
   {
     eventKey: 'NHL-NYI-COL-2026-12-16-K-US',
@@ -1151,8 +1153,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:22:00Z',
       notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Kings","Penguins"] → YES = Kings = Kalshi -LA. Kalshi primary/secondary read verbatim on KXNHLGAME-26DEC17LAPIT-LA.`,
     },
-    notes: 'Thursday Dec 17 7:00pm ET (4:00pm PT) NHL, Kalshi × PM US.',
-    active: true,
+    notes: 'Thursday Dec 17 7:00pm ET (4:00pm PT) NHL, Kalshi × PM US. RETIRED 2026-12-18: game final — Kings won (LA YES $1.00).',
+    active: false,
   },
   {
     eventKey: 'NHL-DAL-EDM-2026-12-17-K-US',
@@ -1170,8 +1172,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:50:00Z',
       notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Stars","Oilers"] → YES = Stars = Kalshi -DAL (outcomes[0] is Stars; live poller guard caught initial -EDM label mismatch). Kalshi primary/secondary read verbatim on KXNHLGAME-26DEC17DALEDM-DAL.`,
     },
-    notes: 'Thursday Dec 17 8:00pm ET (5:00pm PT) NHL, Kalshi × PM US.',
-    active: true,
+    notes: 'Thursday Dec 17 8:00pm ET (5:00pm PT) NHL, Kalshi × PM US. RETIRED 2026-12-18: game final — Oilers won (DAL YES $0.00).',
+    active: false,
   },
 ]
 
