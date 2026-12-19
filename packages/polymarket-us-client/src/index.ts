@@ -22,6 +22,7 @@ export type {
   PmUsBookResponse,
   PmUsEvent,
   PmUsExecution,
+  PmUsGetOrderResponse,
   PmUsLeagueEventsResponse,
   PmUsMarket,
   PmUsMoney,
@@ -32,4 +33,5 @@ export type {
   PmUsOrderPreviewResponse,
   PmUsOrderResponse,
   PmUsPositionsResponse,
+  PmUsUserPosition,
 } from './types.js'

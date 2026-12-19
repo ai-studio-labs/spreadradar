@@ -3,9 +3,13 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline/promises'
+import { stdin as input, stdout as output } from 'node:process'
 import { CURATED_US_PAIRS } from '@spreadradar/domain'
 import {
   connectKalshiOrderbookSocket,
+  KalshiClient,
+  KALSHI_PROD_BASE_URL,
   type KalshiOrderbookSocketHandle,
   type KalshiYesTopOfBook,
 } from '@spreadradar/kalshi-client'
@@ -19,15 +23,28 @@ import {
 import type { NormalizedQuote } from '@spreadradar/domain'
 import { isActiveBookState, type PmUsWsEnvelope } from '@spreadradar/ingest'
 import { planMicroArb, MICRO_ARB_DEFAULT_CLIP_USD, type MicroArbPlan } from './plan.js'
+import {
+  executeMicroArbAttempt,
+  LocalMicroArbLiveLedger,
+  MICRO_ARB_MAX_ATTEMPTS_PER_SESSION,
+  MICRO_ARB_MAX_DAILY_LOSS_USD,
+  pmUsBuyingPowerUsd,
+  type MicroArbSessionState,
+} from './live.js'
 
 /**
- * Dual-WebSocket micro-arb SHADOW / PREVIEW runner (Kalshi × Polymarket US).
+ * Dual-WebSocket micro-arb runner (Kalshi × Polymarket US).
  *
- * Streams both venues' order books in real time and prints the exact IOC limit
- * orders `planMicroArb` would send when a net-of-fee gap opens. With `--preview`,
- * validates both legs against Polymarket US's NON-EXECUTING `/v1/order/preview`.
+ * Default is SHADOW mode: prints the exact IOC limit orders `planMicroArb` would
+ * send when a net-of-fee gap opens. With `--preview`, validates both legs against
+ * Polymarket US's NON-EXECUTING `/v1/order/preview`.
  *
- * v0.74 intentionally has NO live order-submission path: `--live` refuses to run.
+ * `--live` submits real bounded IOC orders ONLY when ALL of these hold:
+ *   1. `ARB_LIVE_ENABLED=true` in the environment.
+ *   2. Interactive TTY + typed confirmation (`LIVE $<clip>`).
+ *   3. Sufficient cash on BOTH venues (checked at startup and before each attempt).
+ *   4. `--max-attempts` in 1..3 (default 1), $15 daily loss cap, kill switch clear.
+ *
  * Usage:
  *   npx tsx apps/executor/src/micro-arb/runner.ts --event NFL-CHI-BUF-2026-12-19-K-US --duration 300 --preview
  *
@@ -44,6 +61,8 @@ interface RunnerArgs {
   priceProtectionCents: number
   cooldownMs: number
   preview: boolean
+  live: boolean
+  maxAttempts: number
 }
 
 function parseArgs(argv: string[]): RunnerArgs {
@@ -54,6 +73,8 @@ function parseArgs(argv: string[]): RunnerArgs {
     priceProtectionCents: 1,
     cooldownMs: 15_000,
     preview: false,
+    live: false,
+    maxAttempts: 1,
   }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -73,14 +94,13 @@ function parseArgs(argv: string[]): RunnerArgs {
     } else if (flag === '--cooldown-ms' && val) {
       args.cooldownMs = Number(val)
       i++
+    } else if (flag === '--max-attempts' && val) {
+      args.maxAttempts = Number(val)
+      i++
     } else if (flag === '--preview') {
       args.preview = true
     } else if (flag === '--live') {
-      console.error(
-        'REFUSED: --live is not armed in v0.74. Run shadow/--preview during a live game first, ' +
-          'fund both accounts, and review the shadow ledger with the operator before enabling live orders.',
-      )
-      process.exit(1)
+      args.live = true
     } else {
       throw new Error(`Unknown or incomplete argument: ${flag}`)
     }
@@ -88,6 +108,9 @@ function parseArgs(argv: string[]): RunnerArgs {
   if (!args.eventKey) throw new Error('--event <eventKey> is required')
   if (!(args.durationSec > 0) || !(args.cooldownMs >= 1000)) {
     throw new Error('--duration must be > 0 and --cooldown-ms must be >= 1000')
+  }
+  if (!Number.isInteger(args.maxAttempts) || args.maxAttempts < 1 || args.maxAttempts > MICRO_ARB_MAX_ATTEMPTS_PER_SESSION) {
+    throw new Error(`--max-attempts must be an integer in 1..${MICRO_ARB_MAX_ATTEMPTS_PER_SESSION}`)
   }
   return args
 }
@@ -138,10 +161,52 @@ async function main(): Promise<void> {
   if (!kalshiKeyId || !kalshiPrivateKeyPem) throw new Error('Set KALSHI_KEY_ID and KALSHI_PRIVATE_KEY_PEM')
 
   const pmUs = new PolymarketUsClient({ credentials: pmCreds })
+  const kalshi = new KalshiClient({
+    baseUrl: KALSHI_PROD_BASE_URL,
+    keyId: kalshiKeyId,
+    privateKeyPem: kalshiPrivateKeyPem,
+  })
   const kalshiTicker = entry.kalshiTicker
   const logDir = path.join(HERE, '../../logs')
   await mkdir(logDir, { recursive: true })
-  const logFile = path.join(logDir, `micro-arb-shadow-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`)
+  const logFile = path.join(
+    logDir,
+    `micro-arb-${args.live ? 'live' : 'shadow'}-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`,
+  )
+
+  let liveState: MicroArbSessionState | undefined
+  let liveLedger: LocalMicroArbLiveLedger | undefined
+  let liveInFlight = false
+  let stopRequested = false
+
+  if (args.live) {
+    if (process.env.ARB_LIVE_ENABLED !== 'true') {
+      console.error('REFUSED: --live requires ARB_LIVE_ENABLED=true in the environment.')
+      process.exit(1)
+    }
+    if (!input.isTTY || !output.isTTY) {
+      console.error('REFUSED: --live requires an interactive terminal for typed operator confirmation.')
+      process.exit(1)
+    }
+    const [kBal, pBal] = await Promise.all([kalshi.getBalance(), pmUs.getBalances()])
+    console.log(
+      `LIVE pre-flight balances: Kalshi $${kBal.balanceDollars.toFixed(2)} · ` +
+        `PM US buying power $${pmUsBuyingPowerUsd(pBal).toFixed(2)}`,
+    )
+    const rl = createInterface({ input, output })
+    const phrase = `LIVE $${args.clipUsd}`
+    const answer = await rl.question(
+      `Arm ${args.maxAttempts} live attempt(s) on ${entry.eventKey} ($${args.clipUsd}/leg, ` +
+        `$${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap)? Type "${phrase}" to confirm: `,
+    )
+    rl.close()
+    if (answer.trim() !== phrase) {
+      console.log('Aborted — confirmation did not match. ZERO live orders enabled.')
+      return
+    }
+    liveState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    liveLedger = new LocalMicroArbLiveLedger(logDir)
+  }
 
   let kalshiTop: KalshiYesTopOfBook | undefined
   let kalshiAsOf = ''
@@ -163,7 +228,7 @@ async function main(): Promise<void> {
   }
 
   const evaluate = (trigger: 'kalshi_ws' | 'pm_us_ws', recvTs: string): void => {
-    if (stopped || killed() || !kalshiTop || !pmQuote) return
+    if (stopped || stopRequested || killed() || !kalshiTop || !pmQuote) return
     if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
     updates += 1
     const kalshiLagMs = Date.parse(recvTs) - Date.parse(kalshiAsOf)
@@ -197,9 +262,49 @@ async function main(): Promise<void> {
     if (!plan) return
 
     const now = Date.now()
-    if (now - lastTicketAt < args.cooldownMs || previewInFlight) return
+    if (now - lastTicketAt < args.cooldownMs || previewInFlight || liveInFlight) return
     lastTicketAt = now
     tickets += 1
+
+    if (args.live && liveState && liveLedger) {
+      liveInFlight = true
+      console.log(`\n🎯 LIVE SIGNAL #${tickets} (${trigger}, kalshi age ${kalshiLagMs}ms)\n${fmtPlan(plan)}\n`)
+      record({ kind: 'live_signal', ticket: tickets, trigger, kalshiLagMs, plan })
+      void executeMicroArbAttempt(
+        { kalshi, polymarketUs: pmUs },
+        liveLedger,
+        plan,
+        liveState,
+        { maxAttemptsPerSession: args.maxAttempts, maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD },
+      )
+        .then((res) => {
+          console.log(
+            res.outcome === 'rejected'
+              ? `   ⏭ Live attempt skipped: ${res.reason}`
+              : `   ${res.outcome === 'hedged' ? '✅' : '⚠️'} Live result: ${res.outcome} · hedged=${res.hedgedContracts}ct · ` +
+                  `residual=${res.residualContracts}ct · P&L=$${res.attemptPnlUsd.toFixed(4)}` +
+                  `${res.reason ? ` · ${res.reason}` : ''}`,
+          )
+          record({ kind: 'live_result', ticket: tickets, result: res })
+          if (res.outcome === 'rejected') {
+            // e.g. deposit not arrived yet — back off before re-checking balances.
+            lastTicketAt = Date.now() + 45_000
+          } else if (liveState.halted || liveState.attemptsUsed >= args.maxAttempts) {
+            stopRequested = true
+          }
+        })
+        .catch((err) => {
+          liveState.halted = true
+          liveState.haltReason = err instanceof Error ? err.message : String(err)
+          stopRequested = true
+          console.error(`   ✗ Live attempt threw — session halted: ${liveState.haltReason}`)
+          record({ kind: 'live_error', ticket: tickets, error: liveState.haltReason })
+        })
+        .finally(() => {
+          liveInFlight = false
+        })
+      return
+    }
 
     console.log(`\n🎯 SHADOW ARB #${tickets} (${trigger}, kalshi age ${kalshiLagMs}ms)\n${fmtPlan(plan)}\n`)
     record({ kind: 'shadow_ticket', ticket: tickets, trigger, kalshiLagMs, plan })
@@ -307,10 +412,15 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `Micro-arb SHADOW mode (${args.preview ? 'WITH non-executing PM US previews' : 'local math only'}) — ` +
-      `${entry.eventKey} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · ${args.durationSec}s\n` +
-      `Logging to ${logFile}\n` +
-      `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
+    args.live
+      ? `Micro-arb LIVE mode (ARMED: max ${args.maxAttempts} attempt(s), $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
+          `${entry.eventKey} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · ${args.durationSec}s\n` +
+          `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
+          `Kill switch: touch KILL (or ARB_KILL=1).`
+      : `Micro-arb SHADOW mode (${args.preview ? 'WITH non-executing PM US previews' : 'local math only'}) — ` +
+          `${entry.eventKey} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · ${args.durationSec}s\n` +
+          `Logging to ${logFile}\n` +
+          `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
   )
   record({ kind: 'start', eventKey: entry.eventKey, args, sessionId: randomUUID() })
 
@@ -320,7 +430,8 @@ async function main(): Promise<void> {
   const statsTimer = setInterval(() => {
     console.log(
       `[stats] updates=${updates} tickets=${tickets} previews=${previews} bestGrossSeen=${(bestEdgeSeen * 100).toFixed(2)}% ` +
-        `k_connected=${kWsRef.current?.connected ?? false} pm_connected=${pmWsRef.current?.connected ?? false}`,
+        `k_connected=${kWsRef.current?.connected ?? false} pm_connected=${pmWsRef.current?.connected ?? false}` +
+        (liveState ? ` attempts=${liveState.attemptsUsed}/${args.maxAttempts} pnl=$${liveState.realizedPnlUsd.toFixed(4)}` : ''),
     )
   }, 15_000)
 
@@ -331,6 +442,10 @@ async function main(): Promise<void> {
     const timer = setInterval(() => {
       if (killed()) {
         console.log('\nKill switch tripped — stopping.')
+        clearInterval(timer)
+        resolve()
+      } else if (stopRequested && !liveInFlight) {
+        console.log('\nSession attempt/halt condition reached — stopping.')
         clearInterval(timer)
         resolve()
       }
@@ -345,11 +460,16 @@ async function main(): Promise<void> {
   clearInterval(statsTimer)
   pmWsRef.current?.close()
   kWsRef.current?.close()
-  record({ kind: 'stop', updates, tickets, previews, bestEdgeSeen })
-  console.log(`\nDone: ${updates} dual-WS updates, ${tickets} shadow tickets, ${previews} PM US previews, 0 live orders.`)
+  record({ kind: 'stop', updates, tickets, previews, bestEdgeSeen, liveState })
+  console.log(
+    args.live
+      ? `\nDone: ${updates} dual-WS updates, ${tickets} signals, ${liveState?.attemptsUsed ?? 0} live attempts, ` +
+          `session P&L $${(liveState?.realizedPnlUsd ?? 0).toFixed(4)}${liveState?.halted ? ` (halted: ${liveState.haltReason})` : ''}.`
+      : `\nDone: ${updates} dual-WS updates, ${tickets} shadow tickets, ${previews} PM US previews, 0 live orders.`,
+  )
 }
 
 main().catch((error) => {
-  console.error('micro-arb shadow runner failed:', error instanceof Error ? error.message : error)
+  console.error('micro-arb runner failed:', error instanceof Error ? error.message : error)
   process.exitCode = 1
 })

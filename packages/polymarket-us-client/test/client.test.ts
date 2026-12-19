@@ -138,4 +138,15 @@ describe('PolymarketUsClient host routing & auth', () => {
     expect(JSON.parse(calls[1]!.body!)).toEqual({})
     expect(JSON.parse(calls[2]!.body!)).toEqual({ slugs: ['aec-test'] })
   })
+
+  it('getOrder fetches a single order by ID for fill reconciliation', async () => {
+    const calls = mockFetchJson({
+      order: { id: 'ord-9', marketSlug: 'aec-nba-lal-den-2026-12-19', cumQuantity: 4, state: 'ORDER_STATE_FILLED' },
+    })
+    const client = new PolymarketUsClient({ credentials: CREDS })
+    const order = await client.getOrder('ord-9')
+    expect(order.cumQuantity).toBe(4)
+    expect(calls[0]!.url).toBe('https://api.polymarket.us/v1/order/ord-9')
+    await expect(new PolymarketUsClient().getOrder('ord-9')).rejects.toThrow(/credentials are required/)
+  })
 })

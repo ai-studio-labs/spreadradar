@@ -7,8 +7,10 @@ import type {
   PmUsBook,
   PmUsBookResponse,
   PmUsEvent,
+  PmUsGetOrderResponse,
   PmUsLeagueEventsResponse,
   PmUsOpenOrdersResponse,
+  PmUsOrder,
   PmUsOrderPreviewRequest,
   PmUsOrderPreviewResponse,
   PmUsOrderResponse,
@@ -118,6 +120,16 @@ export class PolymarketUsClient {
   async getOpenOrders(): Promise<PmUsOpenOrdersResponse> {
     this.requireCredentials()
     return this.fetchJson<PmUsOpenOrdersResponse>('GET', '/v1/orders/open')
+  }
+
+  /** Read-only single-order lookup for fill/timeout reconciliation (requires credentials). */
+  async getOrder(orderId: string): Promise<PmUsOrder> {
+    this.requireCredentials()
+    const response = await this.fetchJson<PmUsGetOrderResponse>(
+      'GET',
+      `/v1/order/${encodeURIComponent(orderId)}`,
+    )
+    return response.order
   }
 
   /**

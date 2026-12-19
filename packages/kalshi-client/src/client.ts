@@ -285,8 +285,12 @@ export class KalshiClient {
       ...this.authHeaders(method, pathWithQuery),
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
     }
+    // Never blind-retry order/cancel writes: a timed-out POST may have filled,
+    // and an immediate retry would surface a duplicate-client_order_id error
+    // that masks the real fill. Callers reconcile writes via listOrders/listFills.
+    const maxAttempts = method === 'GET' ? MAX_ATTEMPTS : 1
     let lastError: unknown
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         const response = await fetch(url, {
           method,

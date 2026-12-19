@@ -211,6 +211,30 @@ describe('portfolio endpoints', () => {
     expect(canceled).toMatchObject({ orderId: 'ord-123', reducedBy: 10 })
   })
 
+  it('createOrder NEVER auto-retries on HTTP 500 (caller reconciles by client_order_id)', async () => {
+    const client = new KalshiClient(creds())
+    const original = globalThis.fetch
+    const fetchMock = vi.fn(async () => new Response('upstream error', { status: 500 }))
+    globalThis.fetch = fetchMock as typeof fetch
+    try {
+      await expect(
+        client.createOrder({
+          ticker: 'KXFED-26DEC-T4.50',
+          action: 'buy',
+          side: 'yes',
+          type: 'limit',
+          count: 2,
+          priceDollars: 0.5,
+          clientOrderId: 'sr-no-retry-1',
+          timeInForce: 'IOC',
+        }),
+      ).rejects.toThrow(/500/)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
   it('portfolio methods refuse to run without credentials', async () => {
     const client = new KalshiClient({ baseUrl: KALSHI_DEMO_BASE_URL })
     await expect(client.getBalance()).rejects.toThrow('credentials required')

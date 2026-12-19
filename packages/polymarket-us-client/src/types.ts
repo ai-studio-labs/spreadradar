@@ -71,8 +71,22 @@ export interface PmUsBookResponse {
   marketData?: PmUsBook
 }
 
+export interface PmUsUserPosition {
+  netPosition: string
+  qtyBought: string
+  qtySold: string
+  cost?: PmUsMoney
+  realized?: PmUsMoney
+  bodPosition?: string
+  expired?: boolean
+  updateTime?: string
+  marketMetadata?: { slug?: string; title?: string; outcome?: string; eventSlug?: string }
+  [key: string]: unknown
+}
+
 export interface PmUsPositionsResponse {
-  positions?: Array<Record<string, unknown>>
+  /** Keyed by market slug per official SDK (`Record<slug, UserPosition>`). */
+  positions?: Record<string, PmUsUserPosition>
   availablePositions?: Array<Record<string, unknown>>
   nextCursor?: string
   eof?: boolean
@@ -149,8 +163,18 @@ export interface PmUsOpenOrdersResponse {
 export interface PmUsBalancesResponse {
   balances?: Array<{
     currency?: string
+    currentBalance?: number
+    buyingPower?: number
+    assetNotional?: number
+    assetAvailable?: number
+    openOrders?: number
+    unsettledFunds?: number
     balance?: PmUsMoney
     available?: PmUsMoney
     [key: string]: unknown
   }>
+}
+
+export interface PmUsGetOrderResponse {
+  order: PmUsOrder
 }
