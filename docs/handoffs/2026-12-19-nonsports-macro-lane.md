@@ -46,7 +46,18 @@ Added 3 verbatim-audited Jan 2027 FOMC pairs to `CURATED_US_PAIRS` (current uppe
   - Publishes to **`macro-scorecard.json`** (`EXECUTOR_UNIVERSE=macro npm run scorecard:publish`), never overwriting `scorecard.json`.
 - New launchd service **`com.spreadradar.macro-paper-executor`** (`scripts/launchd/com.spreadradar.macro-paper-executor.plist`), installed and running with $1,000 virtual cash on the 4 Jan 2027 FOMC pairs every 60s. Existing `com.spreadradar.paper-executor` ($1,001.79 equity) untouched.
 
-## 4. Next steps for non-sports
-1. **Audit PM US point-in-time crypto vs Kalshi `KXBTCD`/`KXBTC`:** compare `cpc-btc-above-day-*` / `btc-range-day-*` settlement source & 60s averaging window verbatim against Kalshi `KXBTCD-26DEC19*` / `KXBTC-26DEC19*`. If BRTI + window match, add crypto K×PM-US pairs for same-day non-sports two-leg scanning.
+## 4. Daily BTC 5pm ET ladder — audited & live (v0.76b)
+
+Verbatim primary-source audit confirmed **exact settlement equivalence** between Kalshi `KXBTCD-*` / `KXBTC-*` and PM US `btc-above-day-*` / `btc-range-day-*`:
+- **Index:** CF Benchmarks BRTI on both.
+- **Window & statistic:** 60 BRTI prices in the final minute before 5:00 PM ET, simple average rounded to cents.
+- **Above threshold:** Kalshi `T{X-0.01}` ("above X−0.01") ≡ PM US `{X}` ("at or above $X; exactly equal settles Yes").
+- **Range bracket:** Kalshi `B{L+125}` ($L–$(L+249.99)) ≡ PM US `{L}` ("between $L and $(L+249.99), inclusive of both bounds").
+- **Ticks:** Both 1¢ (`linear_cent` / `0.01`) — no sub-cent planner changes needed.
+
+Shipped `buildBtcDailyUsPairs(spec)` + **9 Dec 19 5pm ET pairs** (`aboveStrikes: [46500, 46750, 47000, 47250, 47500]`, `rangeStarts: [46500, 46750, 47000, 47250]`). ATM strikes carry 100K–237K 24h Kalshi volume; 12s local dual-WS smoke on `CRYPTO-BTC-ABOVE-47000-12-19-K-US` streamed **202 updates** (~17/sec) with clean mapping. CloudWatch verified **16 US pairs, 0 errors, ~2.0s warm duration**. ETH PM US books were wide/thin (50¢/73¢) — skipped. Only residual basis risk: Kalshi secondary omits explicit cent-rounding of the 60-tick mean (sub-cent tie only).
+
+## 5. Next steps for non-sports
+1. **Daily BTC rollover:** after today's 5pm ET settlement, PM US lists `btc-above-day-2026-12-20` / `btc-range-day-2026-12-20` (hourly watcher flags it). Verify Kalshi `KXBTCD-26DEC2017` / `KXBTC-26DEC2017` ATM strikes (currently `initialized`) and add Sunday's spec via `buildBtcDailyUsPairs`.
 2. **Curate Fed-adjacent macro pairs:** CPI (`KXCPI-*`), Powell/Fed-governor (`jerpowgov`), IPO (`openai`) if Kalshi lists equivalents with verbatim rule matches.
 3. **Before Jan 27, 2027 FOMC:** review macro paper-lane scorecard + K×PM-US FOMC spread history; decide whether to enable bounded live single-leg Kalshi macro or two-leg micro-arb on FOMC day.

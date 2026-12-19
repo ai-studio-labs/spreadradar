@@ -152,6 +152,27 @@ describe('CURATED_US_PAIRS', () => {
     expect(isUsPairPollable(active, new Date(Date.parse(active.closeTime) + 3600_000))).toBe(true)
     expect(isUsPairPollable(active, new Date(Date.parse(active.closeTime) + 57 * 3600_000))).toBe(false)
   })
+
+  it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
+    const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
+    expect(btc.length).toBe(9)
+    const above47k = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-19-K-US')!
+    expect(above47k).toMatchObject({
+      kalshiTicker: 'KXBTCD-26DEC1917-T46999.99',
+      kalshiSide: 'YES',
+      polymarketUsSlug: 'cpc-btc-above-day-2026-12-19-47000',
+      polymarketUsEventSlug: 'btc-above-day-2026-12-19',
+      polymarketUsLeague: 'crypto',
+      polymarketUsYesLabel: 'Yes',
+      closeTime: '2026-12-19T22:00:00Z',
+      active: true,
+    })
+    expect(above47k.resolutionAudit.audited).toBe(true)
+    expect(above47k.resolutionAudit.notes).toContain('BRTI')
+    const range = btc.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46750-12-19-K-US')!
+    expect(range.kalshiTicker).toBe('KXBTC-26DEC1917-B46875')
+    expect(range.polymarketUsSlug).toBe('cpc-btc-range-day-2026-12-19-46750')
+  })
 })
 
 describe('isLiveGameWindow', () => {

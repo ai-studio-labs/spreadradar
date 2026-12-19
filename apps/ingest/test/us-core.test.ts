@@ -57,16 +57,23 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
       },
     ],
     getEventBySlug: async (slug: string) => ({
-      id: 'fed-1',
+      id: slug.startsWith('btc-') ? 'btc-1' : 'fed-1',
       slug,
-      title: 'Fed Decision in January',
-      category: 'macro',
-      markets: ['hike25', 'nochng', 'hike50'].map((suffix) => ({
-        slug: `rdc-usfed-fomc-2027-01-27-${suffix}`,
-        question: 'Fed Decision in January',
-        category: 'macro',
-        outcomes: '["Yes","No"]',
-      })),
+      title: slug.startsWith('btc-') ? 'BTC Price at 5PM ET' : 'Fed Decision in January',
+      category: slug.startsWith('btc-') ? 'crypto' : 'macro',
+      markets: slug.startsWith('btc-')
+        ? CURATED_US_PAIRS.filter((e) => e.polymarketUsEventSlug === slug).map((e) => ({
+            slug: e.polymarketUsSlug,
+            question: 'BTC at 5PM ET',
+            category: 'crypto',
+            outcomes: '["Yes","No"]',
+          }))
+        : ['hike25', 'nochng', 'hike50'].map((suffix) => ({
+            slug: `rdc-usfed-fomc-2027-01-27-${suffix}`,
+            question: 'Fed Decision in January',
+            category: 'macro',
+            outcomes: '["Yes","No"]',
+          })),
     }),
     getMarketBook: async (slug: string) => ({
       marketSlug: slug,
