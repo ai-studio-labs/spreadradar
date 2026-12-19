@@ -22,7 +22,12 @@ import {
 } from '@spreadradar/polymarket-us-client'
 import type { NormalizedQuote } from '@spreadradar/domain'
 import { isActiveBookState, type PmUsWsEnvelope } from '@spreadradar/ingest'
-import { planMicroArb, MICRO_ARB_DEFAULT_CLIP_USD, type MicroArbPlan } from './plan.js'
+import {
+  bestGrossMicroArbEdge,
+  planMicroArb,
+  MICRO_ARB_DEFAULT_CLIP_USD,
+  type MicroArbPlan,
+} from './plan.js'
 import {
   executeMicroArbAttempt,
   LocalMicroArbLiveLedger,
@@ -256,9 +261,25 @@ async function main(): Promise<void> {
       { clipUsdPerLeg: args.clipUsd, priceProtectionCents: args.priceProtectionCents },
     )
 
-    const rawCost = kalshiTop.yesAsk + pmQuote.askPrice
-    const altCost = 1 - kalshiTop.yesBid + (1 - pmQuote.bidPrice)
-    bestEdgeSeen = Math.max(bestEdgeSeen, 1 - rawCost, 1 - altCost)
+    bestEdgeSeen = Math.max(
+      bestEdgeSeen,
+      bestGrossMicroArbEdge(
+        {
+          yesBid: kalshiTop.yesBid,
+          yesAsk: kalshiTop.yesAsk,
+          yesBidSize: kalshiTop.yesBidSize,
+          yesAskSize: kalshiTop.yesAskSize,
+          asOf: kalshiAsOf,
+        },
+        {
+          yesBid: pmQuote.bidPrice,
+          yesAsk: pmQuote.askPrice,
+          yesBidSize: pmQuote.bidSize,
+          yesAskSize: pmQuote.askSize,
+          asOf: pmQuote.asOf,
+        },
+      ),
+    )
     if (!plan) return
 
     const now = Date.now()

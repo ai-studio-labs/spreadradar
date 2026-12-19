@@ -82,6 +82,17 @@ function isUsableQuote(q: VenueYesQuote): boolean {
 }
 
 /**
+ * Best raw (pre-fee) complementary edge across both directions:
+ * YES_K + NO_P = yesAsk_K + (1 − yesBid_P), NO_K + YES_P = (1 − yesBid_K) + yesAsk_P.
+ * Never sums YES+YES or NO+NO (those are same-direction packages, not arbs).
+ */
+export function bestGrossMicroArbEdge(kalshi: VenueYesQuote, pmUs: VenueYesQuote): number {
+  const yesKNoP = kalshi.yesAsk + (1 - pmUs.yesBid)
+  const noKYesP = (1 - kalshi.yesBid) + pmUs.yesAsk
+  return Math.max(1 - yesKNoP, 1 - noKYesP)
+}
+
+/**
  * Pure micro-arb order planner for Kalshi × Polymarket US. Zero I/O.
  *
  * Both legs are IOC limits: detection contract ask + up to `priceProtectionCents`,

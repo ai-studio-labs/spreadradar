@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { planMicroArb, type MicroArbMarketQuotes } from '../src/micro-arb/plan.js'
+import {
+  bestGrossMicroArbEdge,
+  planMicroArb,
+  type MicroArbMarketQuotes,
+} from '../src/micro-arb/plan.js'
 
 function quotes(kalshiBid: number, kalshiAsk: number, pmBid: number, pmAsk: number): MicroArbMarketQuotes {
   return {
@@ -85,5 +89,16 @@ describe('planMicroArb', () => {
     const empty = quotes(0.47, 0.48, 0.53, 0.54)
     empty.polymarketUs.yesBidSize = 0
     expect(planMicroArb(empty)).toBeNull()
+  })
+
+  it('bestGrossMicroArbEdge measures complementary YES+NO cost, never YES+YES', () => {
+    // Efficient 0.39/0.40 book on both venues: complementary cost = 0.40 + (1 - 0.39) = 1.01 -> -1%.
+    // Summing YES+YES would falsely report 1 - (0.40 + 0.40) = +20%.
+    const q = quotes(0.39, 0.40, 0.39, 0.40)
+    expect(bestGrossMicroArbEdge(q.kalshi, q.polymarketUs)).toBeCloseTo(-0.01, 6)
+
+    // YES Kalshi @ 0.48 + NO PM US @ (1 - 0.53) = 0.47 -> +5% gross.
+    const edge = quotes(0.47, 0.48, 0.53, 0.54)
+    expect(bestGrossMicroArbEdge(edge.kalshi, edge.polymarketUs)).toBeCloseTo(0.05, 6)
   })
 })
