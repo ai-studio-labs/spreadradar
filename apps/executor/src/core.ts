@@ -23,6 +23,8 @@ export interface ExecutorDeps {
   entries?: CuratedPairEntry[]
   /** Minimum net edge per contract for the grind strategy, dollars. */
   minEdgeDollars?: number
+  /** Contract price band eligible for the grind (macro uses a wider band than sports). */
+  priceBand?: { min: number; max: number }
   /**
    * Refuse to trade on quotes older than this (ms, from their own asOf
    * timestamps) — the decision is only as fresh as its stalest input.
@@ -84,6 +86,7 @@ export async function runExecutorCycle(deps: ExecutorDeps): Promise<CycleSummary
       const intent = detectGrindIntent(quotes.pair, {
         feeModel: new KalshiPerContractFeeModel(),
         minEdgeDollars: deps.minEdgeDollars,
+        priceBand: deps.priceBand,
       })
       if (intent) {
         intents.push(intent)

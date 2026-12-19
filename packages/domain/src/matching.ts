@@ -107,6 +107,23 @@ export function isPairPollable(entry: CuratedPairEntry, now: Date = new Date()):
   return Date.parse(entry.closeTime) + PAIR_RETIREMENT_GRACE_MS > now.getTime()
 }
 
+export type ExecutorUniverse = 'all' | 'macro' | 'sports'
+
+const SPORTS_EVENT_PREFIX = /^(NFL|NBA|NHL|MLB|CBB|WCBB|CFB|NCAAF|NCAAB|UFC|BOXING|EPL|SOCCER)-/
+
+/** True for non-sports curated pairs (Fed/macro, politics, financials, crypto). */
+export function isNonSportsPair(entry: Pick<CuratedPairEntry, 'eventKey'>): boolean {
+  return !SPORTS_EVENT_PREFIX.test(entry.eventKey)
+}
+
+export function pairInUniverse(
+  entry: Pick<CuratedPairEntry, 'eventKey'>,
+  universe: ExecutorUniverse,
+): boolean {
+  if (universe === 'all') return true
+  return universe === 'macro' ? isNonSportsPair(entry) : !isNonSportsPair(entry)
+}
+
 export const CURATED_PAIRS: CuratedPairEntry[] = [
   {
     eventKey: 'FED-DEC-2026-HIKE50',
@@ -829,9 +846,11 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
  * either Kalshi or Polymarket International. Kept separate from CURATED_PAIRS
  * so the original Kalshi × PM Intl pipeline and executor stay untouched.
  *
- * PM US lists one binary instrument per `aec-*` slug quoting `outcomes[0]`
- * (YES) vs `outcomes[1]` (NO). `polymarketUsYesLabel` must equal `outcomes[0]`
- * verbatim — never assume away-team-first ordering.
+ * PM US lists one binary instrument per slug (`aec-*` sports, `rdc-*` rates,
+ * `cpc-*` crypto) quoting `outcomes[0]` (YES) vs `outcomes[1]` (NO).
+ * `polymarketUsYesLabel` must equal `outcomes[0]` verbatim — never assume
+ * team/side ordering. Non-sports entries set `polymarketUsEventSlug` so the
+ * poller fetches the event directly instead of a sports league listing.
  */
 export interface CuratedUsPairEntry {
   eventKey: string
@@ -843,11 +862,13 @@ export interface CuratedUsPairEntry {
   polymarketYesTokenId?: string
   polymarketYesLabel?: string
   polymarketUsSlug: string
-  polymarketUsLeague: 'nfl' | 'nba' | 'nhl'
+  polymarketUsLeague: 'nfl' | 'nba' | 'nhl' | 'macro' | 'crypto' | 'politics'
+  /** Non-sports parent event slug (e.g. 'usfed-fomc-2027-01-27'); bypasses league lookup. */
+  polymarketUsEventSlug?: string
   /** Must match `outcomes[0]` on the PM US market (the YES leg of the slug). */
   polymarketUsYesLabel: string
   resolutionSource: string
-  closeTime: string // ISO-8601 scheduled tip/kickoff
+  closeTime: string // ISO-8601 scheduled tip/kickoff (for FOMC: statement release time)
   resolutionAudit: ResolutionAudit
   notes: string
   active: boolean
@@ -889,6 +910,17 @@ const PM_US_NBA_AUDIT_NOTES =
   'NOT within 48 hours -> last fair market price; outcome sourced from relevant governing body (NBA). Exact ' +
   'win/OT/48h-postponement match. outcomes[0] verified on the live slug (PM US lists home team first on some ' +
   'slugs, e.g. Heat first in MIA-CHI). Fees: PM US leg priced at api_promo (0.02085 effective through Dec 31, 2026).'
+
+const PM_US_FOMC_AUDIT_NOTES =
+  'Both venues source the Federal Reserve (federalreserve.gov) for the Jan 26–27, 2027 FOMC target-range upper-bound change. ' +
+  'Kalshi KXFEDDECISION-27JAN secondary read verbatim: outcomes mutually exclusive; if the scheduled FOMC meeting is ' +
+  'canceled and does not occur on its scheduled date, "Fed maintains rate" (H0) resolves Yes and all others No. ' +
+  'PM US RDC wording read verbatim: non-standard changes smaller than the smallest option in the same direction round ' +
+  'to that smallest option; larger non-standard changes round to the nearest displayed option (halfway away from zero); ' +
+  'full terms at polymarketexchange.com/files/product-terms/RDC.pdf. Residual basis risk: hypothetical non-25bp increment ' +
+  '(e.g. +12.5bp rounds to +25bp YES on PM US while Kalshi mutually-exclusive grid resolves H25 No) and canceled-meeting ' +
+  'fallback under RDC.pdf. Standard 0/25/50bp outcomes match exactly. PM US fee profile: api_promo (0.02085 effective ' +
+  'through Dec 31, 2026).'
 
 const PM_US_NHL_AUDIT_NOTES =
   'Kalshi rules_primary + rules_secondary read verbatim: YES on team win (NHL games decide a winner via OT + ' +
@@ -1212,6 +1244,66 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     },
     notes: 'Thursday Dec 17 8:00pm ET (5:00pm PT) NHL, Kalshi × PM US. RETIRED 2026-12-18: game final — Oilers won (DAL YES $0.00).',
     active: false,
+  },
+  {
+    eventKey: 'FED-JAN-2027-HIKE25-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXFEDDECISION-27JAN-H25',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'rdc-usfed-fomc-2027-01-27-hike25',
+    polymarketUsLeague: 'macro',
+    polymarketUsEventSlug: 'usfed-fomc-2027-01-27',
+    polymarketUsYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement (Jan 26–27, 2027 meeting) — federalreserve.gov target range upper bound',
+    closeTime: '2027-01-27T19:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-19)',
+      auditedAt: '2026-12-19T19:50:00Z',
+      notes: `${PM_US_FOMC_AUDIT_NOTES} Exact +25bp bracket match on Jan 27, 2027 FOMC. Kalshi KXFEDDECISION-27JAN-H25 primary read verbatim: "If the Federal Reserve does a Hike of 25bps on January 27, 2027, then the market resolves to Yes." PM US rdc-usfed-fomc-2027-01-27-hike25 read verbatim: "increases the upper bound of the target federal funds rate by 25 basis points at the January 2027 FOMC meeting". Slug outcomes ["Yes","No"] → YES = +25bp hike on both. Books at audit: Kalshi 0.81/0.82 (~926K OI), PM US 0.82/0.83 (1¢ tick, MARKET_STATUS_OPEN).`,
+    },
+    notes: 'First non-sports Kalshi × PM US pair. Liquid Jan 2027 FOMC +25bp bracket; 10s burst window armed around Jan 27, 2027 2pm ET statement.',
+    active: true,
+  },
+  {
+    eventKey: 'FED-JAN-2027-NOCHANGE-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXFEDDECISION-27JAN-H0',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'rdc-usfed-fomc-2027-01-27-nochng',
+    polymarketUsLeague: 'macro',
+    polymarketUsEventSlug: 'usfed-fomc-2027-01-27',
+    polymarketUsYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement (Jan 26–27, 2027 meeting) — federalreserve.gov target range upper bound',
+    closeTime: '2027-01-27T19:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-19)',
+      auditedAt: '2026-12-19T19:50:00Z',
+      notes: `${PM_US_FOMC_AUDIT_NOTES} Exact 0bp (no change) bracket match. Kalshi KXFEDDECISION-27JAN-H0 primary read verbatim: "If the Federal Reserve does a Hike of 0bps on January 27, 2027, then the market resolves to Yes." PM US rdc-usfed-fomc-2027-01-27-nochng read verbatim: "does not change the upper bound of the target federal funds rate at the January 2027 FOMC meeting". Slug outcomes ["Yes","No"] → YES = unchanged on both. Books at audit: Kalshi 0.16/0.17 (~576K OI), PM US 0.15/0.16.`,
+    },
+    notes: 'Non-sports Kalshi × PM US pair: Jan 2027 FOMC no-change bracket (deep two-sided books on both US venues).',
+    active: true,
+  },
+  {
+    eventKey: 'FED-JAN-2027-HIKE50-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXFED-27JAN-T4.50',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'rdc-usfed-fomc-2027-01-27-hike50',
+    polymarketUsLeague: 'macro',
+    polymarketUsEventSlug: 'usfed-fomc-2027-01-27',
+    polymarketUsYesLabel: 'Yes',
+    resolutionSource: 'FOMC statement (Jan 26–27, 2027 meeting) — federalreserve.gov target range upper bound',
+    closeTime: '2027-01-27T19:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-19)',
+      auditedAt: '2026-12-19T19:50:00Z',
+      notes: `${PM_US_FOMC_AUDIT_NOTES} Upper-bound threshold equivalence verified from live ladder: pre-meeting upper bound is 4.25% (KXFED-27JAN-T4.25 at 0.82/0.84, T4.00 at 0.98/1.00, T4.50 at 0.02/0.03). A >=50bp hike lifts the upper bound to >=4.75% → Kalshi KXFED-27JAN-T4.50 ("greater than 4.50% following the Fed's Jan 27, 2027 meeting") = YES; a 25bp hike to 4.50% is NOT >4.50% → NO. Matches PM US rdc-usfed-fomc-2027-01-27-hike50 (rounds to nearest displayed option away from zero). Slug outcomes ["Yes","No"]. Books at audit: Kalshi 0.02/0.03, PM US 0.02/0.03.`,
+    },
+    notes: 'Non-sports Kalshi × PM US pair: Jan 2027 FOMC >=50bp upper-tail bracket (pre-meeting upper bound 4.25%).',
+    active: true,
   },
 ]
 

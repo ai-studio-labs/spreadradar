@@ -23,10 +23,15 @@ export interface PmUsEvent {
   id: string
   slug: string
   title: string
+  description?: string
   startTime?: string
   startDate?: string
   endDate?: string
   category?: string
+  active?: boolean
+  closed?: boolean
+  volume?: string | number
+  liquidity?: string | number
   markets?: PmUsMarket[]
 }
 

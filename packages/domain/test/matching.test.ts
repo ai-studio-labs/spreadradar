@@ -131,7 +131,7 @@ describe('CURATED_US_PAIRS', () => {
       expect(entry.resolutionAudit.audited, `${entry.eventKey} must be audited`).toBe(true)
       expect(entry.resolutionAudit.notes.length).toBeGreaterThan(50)
       expect(entry.resolutionAudit.auditor.length).toBeGreaterThan(0)
-      expect(entry.polymarketUsSlug).toMatch(/^aec-/)
+      expect(entry.polymarketUsSlug).toMatch(/^(aec|rdc|cpc)-/)
       expect(entry.polymarketUsYesLabel.length).toBeGreaterThan(0)
       expect(Number.isFinite(Date.parse(entry.closeTime))).toBe(true)
       expect(eventKeys.has(entry.eventKey), `${entry.eventKey} collides`).toBe(false)

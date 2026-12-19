@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { ExecutorUniverse } from '@spreadradar/domain'
 import { KALSHI_DEMO_BASE_URL, KALSHI_PROD_BASE_URL } from '@spreadradar/kalshi-client'
 import { DEFAULT_LIMITS, type RiskLimits } from './risk.js'
 
@@ -76,6 +77,12 @@ if (mode === 'live' && process.env.EXECUTOR_LIVE_ACK !== 'I_UNDERSTAND') {
   throw new Error("live mode requires EXECUTOR_LIVE_ACK=I_UNDERSTAND — read the risk limits first")
 }
 
+const universeRaw = process.env.EXECUTOR_UNIVERSE ?? 'all'
+if (universeRaw !== 'all' && universeRaw !== 'macro' && universeRaw !== 'sports') {
+  throw new Error(`EXECUTOR_UNIVERSE must be 'all', 'macro', or 'sports', got '${universeRaw}'`)
+}
+const universe = universeRaw as ExecutorUniverse
+
 const limits: RiskLimits = {
   maxContractsPerMarket: envNumber('MAX_CONTRACTS_PER_MARKET', DEFAULT_LIMITS.maxContractsPerMarket, {
     min: 1,
@@ -90,15 +97,29 @@ const limits: RiskLimits = {
   notionalPerTradeDollars: envNumber('NOTIONAL_PER_TRADE_USD', DEFAULT_LIMITS.notionalPerTradeDollars, { min: 1 }),
 }
 
+const priceBand = {
+  min: envNumber('EXECUTOR_PRICE_BAND_MIN', universe === 'macro' ? 0.02 : 0.6, { min: 0.01 }),
+  max: envNumber('EXECUTOR_PRICE_BAND_MAX', universe === 'macro' ? 0.98 : 0.95, { min: 0.02 }),
+}
+if (priceBand.min >= priceBand.max) {
+  throw new Error(`EXECUTOR_PRICE_BAND_MIN (${priceBand.min}) must be < EXECUTOR_PRICE_BAND_MAX (${priceBand.max})`)
+}
+
 export const config = {
   mode: mode as 'dry-run' | 'paper' | 'live',
+  /** 'all' (legacy), 'macro' (non-sports only, isolated data-macro ledger), or 'sports'. */
+  universe,
   /** Trading/data API host. Defaults to the DEMO environment — production requires an explicit override. */
   kalshiBaseUrl,
   kalshiKeyId: keyId,
   kalshiPrivateKeyPem: privateKeyPem,
-  dataDir: process.env.EXECUTOR_DATA_DIR ?? path.join(process.cwd(), 'data'),
+  dataDir:
+    process.env.EXECUTOR_DATA_DIR ??
+    path.join(process.cwd(), universe === 'all' ? 'data' : `data-${universe}`),
   intervalMs: envNumber('EXECUTOR_INTERVAL_MS', 60_000, { min: 5_000 }),
-  minEdgeDollars: envNumber('EXECUTOR_MIN_EDGE', 0.02, { min: 0 }),
+  minEdgeDollars: envNumber('EXECUTOR_MIN_EDGE', universe === 'macro' ? 0.015 : 0.02, { min: 0 }),
+  priceBand,
+  scorecardKey: universe === 'all' ? 'scorecard.json' : `${universe}-scorecard.json`,
   /** Refuse to trade on quotes older than this (ms). Always on (spec §2.4). */
   maxQuoteAgeMs: envNumber('MAX_QUOTE_AGE_MS', 90_000, { min: 5_000 }),
   paper: {

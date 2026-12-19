@@ -56,6 +56,18 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
         ],
       },
     ],
+    getEventBySlug: async (slug: string) => ({
+      id: 'fed-1',
+      slug,
+      title: 'Fed Decision in January',
+      category: 'macro',
+      markets: ['hike25', 'nochng', 'hike50'].map((suffix) => ({
+        slug: `rdc-usfed-fomc-2027-01-27-${suffix}`,
+        question: 'Fed Decision in January',
+        category: 'macro',
+        outcomes: '["Yes","No"]',
+      })),
+    }),
     getMarketBook: async (slug: string) => ({
       marketSlug: slug,
       bids: [{ px: { value: pmUsBid.toFixed(4) }, qty: pmUsBidQty }],
@@ -116,5 +128,23 @@ describe('runUsTickCycle', () => {
     expect(target.signal).toBeNull()
     expect(target.note).toMatch(/outcomes\[0\] mismatch/)
     expect(newSignals.find((s) => s.eventKey === activePair.eventKey)).toBeUndefined()
+  })
+
+  it('tracks non-sports FOMC pairs via getEventBySlug without calling sports league endpoints', async () => {
+    const deps = mockDeps(0.16, 0.10, 0.11)
+    let leagueCalls = 0
+    const origLeague = deps.polymarketUs.getLeagueEvents
+    deps.polymarketUs.getLeagueEvents = async (...args) => {
+      leagueCalls += 1
+      return origLeague(...args)
+    }
+    const { store } = memoryStore()
+    const { newSignals, records } = await runUsTickCycle(deps, store, FIXED_NOW)
+    const fed = newSignals.find((s) => s.eventKey === 'FED-JAN-2027-NOCHANGE-K-US')
+    expect(fed).toBeDefined()
+    expect(fed?.direction.cheapVenue).toBe('polymarket_us')
+    expect(fed?.direction.expensiveVenue).toBe('kalshi')
+    expect(records.find((r) => r.eventKey === 'FED-JAN-2027-HIKE25-K-US')?.signal).toBeDefined()
+    expect(leagueCalls).toBeGreaterThan(0)
   })
 })

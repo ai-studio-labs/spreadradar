@@ -3,6 +3,7 @@ import { CURATED_US_PAIRS, isLiveGameWindow, isUsPairPollable } from '@spreadrad
 import type { PolymarketUsCredentials } from '@spreadradar/polymarket-us-client'
 import { S3TickStore } from '@spreadradar/storage'
 import { formatUsTickLine, newUsTickDeps, runUsTickCycle, type UsTickDeps } from './us-core.js'
+import { checkPmUsNonSports } from './nonsports-core.js'
 
 /**
  * Polymarket US scanner Lambda, scheduled by EventBridge at rate(1 minute).
@@ -20,6 +21,7 @@ import { formatUsTickLine, newUsTickDeps, runUsTickCycle, type UsTickDeps } from
 
 let deps: UsTickDeps | null = null
 let store: S3TickStore | null = null
+let lastNonSportsScanHour = ''
 
 /** Loads PM US API credentials once per cold start; falls back to keyless public reads if absent. */
 async function maybePmUsCredentials(): Promise<PolymarketUsCredentials | undefined> {
@@ -93,6 +95,28 @@ export async function handler(): Promise<UsPollerResult> {
       const waitMs = Math.min(intervalMs, budgetMs - elapsed)
       if (waitMs <= 0) break
       await new Promise((resolve) => setTimeout(resolve, waitMs))
+    }
+  }
+
+  // Hourly PM US non-sports discovery (Fed/CPI/politics/crypto launch detector).
+  // Rides the existing 1-min Lambda at ~$0 extra cost; never blocks live-game bursts.
+  const hourKey = now.toISOString().slice(0, 13)
+  const elapsedMs = Date.now() - startedAt
+  if (hourKey !== lastNonSportsScanHour && elapsedMs < budgetMs - 10_000) {
+    lastNonSportsScanHour = hourKey
+    try {
+      const report = await checkPmUsNonSports(deps.polymarketUs, store)
+      console.log(
+        `pm-us non-sports watch: ${report.totalEventsScanned} scanned, ${report.sportsEvents} sports, ` +
+          `${report.inactiveNonSportsEvents} inactive non-sports, ${report.activeCount} active non-sports`,
+      )
+      if (report.activeCount > 0) {
+        console.log(
+          `PM US NON-SPORTS DETECTED: ${report.candidates.map((c) => `${c.slug} [${c.topics.join(',')}]`).join('; ')}`,
+        )
+      }
+    } catch (error) {
+      console.warn('pm-us non-sports watch failed (scanner unaffected):', error instanceof Error ? error.message : error)
     }
   }
 

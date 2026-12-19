@@ -3,7 +3,7 @@ import { S3Client } from '@aws-sdk/client-s3'
 import { config } from './config.js'
 import { LocalJsonlLedgerStore } from './ledger.js'
 import { PaperBroker } from './paper/broker.js'
-import { buildScorecard, publishScorecard, SCORECARD_SITE_KEY } from './scorecard-report.js'
+import { buildScorecard, publishScorecard } from './scorecard-report.js'
 
 /**
  * One-shot: build the paper scorecard and publish it next to the public
@@ -30,9 +30,9 @@ async function main(): Promise<void> {
     startingBalanceDollars: config.paper.startingBalanceDollars,
     orderTtlMs: config.paper.orderTtlMs,
   })
-  const card = await buildScorecard(broker, config.paper.startingBalanceDollars)
-  await publishScorecard(card, { client: new S3Client({}), bucket })
-  console.log(`published s3://${bucket}/${SCORECARD_SITE_KEY}`)
+  const card = await buildScorecard(broker, config.paper.startingBalanceDollars, config.universe)
+  await publishScorecard(card, { client: new S3Client({}), bucket, key: config.scorecardKey })
+  console.log(`published s3://${bucket}/${config.scorecardKey} (universe=${config.universe})`)
 }
 
 main().catch((error) => {

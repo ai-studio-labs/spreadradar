@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  SpreadRadar NON-SPORTS macro paper executor — user LaunchAgent.
+
+  Isolated from com.spreadradar.paper-executor:
+  - EXECUTOR_UNIVERSE=macro filters CURATED_PAIRS to non-sports pairs (Jan 2027 FOMC, etc.)
+  - dataDir defaults to apps/executor/data-macro (own append-only ledger + PaperBroker)
+  - wider price band [0.02, 0.98] + 1.5c min net edge (Fed tails sit outside 60-95c)
+  - publishes to macro-scorecard.json (never overwrites scorecard.json)
+
+  Source of truth: scripts/launchd/com.spreadradar.macro-paper-executor.plist
+  Install:   cp scripts/launchd/com.spreadradar.macro-paper-executor.plist ~/Library/LaunchAgents/
+             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.spreadradar.macro-paper-executor.plist
+  Restart:   npm run build && launchctl kickstart -k gui/$(id -u)/com.spreadradar.macro-paper-executor
+  Stop:      launchctl bootout gui/$(id -u)/com.spreadradar.macro-paper-executor
+  Logs:      apps/executor/logs/macro-launchd.{out,err}.log
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.spreadradar.macro-paper-executor</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/dana/.nvm/versions/node/v26.15.0/bin/node</string>
+    <string>dist/runner.js</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>EXECUTOR_MODE</key>
+    <string>paper</string>
+    <key>EXECUTOR_UNIVERSE</key>
+    <string>macro</string>
+    <key>PATH</key>
+    <string>/Users/dana/.nvm/versions/node/v26.15.0/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor/logs/macro-launchd.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar/apps/executor/logs/macro-launchd.err.log</string>
+</dict>
+</plist>

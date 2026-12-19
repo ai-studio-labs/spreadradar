@@ -129,6 +129,19 @@ export class S3TickStore implements TickStore {
     )
   }
 
+  /** Write a mutable JSON artifact (e.g. non-sports discovery report) under the store prefix. */
+  async writeJson(relativeKey: string, value: unknown): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: `${this.prefix}${relativeKey.replace(/^\/+/, '')}`,
+        Body: JSON.stringify(value, null, 2),
+        ContentType: 'application/json',
+        CacheControl: 'no-cache',
+      }),
+    )
+  }
+
   private signalKey(signalId: string): string {
     return `${this.prefix}signals/${signalId}.json`
   }

@@ -8,5 +8,6 @@ cdk.out/
 cdk.context.json
 .DS_Store
 data/
+data-*/
 logs/
 *.log

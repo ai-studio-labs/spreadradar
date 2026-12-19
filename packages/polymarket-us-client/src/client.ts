@@ -54,11 +54,60 @@ export class PolymarketUsClient {
    * /v1/markets/*, /v1/portfolio/*, and /v1/order/* live on api.polymarket.us.
    */
   private baseUrlFor(path: string): string {
-    if (path.startsWith('/v2/leagues/')) return PM_US_GATEWAY_BASE_URL
+    if (
+      path.startsWith('/v2/leagues/') ||
+      path.startsWith('/v1/events') ||
+      path.startsWith('/v1/search')
+    ) {
+      return PM_US_GATEWAY_BASE_URL
+    }
     if (this.credentials && (path.startsWith('/v1/portfolio/') || path.startsWith('/v1/order'))) {
       return PM_US_API_BASE_URL
     }
     return this.baseUrl
+  }
+
+  /** Fast keyless event+market search (~150ms) — used by the hourly non-sports watcher. */
+  async searchEvents(query: string, limit = 20): Promise<PmUsEvent[]> {
+    const response = await this.fetchJson<PmUsLeagueEventsResponse>(
+      'GET',
+      `/v1/search?query=${encodeURIComponent(query)}&limit=${limit}`,
+    )
+    return response.events ?? []
+  }
+
+  /** Keyless event+markets lookup by event slug (works for sports AND macro/crypto/politics). */
+  async getEventBySlug(slug: string): Promise<PmUsEvent> {
+    const response = await this.fetchJson<PmUsLeagueEventsResponse>(
+      'GET',
+      `/v1/events?slug=${encodeURIComponent(slug)}`,
+    )
+    const event = (response.events ?? []).find((e) => e.slug === slug) ?? response.events?.[0]
+    if (!event) throw new Error(`Polymarket US event not found for slug: ${slug}`)
+    return event
+  }
+
+  /** Public paginated event discovery across ALL categories (defaults to non-closed events). */
+  async listEvents(params: { limit?: number; maxPages?: number; closed?: boolean } = {}): Promise<PmUsEvent[]> {
+    const limit = params.limit ?? LEAGUE_EVENTS_PAGE_SIZE
+    const maxPages = params.maxPages ?? 40
+    const closedFilter = params.closed === undefined ? '&closed=false' : `&closed=${params.closed}`
+    const events: PmUsEvent[] = []
+    const seen = new Set<string>()
+    for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+      const response = await this.fetchJson<PmUsLeagueEventsResponse>(
+        'GET',
+        `/v1/events?limit=${limit}&offset=${pageIdx * limit}${closedFilter}`,
+      )
+      const page = response.events ?? []
+      for (const event of page) {
+        if (seen.has(event.slug)) continue
+        seen.add(event.slug)
+        events.push(event)
+      }
+      if (page.length < limit) break
+    }
+    return events
   }
 
   async getLeagueEvents(leagueSlug: 'nfl' | 'nba' | 'nhl' | string): Promise<PmUsEvent[]> {

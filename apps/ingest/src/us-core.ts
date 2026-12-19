@@ -212,16 +212,31 @@ async function cachedPmIntlMarket(entry: CuratedUsPairEntry, deps: UsTickDeps): 
   return market
 }
 
-async function cachedPmUsEvents(entry: CuratedUsPairEntry, deps: UsTickDeps): Promise<PmUsEvent[]> {
-  const cached = deps.pmUsEventCache.get(entry.polymarketUsLeague)
-  if (cached && Date.now() - cached.fetchedAt < METADATA_CACHE_TTL_MS) return cached.events
-  const events = await deps.polymarketUs.getLeagueEvents(entry.polymarketUsLeague)
-  deps.pmUsEventCache.set(entry.polymarketUsLeague, { events, fetchedAt: Date.now() })
-  return events
-}
-
 async function cachedPmUsEvent(entry: CuratedUsPairEntry, deps: UsTickDeps): Promise<PmUsEvent> {
-  const events = await cachedPmUsEvents(entry, deps)
+  if (entry.polymarketUsEventSlug) {
+    const cacheKey = `slug:${entry.polymarketUsEventSlug}`
+    const cached = deps.pmUsEventCache.get(cacheKey)
+    if (cached && Date.now() - cached.fetchedAt < METADATA_CACHE_TTL_MS) {
+      const hit = cached.events.find((e) => e.markets?.some((m) => m.slug === entry.polymarketUsSlug))
+      if (hit) return hit
+    }
+    const event = await deps.polymarketUs.getEventBySlug(entry.polymarketUsEventSlug)
+    deps.pmUsEventCache.set(cacheKey, { events: [event], fetchedAt: Date.now() })
+    if (!event.markets?.some((m) => m.slug === entry.polymarketUsSlug)) {
+      throw new Error(`PM US market ${entry.polymarketUsSlug} not found in event ${entry.polymarketUsEventSlug}`)
+    }
+    return event
+  }
+
+  const cacheKey = `league:${entry.polymarketUsLeague}`
+  const cached = deps.pmUsEventCache.get(cacheKey)
+  const events =
+    cached && Date.now() - cached.fetchedAt < METADATA_CACHE_TTL_MS
+      ? cached.events
+      : await deps.polymarketUs.getLeagueEvents(entry.polymarketUsLeague)
+  if (!cached || Date.now() - cached.fetchedAt >= METADATA_CACHE_TTL_MS) {
+    deps.pmUsEventCache.set(cacheKey, { events, fetchedAt: Date.now() })
+  }
   const event = events.find((e) => e.markets?.some((m) => m.slug === entry.polymarketUsSlug))
   if (!event) throw new Error(`PM US event not found for slug: ${entry.polymarketUsSlug}`)
   return event

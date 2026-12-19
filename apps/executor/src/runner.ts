@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { CURATED_PAIRS, pairInUniverse } from '@spreadradar/domain'
 import { fetchPairQuotes, newTickDeps } from '@spreadradar/ingest'
 import { KalshiClient, KALSHI_PROD_BASE_URL } from '@spreadradar/kalshi-client'
 import { config } from './config.js'
@@ -131,7 +132,9 @@ async function settlePaperMarkets(): Promise<void> {
 
 async function printScorecard(): Promise<void> {
   if (!broker) throw new Error('--scorecard requires EXECUTOR_MODE=paper')
-  console.log(JSON.stringify(await buildScorecard(broker, config.paper.startingBalanceDollars), null, 2))
+  console.log(
+    JSON.stringify(await buildScorecard(broker, config.paper.startingBalanceDollars, config.universe), null, 2),
+  )
 }
 
 async function cycle(): Promise<void> {
@@ -141,6 +144,8 @@ async function cycle(): Promise<void> {
     sink,
     limits: config.limits,
     minEdgeDollars: config.minEdgeDollars,
+    priceBand: config.priceBand,
+    entries: CURATED_PAIRS.filter((entry) => pairInUniverse(entry, config.universe)),
     maxQuoteAgeMs: config.maxQuoteAgeMs,
     fetchQuotes: (entry) => fetchPairQuotes(entry, tickDeps),
     fetchPortfolio:
@@ -158,7 +163,9 @@ async function cycle(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(`SpreadRadar executor — mode=${config.mode} base=${config.kalshiBaseUrl} data=${config.dataDir}`)
+  console.log(
+    `SpreadRadar executor — mode=${config.mode} universe=${config.universe} base=${config.kalshiBaseUrl} data=${config.dataDir}`,
+  )
   if (config.scorecard) {
     await printScorecard()
     return

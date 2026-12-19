@@ -28,12 +28,20 @@ export {
   CURATED_US_PAIRS,
   isLiveGameWindow,
   isMatchCandidate,
+  isNonSportsPair,
   isPairPollable,
   isUsPairPollable,
   LIVE_WINDOW_DURATION_MS,
   LIVE_WINDOW_PRE_START_MS,
   MATCH_THRESHOLD,
+  pairInUniverse,
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
 } from './matching.js'
-export type { CandidateMeta, CuratedPairEntry, CuratedUsPairEntry, MatchScore } from './matching.js'
+export type {
+  CandidateMeta,
+  CuratedPairEntry,
+  CuratedUsPairEntry,
+  ExecutorUniverse,
+  MatchScore,
+} from './matching.js'
