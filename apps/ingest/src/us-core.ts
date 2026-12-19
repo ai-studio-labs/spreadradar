@@ -48,8 +48,12 @@ export interface UsTickCycleResult {
   newSignals: ArbSignal[]
 }
 
-export async function runUsTickCycle(deps: UsTickDeps, store: TickStore): Promise<UsTickCycleResult> {
-  const activePairs = CURATED_US_PAIRS.filter((entry) => isUsPairPollable(entry))
+export async function runUsTickCycle(
+  deps: UsTickDeps,
+  store: TickStore,
+  now: Date = new Date(),
+): Promise<UsTickCycleResult> {
+  const activePairs = CURATED_US_PAIRS.filter((entry) => isUsPairPollable(entry, now))
   // PM US rate-limits (429) aggressive parallel bursts; keep concurrency at 2 with a small stagger.
   const records: UsTickRecord[] = new Array(activePairs.length)
   let nextIndex = 0

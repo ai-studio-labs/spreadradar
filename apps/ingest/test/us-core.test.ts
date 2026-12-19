@@ -6,7 +6,8 @@ import type { PolymarketUsClient } from '@spreadradar/polymarket-us-client'
 import type { AnyTickRecord, StoredSignal, TickStore } from '@spreadradar/storage'
 import { runUsTickCycle, type UsTickDeps } from '../src/us-core.js'
 
-const activePair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NBA-LAL-MIN-2026-12-16-K-US')!
+const activePair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-CHI-BUF-2026-12-19-K-US')!
+const FIXED_NOW = new Date('2026-12-19T02:00:00Z')
 
 function memoryStore() {
   const ticks: AnyTickRecord[] = []
@@ -31,8 +32,8 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
   const kalshi = {
     getMarket: async (ticker: string) => ({
       ticker,
-      title: 'Lakers at Timberwolves',
-      close_time: '2026-12-20T02:30:00Z',
+      title: 'Bears at Bills',
+      close_time: '2026-12-20T01:20:00Z',
       yes_bid_dollars: (kalshiYesAsk - 0.01).toFixed(4),
       yes_ask_dollars: kalshiYesAsk.toFixed(4),
       yes_bid_size_fp: '2000.00',
@@ -44,13 +45,13 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
     getLeagueEvents: async () => [
       {
         id: '1',
-        slug: 'nba-lal-min-2026-12-16',
-        title: 'Lakers vs Timberwolves',
+        slug: 'nfl-chi-buf-2026-12-19',
+        title: 'Bears vs Bills',
         markets: [
           {
-            slug: 'aec-nba-lal-min-2026-12-16',
-            question: 'Lakers vs Timberwolves',
-            outcomes: '["Lakers","Timberwolves"]',
+            slug: 'aec-nfl-chi-buf-2026-12-19',
+            question: 'Bears vs Bills',
+            outcomes: '["Bears","Bills"]',
           },
         ],
       },
@@ -75,7 +76,7 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
 describe('runUsTickCycle', () => {
   it('persists PM US top-of-book depth from /book and skips non-US pairs cleanly', async () => {
     const { store } = memoryStore()
-    const { records, newSignals } = await runUsTickCycle(mockDeps(0.3, 0.29, 0.3), store)
+    const { records, newSignals } = await runUsTickCycle(mockDeps(0.3, 0.29, 0.3), store, FIXED_NOW)
     expect(newSignals).toHaveLength(0)
     const target = records.find((r) => r.eventKey === activePair.eventKey)!
     expect(target.type).toBe('us_tick')
@@ -87,7 +88,7 @@ describe('runUsTickCycle', () => {
     // YES Kalshi @ 0.30 + NO PM US @ (1 - 0.65) = 0.35 -> gross 0.65.
     // Kalshi fee ~0.0147 + PM US promo fee 0.02085*0.35*0.65 ~0.00474 -> net ~0.6695 -> ~33% net edge.
     const { store } = memoryStore()
-    const { newSignals } = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '1500'), store)
+    const { newSignals } = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '1500'), store, FIXED_NOW)
     const signal = newSignals.find((s) => s.eventKey === activePair.eventKey)
     expect(signal).toBeDefined()
     expect(signal?.direction.cheapVenue).toBe('kalshi')
@@ -96,7 +97,7 @@ describe('runUsTickCycle', () => {
     expect(signal?.netEdgePct).toBeGreaterThan(0.3)
 
     // When PM US bid depth is thinner (400 ct), the package caps at 400.
-    const thin = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '400'), memoryStore().store)
+    const thin = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '400'), memoryStore().store, FIXED_NOW)
     expect(thin.newSignals.find((s) => s.eventKey === activePair.eventKey)?.maxContracts).toBe(400)
   })
 
@@ -105,12 +106,12 @@ describe('runUsTickCycle', () => {
     deps.polymarketUs.getLeagueEvents = async () => [
       {
         id: '1',
-        slug: 'nba-lal-min-2026-12-16',
-        markets: [{ slug: 'aec-nba-lal-min-2026-12-16', outcomes: '["Timberwolves","Lakers"]' }],
+        slug: 'nfl-chi-buf-2026-12-19',
+        markets: [{ slug: 'aec-nfl-chi-buf-2026-12-19', outcomes: '["Bills","Bears"]' }],
       },
     ]
     const { store } = memoryStore()
-    const { records, newSignals } = await runUsTickCycle(deps, store)
+    const { records, newSignals } = await runUsTickCycle(deps, store, FIXED_NOW)
     const target = records.find((r) => r.eventKey === activePair.eventKey)!
     expect(target.signal).toBeNull()
     expect(target.note).toMatch(/outcomes\[0\] mismatch/)

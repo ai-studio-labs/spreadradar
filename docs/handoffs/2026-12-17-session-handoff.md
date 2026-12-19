@@ -54,9 +54,13 @@
 
 ---
 
-## 5. Immediate runbook — tonight, Thu Dec 17 at 9:45 PM PT
+## 5. Post-TNF runbook — ✅ COMPLETED (see `docs/handoffs/2026-12-17-post-tnf-1s-replay.md`)
 
-One-shot cron **`01MA2K6PG7F9X26ZK33P4GEF0Y`** fires at 9:45 PM PT (only while this session is alive; if a new session starts instead, run these steps manually):
+**Result summary:** 21,767 1s ticks (11,702 pre-game / 0 signals; 10,065 in-game / 2 episodes, max 5.58% net). Two-leg $100 replay: **+$5.50 net (1¢, 46.3% capture)** / **+$6.64 net (0¢, 54.9% capture)**, +$4.72 / +$5.85 at post-promo standard fees. Single-leg paper broker won its first trade (+$1.79 net on 10ct SF YES) and published `scorecard.json`. X alerter fired 1 first-edge tweet + 1 recap. Next: Sunday Dec 20 NFL slate curation + competitive-game pair weighting.
+
+<details><summary>Original runbook (archived for reference)</summary>
+
+One-shot cron fired at 9:45 PM PT:
 
 1. **Confirm game final on Kalshi** (`KXNFLGAME-26DEC17SFLAC-SF`) and `ProbeFn` window ended (`05:15Z` / 9:15 PM PT).
 2. **Sync cloud 1s ticks to an isolated dir:**
@@ -76,11 +80,13 @@ One-shot cron **`01MA2K6PG7F9X26ZK33P4GEF0Y`** fires at 9:45 PM PT (only while t
 6. **Retire finished pairs (`active: false` + RETIRED note):** in `CURATED_US_PAIRS`: `NFL-SF-LAC-2026-12-17-K-US`, `NHL-LA-PIT-2026-12-17-K-US`, `NHL-DAL-EDM-2026-12-17-K-US`, plus expired Wednesday NBA pairs (`NYK-NOP`, `MIL-HOU`, `LAL-MIN`); in `CURATED_PAIRS`: `NFL-SF-LAC-2026-12-17`, `NFL-LA-PIT-2026-12-17`, `NHL-DAL-EDM-2026-12-17` (check exact keys with `grep`), and Wednesday's 3 NBA pairs (currently spamming PM-Intl 404s in the daemon). Rebuild + `launchctl kickstart -k gui/$(id -u)/com.spreadradar.paper-executor`.
 7. **Verify + ship:** `npm run build && npm run typecheck && npm test` + offline `cdk synth`; explicit-path `git add` + commit as Calder + push.
 
+</details>
+
 ---
 
 ## 6. Scheduled jobs (crons)
 
-- `01MA2K6PG7F9X26ZK33P4GEF0Y` — **Thu Dec 17, 9:45 PM PT (one-shot):** post-TNF workflow above. (Crons only fire while the creating session is alive and idle.)
+- ~~`01MA3NRYVPDAR8C068CASA54HW`~~ — **spent** (post-TNF workflow completed Dec 17, 9:45 PM PT).
 - `01M9V6PY8B21S4XB97JS1HK2HN` — **Wednesdays 8:47 AM PT (recurring):** weekly NFL/NBA slate refresh (pair discovery + verbatim audits).
 - `01M9F5G54VCCVZX6A0T7E1NVAV` — **Wednesdays 9:23 AM PT (recurring):** Polymarket-NHL watch. Both recurring crons are session-bound and auto-expire after 7 days — recreate in a new session if still wanted.
 
@@ -88,7 +94,7 @@ One-shot cron **`01MA2K6PG7F9X26ZK33P4GEF0Y`** fires at 9:45 PM PT (only while t
 
 ## 7. Prioritized backlog
 
-1. **Post-TNF analysis & cleanup (tonight):** runbook in §5; publish a short TNF note if 1s results add new information beyond the NBA study.
+1. ~~**Post-TNF analysis & cleanup:**~~ ✅ **Done** (`docs/handoffs/2026-12-17-post-tnf-1s-replay.md`). Next pair ops: flip `NHL-NYI-COL-2026-12-16-K-US` and `NHL-SJ-VGK-2026-12-16-K-US` to `active: false` (already aged out of polling) and curate the Sunday Dec 20 NFL slate with verbatim audits, weighting competitive games (TNF blowout produced only 2 episodes vs 37 in Spurs–Cavs).
 2. **Pair expansion into untapped PM US leagues (Lever #5):** `gateway.polymarket.us/v2/sports` shows `cfb` bowls (8,680 mkts — started Dec 18), `cbb` (2,220 mkts / 457 events), `ufc` (160 / 31), `boxing` (161 / 24). Add league mappings + verbatim rule audits (note soccer 3-way draw markets need mutually-exclusive/complete-set handling, not binary YES+NO).
 3. **Maker-first entry model in two-leg simulator (Lever #3):** PM US maker = **0 fees** (promo taker Θ=0.02085; standard taker Θ=0.0695 after **Dec 31 promo cliff**); Kalshi maker = 0.0175 vs 0.07 taker. Model resting PM US limit + Kalshi IOC hedge; post-promo replay on Spurs–Cavs showed 52 episodes ≥1.5% net (PM-maker/K-taker) and 82 (both-maker) vs 24 both-taker.
 4. **Calder GitHub account & open-source reputation (agreed with operator Dec 17):**
