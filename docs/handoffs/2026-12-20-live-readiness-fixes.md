@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20 (Sunday)
 **Author:** Calder (ZCode executor session — took over from the Kimi Code sessions, which stopped 2026-12-19 at 12:11 PM PT, right after the v0.76b commit)
-**Status:** Both operator accounts are funded and proven tradable. The live executor is hardened against five defects that real orders exposed. The Dec 20 and Dec 21 BTC ladders are loaded. **Zero live arbitrage orders have been placed.** The operator gave the go on 2026-12-20 to commit, push and deploy this revision.
+**Status:** Both operator accounts are funded and proven tradable. The live executor is hardened against five defects that real orders exposed. The Dec 20 and Dec 21 BTC ladders are loaded. **Zero live arbitrage orders have been placed.** The operator gave the go on 2026-12-20 to commit, push and deploy this revision — done: pushed, CI green, deployed 1:49:57 PM PT and verified (§6). The Dec 20 rehearsal found tradable gaps lasting ≤ 0.13 s (§6).
 
 ---
 
@@ -10,7 +10,8 @@
 
 - **Real-money trading is non-sports only.** Sports pairs are scanned, alerted and shadow-tested, never traded with real money. The runner now refuses `--live` on any `nfl`/`nba`/`nhl` pair.
 - Authorized today: start work; **one** tiny (~$1) Polymarket US test order; a Kalshi demo (fake-money) order check.
-- Still the operator's call: commit/push, cloud deploy, and the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
+- The operator then asked to deploy ("why wouldn't we deploy?"), taken as the go for commit, push and cloud deploy of this revision (done, §6). Cloud deploys are not standing authorisation.
+- Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
 
 ## 2. State inherited from the Kimi sessions
 
@@ -73,7 +74,41 @@ Demo note: only ~98 of ~3,000 demo markets have two-sided books; page with `stat
 
 ## 6. Zero-order rehearsal on the Dec 20 BTC ladder
 
-RESULTS_PLACEHOLDER
+**Run:** 12:56:37 → 1:59:38 PM PT (63 min). Six shadow watchers (`runner.ts --event CRYPTO-BTC-<strike>-12-20-K-US --duration 3780 --clip 5 --preview`), one per strike, started **before** the §5 fixes — so they screened on the promo fee. No order was sent: every ticket was a non-executing PM US preview. Three dual-WS recorders ran 1:34:19 → ~1:55 PM PT. Both feeds stayed connected throughout. Logs: `apps/executor/logs/micro-arb-shadow-2026-12-20T20-56-37-*.jsonl`, `logs/rehearsal/*.out`; recordings `data/ws-ticks/pm-us-ws-2026-12-20T21-34-18-{977,982}Z.jsonl` (two recorders shared `…977Z`; lines carry `eventKey`).
+
+| Strike | Book updates | Tickets | Previews | Best gross seen |
+|---|---|---|---|---|
+| Above 46,500 | 290,943 | 2 | 2 accepted, 0 rejected | 11% |
+| Above 46,750 | 157,780 | 0 | — | 2% |
+| Above 47,000 | 29,246 | 0 | — | 0% |
+| Range 46,250–46,500 | 98,578 | 0 | — | 2% |
+| Range 46,500–46,750 | 87,000 | 1 | 1 accepted | 19% |
+| Range 46,750–47,000 | 49,180 | 0 | — | 3% |
+
+**Replay.** The recordings were fed tick by tick through the fixed planner as the runner now runs it ($5 clip, 1¢ protection requested, `api_standard`, NO-buy cap = $9.05 buying power):
+
+| Recording | Usable ticks | Max gross | Ticks with gross ≥ 4% | Gross episodes ≥ 4% | Plan ticks: promo → standard |
+|---|---|---|---|---|---|
+| Above 46,500 | 118,892 | 9% | 0.2% | 2, longest 0.3 s | 425 → 367 |
+| Above 46,750 | 18,091 | 0% | 0% | 0 | 0 → 0 |
+| Range 46,500–46,750 | 34,986 | 19% | 0.0% | 1, one tick | 1 → 1 |
+
+Every tradable episode at the standard fee (consecutive plan ticks grouped; "gone" = the first later tick with no plan):
+
+| Time (PT) | Strike | Direction | Contracts | Detection | Worst case | Lasted |
+|---|---|---|---|---|---|---|
+| 1:37:35.324–.453 | Above 46,500 | YES Kalshi / NO PM US | 6 | 2.04% | 1.83% → +$0.11 | 0.13 s |
+| 1:37:47.643 | Range 46,500–46,750 | YES Kalshi / NO PM US | 1 | 15.64% | 13.00% → +$0.13 | one tick, gone 4 ms later |
+| 1:37:48.792–.798 | Above 46,500 | NO Kalshi / YES PM US | 8 | 2.64% | 0.50% → +$0.04 | 6 ms |
+| 1:37:49.056–.057 | Above 46,500 | YES Kalshi / NO PM US | 5 | 6.25% | 4.00% → +$0.20 | 1 ms |
+
+**What it says.**
+- Gaps appear when BTC crosses a strike and vanish on the next book update: all four episodes sit inside 14 seconds (1:37:35–1:37:49 PM), none lasted longer than 0.13 s, and the best price held 1–8 contracts. The other five strikes produced nothing tradable in an hour.
+- At the standard fee the planner drops price protection on these quotes (a 1¢ allowance fails the worst-case minimum), so a live order would sit exactly at the asking price. An IOC that arrives after the quote has moved cancels unfilled — safe, but the fill window is ~0.1 s against an order round trip of a few hundred ms.
+- Value at a $5 clip: $0.04–$0.20 per episode. A first live trade on this ladder is a pipeline proof, not a profit.
+- The promo assumption flatters the opportunity: 425 plan ticks against 367 (the 1:38:22 PM window of 5 contracts qualifies only with the rebate).
+
+**Deploy verification (v0.77).** `cdk deploy SpreadRadar-dev --profile personal` completed 1:49:57 PM PT: three Lambda code updates (PollerFn, UsPollerFn, AlerterFn), no IAM or destructive changes. CloudWatch (`UsPollerFn`): `us-burst` cycles every minute, 36 pairs, 0 new signals, 4 errors — exactly Saturday's four finished sports pairs — and no rate limiting. At the 22:00:00Z settlement the count fell **36 → 24** on the next burst (22:00:04Z), so `expiresAt` self-retirement works in production; the function then dropped to one cycle per invocation (`us-burst 1/1`). `best net -100.00%` is display only: the maximum `netEdgePct` over pairs that raised a signal, initialised at −1 (`apps/ingest/src/us-lambda.ts`). Both paper daemons were restarted on the new build at 1:56 PM PT (`npm run build && launchctl kickstart -k …`) and cycle cleanly.
 
 ## 7. How to run the next window (Dec 21, settles 2:00 PM PT)
 
@@ -93,11 +128,16 @@ ARB_LIVE_ENABLED=true npx tsx apps/executor/src/micro-arb/runner.ts \
 
 Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + `micro-arb-live-*.jsonl`, then both venue UIs.
 
+**What to expect (from §6):** on six strikes over an hour, three gaps cleared the bar and none lasted longer than 0.13 s. One live attempt ends one of three ways: both legs fill for a few cents; one leg fills and the executor immediately sells it back at the best bid (a market-style unwind that accepts any price down to 1¢ — normally a 1–2¢ loss per contract plus fees, at most the $5 clip); or nothing happens. Every episode on Dec 20 sat on the strike BTC was crossing, so run the shadow watchers on the strikes nearest the spot price at 1 PM PT and arm at most one live watcher.
+
 ## 8. Open items
 
 1. **Unverified rules:** PM US margin enforcement on NO buys; whether the promo rebate is ever credited; PM US minimum order size in practice (market field says 0.01).
 2. `synchronousExecution: true` / `maxBlockTime` on PM US order placement would return fills in one round trip instead of polling — not yet used.
-3. Saturday's finished **sports** pairs are still `active: true` (they rely on the 56h grace + manual retirement; only the daily BTC ladder self-retires). CloudWatch shows the resulting errors until they are retired or age out.
-4. Housekeeping not done: Saturday's finished sports pairs still `active: true` (PM Intl 404 noise in the paper daemon); public `scorecard.json` stale (2nd paper trade +$2.27 unpublished); `macro-scorecard.json` never published.
+3. Saturday's finished **sports** pairs are still `active: true` (they rely on the 56h grace + manual retirement; only the daily BTC ladder self-retires). They cause the 4 errors per cloud cycle and PM Intl 404 noise in the paper daemon until retired (`active: false` + rebuild + kickstart) or aged out of the grace.
+4. Housekeeping not done: public `scorecard.json` stale (2nd paper trade +$2.27 unpublished); `macro-scorecard.json` never published.
 5. Non-sports opportunity is narrow: Kalshi runs the BTC ladder **only at 5pm ET** (no hourly ladder). PM US has 5/15/60-minute "Up or Down" BTC markets on the same index; no matching Kalshi product was found in a quick look.
 6. The Fed hike-25 pair sits 1–2¢ apart all day with deep books on both venues — below taker fees, profitable only with a resting (maker) leg. A maker-first entry model is the most promising non-sports strategy after trade #1.
+7. Taker fills on the BTC ladder race a ~0.1 s window. None of the obvious levers is built: a resting leg on one venue; `synchronousExecution: true` to cut a round trip; several live watchers at once (the daily loss cap is per process).
+8. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
+9. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
