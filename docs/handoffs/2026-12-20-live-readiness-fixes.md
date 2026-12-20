@@ -14,6 +14,8 @@
 - Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
 - In the afternoon the operator approved two follow-ups and asked for guidance on a third: retire the finished sports pairs **with** the deploy it needs (done, §9); refresh the public paper scorecard (done, §9); and *"guide me"* on a resting-order strategy after trade #1 (no build authorised — see §9).
 - **Funding decision (afternoon): the proof stage stays at about $10 per exchange.** No new funds until 3–5 two-legged live trades have completed with every fill matching the venues' records to the cent and at least one has gone through settlement. (Proposed, not decided: about $50 per exchange after that gate; above ~$150 only when there are enough daily opportunities to use it.) A successful trade at this size is worth cents (about $0.05–0.20).
+- **Product direction (afternoon): the scanner is the product being promoted, and its first arbitrage customer is us.** The operator wants to act on the right alerts **automatically — "never by hand; trades have to be automatic"**. No manual order entry is to be offered as an option. Typing `LIVE $<clip>` is only the on-switch for the automatic trader; allowing it to switch itself on is a separate decision the operator has not made yet.
+- The operator **received the 1:52 PM PT paid Telegram alert** (`CRYPTO-BTC-ABOVE-46250-12-20-K-US`, two `PAID alert sent`, one X post) — see §6.
 
 ## 2. State inherited from the Kimi sessions
 
@@ -110,6 +112,15 @@ Every tradable episode at the standard fee (consecutive plan ticks grouped; "gon
 - Value at a $5 clip: $0.04–$0.20 per episode. A first live trade on this ladder is a pipeline proof, not a profit.
 - The promo assumption flatters the opportunity: 425 plan ticks against 367 (the 1:38:22 PM window of 5 contracts qualifies only with the rebate).
 
+**The one gap the tick-level rehearsal could not see.** The cloud scanner (`us-burst`, ~12 s sampling 1:45–2:00 PM PT) flagged `CRYPTO-BTC-ABOVE-46250-12-20-K-US` twice — a strike none of the six shadow watchers or three recorders covered. Alert history (public `log.json`):
+
+| Time (PT) | Trade | Alert's net edge (promo fee) | At `api_standard` | Depth | Max profit |
+|---|---|---|---|---|---|
+| 1:52:38 | PM US YES 0.85 + Kalshi NO 0.10 | 4.10% | ≈ 3.5% | 22 ct | $0.90 (≈ $0.72 real) |
+| 1:52:51 | PM US YES 0.85 + Kalshi NO 0.09 | 5.16% | ≈ 4.5% | 6 ct | $0.31 (≈ $0.21 real) |
+
+Flagged at two samples 13 s apart and at no later sample (how long it stayed open in between is not recorded — the scanner samples, it does not stream), so it lasted at least 13 s: the only gap on Dec 20 that a person alerted in time could have acted on. Two `PAID alert sent` + one X post in the alerter log; the operator confirmed receiving it. At a $5 clip it is worth up to about +$0.17 at the quoted prices.
+
 **Deploy verification (v0.77).** `cdk deploy SpreadRadar-dev --profile personal` completed 1:49:57 PM PT: three Lambda code updates (PollerFn, UsPollerFn, AlerterFn), no IAM or destructive changes. CloudWatch (`UsPollerFn`): `us-burst` cycles every minute, 36 pairs, 0 new signals, 4 errors — exactly Saturday's four finished sports pairs — and no rate limiting. At the 22:00:00Z settlement the count fell **36 → 24** on the next burst (22:00:04Z), so `expiresAt` self-retirement works in production; the function then dropped to one cycle per invocation (`us-burst 1/1`). `best net -100.00%` is display only: the maximum `netEdgePct` over pairs that raised a signal, initialised at −1 (`apps/ingest/src/us-lambda.ts`). Both paper daemons were restarted on the new build at 1:56 PM PT (`npm run build && launchctl kickstart -k …`) and cycle cleanly.
 
 ## 7. How to run the next window (Dec 21, settles 2:00 PM PT)
@@ -144,6 +155,8 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 6. Taker fills on the BTC ladder race a ~0.1 s window. None of the obvious levers is built: a resting leg on one venue; `synchronousExecution: true` to cut a round trip; several live watchers at once (the daily loss cap is per process).
 7. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
 8. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
+9. **Public alerts price PM US at the promo fee.** The 1:52 PM alert said 4.10% / 5.16%; at the fee actually charged it is ≈ 3.5% / 4.5%. The promo ends 2026-12-31 regardless. As the product's own first customer the operator will meet this gap, so switch `defaultFeeModels()` to `api_standard` (code change + deploy — needs the operator's go).
+10. **Hands-off operation is not built.** The trader watches one pair per process, needs a person to type `LIVE $<clip>`, and its loss cap is per process. Unattended daily operation needs: self-start for the 1–2:00 PM PT window, the whole ladder (or the strikes near spot) in one process with one shared loss cap, a machine that stays on, and the operator's explicit decision to allow switching itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
 
 ## 9. Afternoon follow-up (operator-approved): sports-pair retirement + scorecard refresh
 
