@@ -160,6 +160,19 @@ describe('CURATED_US_PAIRS', () => {
     expect(isUsPairPollable(today, new Date('2026-12-20T22:00:00Z'))).toBe(false)
   })
 
+  it('keeps finished sports pairs retired (a live flag on a delisted PM US event is a 404 every poll)', () => {
+    const sportsLeagues = ['nfl', 'nba', 'nhl']
+    const finished = CURATED_US_PAIRS.filter(
+      (e) => sportsLeagues.includes(e.polymarketUsLeague) && Date.parse(e.closeTime) < Date.parse('2026-12-21T00:00:00Z'),
+    )
+    expect(finished.length).toBeGreaterThanOrEqual(14)
+    for (const entry of finished) {
+      expect(entry.active, `${entry.eventKey} is finished and must stay retired`).toBe(false)
+      expect(entry.notes).toContain('RETIRED')
+    }
+    expect(CURATED_PAIRS.find((e) => e.eventKey === 'NFL-SEA-PHI-2026-12-19')?.active).toBe(false)
+  })
+
   it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
     const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
     expect(btc.length).toBe(38) // 9 settled Dec 19 + 12 for Dec 20 + 17 for Dec 21

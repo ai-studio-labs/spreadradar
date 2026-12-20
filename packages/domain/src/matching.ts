@@ -622,8 +622,11 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
         'residual basis risk is edge-postponement only (Kalshi 48h fair-price vs PM Mon 11:59pm ET 50-50). ' +
         'Pre-game books: Kalshi 0.84/0.85, PM ~0.835 (thin early volume ~$1.8K — depth still building).',
     },
-    notes: 'Saturday Dec 19 5:00pm ET (2:00pm PT) featured game. Heavy home favorite; live in-game window is key.',
-    active: true,
+    notes:
+      'Saturday Dec 19 5:00pm ET (2:00pm PT) featured game. Heavy home favorite; live in-game window is key. ' +
+      'RETIRED 2026-12-20: game final (Seahawks won; SEA YES settled $1.00 on Kalshi 2026-12-20T00:55Z — paper ' +
+      'trade #2 settled +$2.27). PM Intl condition 0x011bc48a...0000 delisted -> data fetch 404s.',
+    active: false,
   },
   {
     eventKey: 'FED-JAN-2027-HIKE50',
@@ -1081,8 +1084,11 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:50:00Z',
       notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Seahawks","Eagles"] → YES = Seahawks = Kalshi -SEA. Distinct eventKey from the PM Intl pair so receipts never collide.`,
     },
-    notes: 'Saturday Dec 19 5:00pm ET featured game, Kalshi × PM US leg.',
-    active: true,
+    notes:
+      'Saturday Dec 19 5:00pm ET featured game, Kalshi × PM US leg. ' +
+      'RETIRED 2026-12-20: game final — Seahawks won (SEA YES $1.00; Kalshi finalized 2026-12-20T00:55Z). ' +
+      'PM US event no longer listed (poller: "PM US event not found for slug").',
+    active: false,
   },
   {
     eventKey: 'NFL-CHI-BUF-2026-12-19-K-US',
@@ -1100,8 +1106,11 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-14T22:50:00Z',
       notes: `${PM_US_NFL_AUDIT_NOTES} Slug outcomes ["Bears","Bills"] → YES = Bears = Kalshi -CHI. Kalshi rules_secondary verified verbatim on KXNFLGAME-26DEC19CHIBUF-CHI.`,
     },
-    notes: 'Saturday night game. Competitive line (Kalshi 0.42/0.43 at audit) — high swing potential.',
-    active: true,
+    notes:
+      'Saturday night game. Competitive line (Kalshi 0.42/0.43 at audit) — high swing potential. ' +
+      'RETIRED 2026-12-20: game final — Bills won (CHI YES $0.00; Kalshi finalized 2026-12-20T04:35Z). ' +
+      'PM US event no longer listed (poller: "PM US event not found for slug").',
+    active: false,
   },
   {
     eventKey: 'NBA-MIA-CHI-2026-12-14-K-US',
@@ -1240,8 +1249,12 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-19T18:55:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Kalshi KXNBAGAME-26DEC19ORLATL-ORL rules_primary read verbatim: "If Orlando wins the Orlando vs Atlanta Pro Basketball game originally scheduled for Dec 19, 2026, then the market resolves to Yes." Slug outcomes ["Magic","Hawks"] → YES = Magic = Kalshi -ORL (NOT -ATL, which is the home-team instrument).`,
     },
-    notes: 'Saturday Dec 19 7:00pm ET (4:00pm PT) NBA. Kalshi ORL 0.39/0.40 (~16.2K 24h vol) vs PM US Magic 0.39/0.40 (~211.9K shares) at audit.',
-    active: true,
+    notes:
+      'Saturday Dec 19 7:00pm ET (4:00pm PT) NBA. Kalshi ORL 0.39/0.40 (~16.2K 24h vol) vs PM US Magic 0.39/0.40 ' +
+      '(~211.9K shares) at audit. ' +
+      'RETIRED 2026-12-20: game final — Hawks won (ORL YES $0.00; Kalshi finalized 2026-12-20T02:33Z). ' +
+      'PM US event no longer listed (poller: "PM US event not found for slug").',
+    active: false,
   },
   {
     eventKey: 'NBA-LAL-DEN-2026-12-19-K-US',
@@ -1259,8 +1272,12 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-19T18:55:00Z',
       notes: `${PM_US_NBA_AUDIT_NOTES} Kalshi KXNBAGAME-26DEC19LALDEN-LAL rules_primary read verbatim: "If Los Angeles L wins the Los Angeles L vs Denver Pro Basketball game originally scheduled for Dec 19, 2026, then the market resolves to Yes." Slug outcomes ["Lakers","Nuggets"] → YES = Lakers = Kalshi -LAL (NOT -DEN, which is the home-team instrument).`,
     },
-    notes: 'Saturday Dec 19 9:00pm ET (6:00pm PT) marquee NBA game. Kalshi LAL 0.33/0.34 (~619K 24h vol) vs PM US Lakers 0.33/0.34 (~425K shares) at audit — deepest NBA slate tonight.',
-    active: true,
+    notes:
+      'Saturday Dec 19 9:00pm ET (6:00pm PT) marquee NBA game. Kalshi LAL 0.33/0.34 (~619K 24h vol) vs PM US ' +
+      'Lakers 0.33/0.34 (~425K shares) at audit — deepest NBA slate tonight. ' +
+      'RETIRED 2026-12-20: game final — Lakers won (LAL YES $1.00; Kalshi finalized 2026-12-20T04:40Z). ' +
+      'PM US event no longer listed (poller: "PM US event not found for slug").',
+    active: false,
   },
   {
     eventKey: 'NHL-NYI-COL-2026-12-16-K-US',
@@ -1278,8 +1295,11 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:20:00Z',
       notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Islanders","Avalanche"] → YES = Islanders = Kalshi -NYI. First NHL cross-venue pair on SpreadRadar.`,
     },
-    notes: 'Wednesday Dec 16 9:00pm ET NHL — first NHL pairs (Polymarket US lists NHL moneylines; PM Intl does not yet).',
-    active: true,
+    notes:
+      'Wednesday Dec 16 9:00pm ET NHL — first NHL pairs (Polymarket US lists NHL moneylines; PM Intl does not ' +
+      'yet). RETIRED 2026-12-20: game final — Avalanche won (NYI YES $0.00; Kalshi finalized ' +
+      '2026-12-17T04:45Z); had already aged out of the 56h grace.',
+    active: false,
   },
   {
     eventKey: 'NHL-SJ-VGK-2026-12-16-K-US',
@@ -1297,8 +1317,10 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       auditedAt: '2026-12-17T01:20:00Z',
       notes: `${PM_US_NHL_AUDIT_NOTES} Slug outcomes ["Sharks","Golden Knights"] → YES = Sharks = Kalshi -SJ (PM US slug uses veg for VGK).`,
     },
-    notes: 'Wednesday Dec 16 10:00pm ET (7:00pm PT) West Coast NHL game, Kalshi × PM US.',
-    active: true,
+    notes:
+      'Wednesday Dec 16 10:00pm ET (7:00pm PT) West Coast NHL game, Kalshi × PM US. RETIRED 2026-12-20: game ' +
+      'final — Sharks won (SJ YES $1.00; Kalshi finalized 2026-12-17T05:45Z); had already aged out of the 56h grace.',
+    active: false,
   },
   {
     eventKey: 'NHL-LA-PIT-2026-12-17-K-US',

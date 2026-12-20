@@ -1,10 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CURATED_US_PAIRS, defaultFeeModels } from '@spreadradar/domain'
 import type { KalshiClient } from '@spreadradar/kalshi-client'
 import type { PolymarketClient } from '@spreadradar/polyclob-client'
 import type { PolymarketUsClient } from '@spreadradar/polymarket-us-client'
 import type { AnyTickRecord, StoredSignal, TickStore } from '@spreadradar/storage'
 import { runUsTickCycle, type UsTickDeps } from '../src/us-core.js'
+
+// Real sports pairs are retired as soon as their game is final, so the curated list holds no live
+// sports pair for long. These cases need one: switch the Bears–Bills pair back on for this file only.
+vi.mock('@spreadradar/domain', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@spreadradar/domain')>()
+  return {
+    ...actual,
+    CURATED_US_PAIRS: actual.CURATED_US_PAIRS.map((entry) =>
+      entry.eventKey === 'NFL-CHI-BUF-2026-12-19-K-US' ? { ...entry, active: true } : entry,
+    ),
+  }
+})
 
 const activePair = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-CHI-BUF-2026-12-19-K-US')!
 const FIXED_NOW = new Date('2026-12-19T02:00:00Z')
