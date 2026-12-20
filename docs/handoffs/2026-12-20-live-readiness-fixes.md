@@ -13,6 +13,7 @@
 - The operator then asked to deploy ("why wouldn't we deploy?"), taken as the go for commit, push and cloud deploy of this revision (done, §6). Cloud deploys are not standing authorisation.
 - Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
 - In the afternoon the operator approved two follow-ups and asked for guidance on a third: retire the finished sports pairs **with** the deploy it needs (done, §9); refresh the public paper scorecard (done, §9); and *"guide me"* on a resting-order strategy after trade #1 (no build authorised — see §9).
+- **Funding decision (afternoon): the proof stage stays at about $10 per exchange.** No new funds until 3–5 two-legged live trades have completed with every fill matching the venues' records to the cent and at least one has gone through settlement. (Proposed, not decided: about $50 per exchange after that gate; above ~$150 only when there are enough daily opportunities to use it.) A successful trade at this size is worth cents (about $0.05–0.20).
 
 ## 2. State inherited from the Kimi sessions
 
@@ -128,6 +129,8 @@ ARB_LIVE_ENABLED=true npx tsx apps/executor/src/micro-arb/runner.ts \
 ```
 
 Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + `micro-arb-live-*.jsonl`, then both venue UIs.
+
+**Proof-stage goal (operator, 2026-12-20):** 3–5 completed trades, each reconciled to the cent against both venues' order and fill records, with at least one carried through the 22:00Z settlement. One arming covers up to `--max-attempts` trades (1–3, at least 15 s apart): start with 1 to see how the first real trade behaves, and use up to 3 in later sessions if it was clean.
 
 **What to expect (from §6):** on six strikes over an hour, three gaps cleared the bar and none lasted longer than 0.13 s. One live attempt ends one of three ways: both legs fill for a few cents; one leg fills and the executor immediately sells it back at the best bid (a market-style unwind that accepts any price down to 1¢ — normally a 1–2¢ loss per contract plus fees, at most the $5 clip); or nothing happens. Every episode on Dec 20 sat on the strike BTC was crossing, so run the shadow watchers on the strikes nearest the spot price at 1 PM PT and arm at most one live watcher.
 
