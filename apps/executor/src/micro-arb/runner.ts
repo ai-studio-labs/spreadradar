@@ -5,53 +5,56 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { stdin as input, stdout as output } from 'node:process'
-import { CURATED_US_PAIRS, LIVE_WINDOW_DURATION_MS } from '@spreadradar/domain'
+import type { PolymarketUsFeeProfile } from '@spreadradar/domain'
 import {
   connectKalshiOrderbookSocket,
   KalshiClient,
   KALSHI_PROD_BASE_URL,
   type KalshiOrderbookSocketHandle,
-  type KalshiYesTopOfBook,
 } from '@spreadradar/kalshi-client'
 import {
   connectPmUsMarketSocket,
-  pmUsBookToQuote,
   pmUsCredentialsFromEnv,
   PolymarketUsClient,
   type PmUsMarketSocketHandle,
 } from '@spreadradar/polymarket-us-client'
-import type { NormalizedQuote, PolymarketUsFeeProfile } from '@spreadradar/domain'
-import { isActiveBookState, type PmUsWsEnvelope } from '@spreadradar/ingest'
-import {
-  bestGrossMicroArbEdge,
-  planMicroArb,
-  MICRO_ARB_DEFAULT_CLIP_USD,
-  type MicroArbPlan,
-} from './plan.js'
+import { MICRO_ARB_DEFAULT_CLIP_USD } from './plan.js'
 import {
   executeMicroArbAttempt,
   LocalMicroArbLiveLedger,
-  MICRO_ARB_MAX_ATTEMPTS_PER_SESSION,
   MICRO_ARB_MAX_DAILY_LOSS_USD,
   pmUsBuyingPowerUsd,
   type MicroArbSessionState,
 } from './live.js'
+import {
+  createMicroArbSession,
+  MICRO_ARB_PM_FEE_PROFILES,
+  microArbPairClosesAt,
+  selectSessionPairs,
+  type MicroArbSession,
+  type MicroArbSessionStats,
+} from './session.js'
 
 /**
- * Dual-WebSocket micro-arb runner (Kalshi × Polymarket US).
+ * Dual-WebSocket micro-arb runner (Kalshi × Polymarket US), one process for one or many pairs.
  *
  * Default is SHADOW mode: prints the exact IOC limit orders `planMicroArb` would
  * send when a net-of-fee gap opens. With `--preview`, validates both legs against
  * Polymarket US's NON-EXECUTING `/v1/order/preview`.
  *
+ * Pick pairs with `--event <eventKey>` (repeatable, or comma-separated) and/or
+ * `--ladder <YYYY-MM-DD>` (every active strike of that day's BTC ladder). One process,
+ * two sockets, one shared set of limits — see `session.ts` for the rules.
+ *
  * `--live` submits real bounded IOC orders ONLY when ALL of these hold:
  *   1. `ARB_LIVE_ENABLED=true` in the environment.
  *   2. Interactive TTY + typed confirmation (`LIVE $<clip>`).
  *   3. Sufficient cash on BOTH venues (checked at startup and before each attempt).
- *   4. `--max-attempts` in 1..3 (default 1), $15 daily loss cap, kill switch clear.
+ *   4. `--max-attempts` in 1..3 in total (default 1), $15 daily loss cap, kill switch clear.
  *
  * Usage:
- *   npx tsx apps/executor/src/micro-arb/runner.ts --event NFL-CHI-BUF-2026-12-19-K-US --duration 300 --preview
+ *   npx tsx apps/executor/src/micro-arb/runner.ts --ladder 2026-12-21 --duration 3300 --preview
+ *   npx tsx apps/executor/src/micro-arb/runner.ts --event CRYPTO-BTC-ABOVE-46000-12-21-K-US --event CRYPTO-BTC-RANGE-46000-12-21-K-US --duration 300
  *
  * Kill switch: `touch KILL` in the repo root (or `ARB_KILL=1`) stops immediately.
  */
@@ -60,7 +63,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(HERE, '../../../..')
 
 interface RunnerArgs {
-  eventKey: string
+  eventKeys: string[]
+  ladderDate?: string
   durationSec: number
   clipUsd: number
   priceProtectionCents: number
@@ -71,13 +75,9 @@ interface RunnerArgs {
   pmFeeProfile: PolymarketUsFeeProfile
 }
 
-const PM_US_FEE_PROFILES: readonly PolymarketUsFeeProfile[] = ['api_standard', 'api_promo', 'api_base', 'web_tier1']
-/** Leagues the operator does not trade with real money (see AGENTS.md: non-sports only). */
-const SPORTS_LEAGUES: readonly string[] = ['nfl', 'nba', 'nhl']
-
 function parseArgs(argv: string[]): RunnerArgs {
   const args: RunnerArgs = {
-    eventKey: '',
+    eventKeys: [],
     durationSec: 300,
     clipUsd: MICRO_ARB_DEFAULT_CLIP_USD,
     priceProtectionCents: 1,
@@ -91,7 +91,10 @@ function parseArgs(argv: string[]): RunnerArgs {
     const flag = argv[i]
     const val = argv[i + 1]
     if (flag === '--event' && val) {
-      args.eventKey = val
+      args.eventKeys.push(val)
+      i++
+    } else if (flag === '--ladder' && val) {
+      args.ladderDate = val
       i++
     } else if (flag === '--duration' && val) {
       args.durationSec = Number(val)
@@ -119,15 +122,14 @@ function parseArgs(argv: string[]): RunnerArgs {
       throw new Error(`Unknown or incomplete argument: ${flag}`)
     }
   }
-  if (!args.eventKey) throw new Error('--event <eventKey> is required')
   if (!(args.durationSec > 0) || !(args.cooldownMs >= 1000)) {
     throw new Error('--duration must be > 0 and --cooldown-ms must be >= 1000')
   }
-  if (!Number.isInteger(args.maxAttempts) || args.maxAttempts < 1 || args.maxAttempts > MICRO_ARB_MAX_ATTEMPTS_PER_SESSION) {
-    throw new Error(`--max-attempts must be an integer in 1..${MICRO_ARB_MAX_ATTEMPTS_PER_SESSION}`)
+  if (!Number.isInteger(args.maxAttempts) || args.maxAttempts < 1) {
+    throw new Error(`--max-attempts must be an integer in 1..3`)
   }
-  if (!PM_US_FEE_PROFILES.includes(args.pmFeeProfile)) {
-    throw new Error(`--pm-fee-profile must be one of ${PM_US_FEE_PROFILES.join(', ')}`)
+  if (!MICRO_ARB_PM_FEE_PROFILES.includes(args.pmFeeProfile)) {
+    throw new Error(`--pm-fee-profile must be one of ${MICRO_ARB_PM_FEE_PROFILES.join(', ')}`)
   }
   return args
 }
@@ -136,20 +138,9 @@ function killed(): boolean {
   return process.env.ARB_KILL === '1' || existsSync(path.join(REPO_ROOT, 'KILL'))
 }
 
-function fmtPlan(plan: MicroArbPlan, pmFeeProfile: PolymarketUsFeeProfile): string {
-  const k = plan.kalshi
-  const p = plan.polymarketUs
-  return (
-    `${plan.direction} · ${plan.contracts} pairs · detection ${(plan.detectionNetEdgePct * 100).toFixed(2)}% net (PM US fee ${pmFeeProfile}) · ` +
-    `worst-case ${(plan.worstCaseNetEdgePct * 100).toFixed(2)}% net\n` +
-    `   Kalshi ${k.outcome} ${k.contracts}ct @ ≤$${k.contractLimitPrice.toFixed(2)} ` +
-    `(spend ≤$${k.worstCaseSpendUsd.toFixed(2)}, fee $${k.worstCaseFeeUsd.toFixed(2)}) [${k.order.ticker}]\n` +
-    `   PM US  ${p.outcome} ${p.contracts}ct @ ≤$${p.contractLimitPrice.toFixed(2)} ` +
-    `(spend ≤$${p.worstCaseSpendUsd.toFixed(2)}, fee $${p.worstCaseFeeUsd.toFixed(2)}) ` +
-    `[${p.order.intent} price.value=${p.order.price.value} = YES-side]\n` +
-    `   Worst-case double fill: spend $${plan.worstCaseSpendUsd.toFixed(2)} → payout $${(plan.contracts).toFixed(2)} ` +
-    `→ +$${plan.worstCaseNetProfitUsd.toFixed(2)} net (post-promo Θ=0.095: +$${plan.postPromoBaseNetProfitUsd.toFixed(2)})`
-  )
+/** `CRYPTO-BTC-ABOVE-46000-12-21-K-US` → `ABOVE-46000`; anything else is left as is. */
+function shortKey(eventKey: string): string {
+  return eventKey.replace(/^CRYPTO-BTC-/, '').replace(/-\d{2}-\d{2}-K-US$/, '')
 }
 
 async function main(): Promise<void> {
@@ -164,27 +155,10 @@ async function main(): Promise<void> {
     return
   }
 
-  const entry = CURATED_US_PAIRS.find((e) => e.eventKey === args.eventKey)
-  if (!entry) throw new Error(`Unknown US pair '${args.eventKey}'`)
-  if (!entry.active) throw new Error(`Pair '${args.eventKey}' is retired (active: false)`)
-  // Standing operator decision (2026-12-20): real money trades non-sports pairs only. Shadow mode
-  // on sports stays allowed; lifting this for live requires a deliberate code change.
-  if (args.live && SPORTS_LEAGUES.includes(entry.polymarketUsLeague)) {
-    console.error(
-      `REFUSED: real-money trading is non-sports only — '${args.eventKey}' is a ${entry.polymarketUsLeague.toUpperCase()} pair. Shadow mode is fine.`,
-    )
-    process.exit(1)
-  }
-  // Nothing left to arbitrage once the market has closed: at `expiresAt` for pairs that carry one
-  // (the daily BTC ladder settles and is delisted), otherwise one live window after closeTime.
-  const closesAt =
-    entry.expiresAt ?? new Date(Date.parse(entry.closeTime) + LIVE_WINDOW_DURATION_MS).toISOString()
-  if (Date.now() >= Date.parse(closesAt)) {
-    throw new Error(`Pair '${args.eventKey}' closed at ${closesAt} — nothing left to arbitrate`)
-  }
-  if (entry.legVenue !== 'kalshi' || !entry.kalshiTicker || entry.kalshiSide !== 'YES') {
-    throw new Error(`Micro-arb planner requires a YES-side Kalshi leg on '${args.eventKey}'`)
-  }
+  const entries = selectSessionPairs(
+    { eventKeys: args.eventKeys, ladderDate: args.ladderDate },
+    { live: args.live, now: new Date() },
+  )
 
   const pmCreds = pmUsCredentialsFromEnv()
   if (!pmCreds) throw new Error('Set POLYMARKET_US_KEY_ID and POLYMARKET_US_SECRET_KEY')
@@ -198,7 +172,6 @@ async function main(): Promise<void> {
     keyId: kalshiKeyId,
     privateKeyPem: kalshiPrivateKeyPem,
   })
-  const kalshiTicker = entry.kalshiTicker
   const logDir = path.join(HERE, '../../logs')
   await mkdir(logDir, { recursive: true })
   const logFile = path.join(
@@ -208,8 +181,6 @@ async function main(): Promise<void> {
 
   let liveState: MicroArbSessionState | undefined
   let liveLedger: LocalMicroArbLiveLedger | undefined
-  let liveInFlight = false
-  let stopRequested = false
 
   if (args.live) {
     if (process.env.ARB_LIVE_ENABLED !== 'true') {
@@ -228,8 +199,9 @@ async function main(): Promise<void> {
     const rl = createInterface({ input, output })
     const phrase = `LIVE $${args.clipUsd}`
     const answer = await rl.question(
-      `Arm ${args.maxAttempts} live attempt(s) on ${entry.eventKey} ($${args.clipUsd}/leg, ` +
-        `$${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap)? Type "${phrase}" to confirm: `,
+      `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) ` +
+        `(${entries.map((e) => shortKey(e.eventKey)).join(', ')}) — $${args.clipUsd}/leg, ` +
+        `$${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap. Type "${phrase}" to confirm: `,
     )
     rl.close()
     if (answer.trim() !== phrase) {
@@ -240,252 +212,120 @@ async function main(): Promise<void> {
     liveLedger = new LocalMicroArbLiveLedger(logDir)
   }
 
-  let kalshiTop: KalshiYesTopOfBook | undefined
-  let kalshiAsOf = ''
-  let pmQuote: NormalizedQuote | undefined
-  let stopped = false
-  let updates = 0
-  let tickets = 0
-  let previews = 0
-  let bestEdgeSeen = 0
-  let lastTicketAt = 0
-  let previewInFlight = false
-  let pmReconnects = 0
-  let kReconnects = 0
-  // PM US books a NO buy (BUY_SHORT) as a short YES position with $1/share of margin. A fresh
-  // buying-power reading lets the planner size those legs to fit; 0 (unknown) plans none.
-  let pmShortCapacityUsd = 0
-  const refreshPmShortCapacity = async (): Promise<void> => {
-    try {
-      pmShortCapacityUsd = pmUsBuyingPowerUsd(await pmUs.getBalances())
-    } catch {
-      pmShortCapacityUsd = 0
-    }
-  }
-
   const record = (obj: Record<string, unknown>): void => {
     void appendFile(logFile, `${JSON.stringify({ ts: new Date().toISOString(), ...obj })}\n`, 'utf8').catch(
       (err) => console.error('[log] write failed:', err),
     )
   }
 
-  const evaluate = (trigger: 'kalshi_ws' | 'pm_us_ws', recvTs: string): void => {
-    if (stopped || stopRequested || killed() || !kalshiTop || !pmQuote) return
-    if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
-    updates += 1
-    const kalshiLagMs = Date.parse(recvTs) - Date.parse(kalshiAsOf)
-    if (kalshiLagMs > 2000) return
-
-    const plan = planMicroArb(
-      {
-        kalshiTicker,
-        pmUsSlug: entry.polymarketUsSlug,
-        kalshi: {
-          yesBid: kalshiTop.yesBid,
-          yesAsk: kalshiTop.yesAsk,
-          yesBidSize: kalshiTop.yesBidSize,
-          yesAskSize: kalshiTop.yesAskSize,
-          asOf: kalshiAsOf,
-        },
-        polymarketUs: {
-          yesBid: pmQuote.bidPrice,
-          yesAsk: pmQuote.askPrice,
-          yesBidSize: pmQuote.bidSize,
-          yesAskSize: pmQuote.askSize,
-          asOf: pmQuote.asOf,
-        },
-      },
-      {
-        clipUsdPerLeg: args.clipUsd,
-        priceProtectionCents: args.priceProtectionCents,
-        pmUsFeeProfile: args.pmFeeProfile,
-        polymarketUsShortCapacityUsd: pmShortCapacityUsd,
-      },
-    )
-
-    bestEdgeSeen = Math.max(
-      bestEdgeSeen,
-      bestGrossMicroArbEdge(
-        {
-          yesBid: kalshiTop.yesBid,
-          yesAsk: kalshiTop.yesAsk,
-          yesBidSize: kalshiTop.yesBidSize,
-          yesAskSize: kalshiTop.yesAskSize,
-          asOf: kalshiAsOf,
-        },
-        {
-          yesBid: pmQuote.bidPrice,
-          yesAsk: pmQuote.askPrice,
-          yesBidSize: pmQuote.bidSize,
-          yesAskSize: pmQuote.askSize,
-          asOf: pmQuote.asOf,
-        },
-      ),
-    )
-    if (!plan) return
-
-    const now = Date.now()
-    if (now - lastTicketAt < args.cooldownMs || previewInFlight || liveInFlight) return
-    lastTicketAt = now
-    tickets += 1
-
-    if (args.live && liveState && liveLedger) {
-      liveInFlight = true
-      console.log(`\n🎯 LIVE SIGNAL #${tickets} (${trigger}, kalshi age ${kalshiLagMs}ms)\n${fmtPlan(plan, args.pmFeeProfile)}\n`)
-      record({ kind: 'live_signal', ticket: tickets, trigger, kalshiLagMs, plan })
-      void executeMicroArbAttempt(
-        { kalshi, polymarketUs: pmUs },
-        liveLedger,
-        plan,
-        liveState,
-        { maxAttemptsPerSession: args.maxAttempts, maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD, pmUsFeeProfile: args.pmFeeProfile },
-      )
-        .then((res) => {
-          console.log(
-            res.outcome === 'rejected'
-              ? `   ⏭ Live attempt skipped: ${res.reason}`
-              : `   ${res.outcome === 'hedged' ? '✅' : '⚠️'} Live result: ${res.outcome} · hedged=${res.hedgedContracts}ct · ` +
-                  `residual=${res.residualContracts}ct · P&L=$${res.attemptPnlUsd.toFixed(4)}` +
-                  `${res.reason ? ` · ${res.reason}` : ''}`,
-          )
-          record({ kind: 'live_result', ticket: tickets, result: res })
-          if (res.outcome === 'rejected') {
-            // e.g. deposit not arrived yet — back off before re-checking balances.
-            lastTicketAt = Date.now() + 45_000
-          } else if (liveState.halted || liveState.attemptsUsed >= args.maxAttempts) {
-            stopRequested = true
-          }
-        })
-        .catch((err) => {
-          liveState.halted = true
-          liveState.haltReason = err instanceof Error ? err.message : String(err)
-          stopRequested = true
-          console.error(`   ✗ Live attempt threw — session halted: ${liveState.haltReason}`)
-          record({ kind: 'live_error', ticket: tickets, error: liveState.haltReason })
-        })
-        .finally(() => {
-          liveInFlight = false
-        })
-      return
-    }
-
-    console.log(`\n🎯 SHADOW ARB #${tickets} (${trigger}, kalshi age ${kalshiLagMs}ms)\n${fmtPlan(plan, args.pmFeeProfile)}\n`)
-    record({ kind: 'shadow_ticket', ticket: tickets, trigger, kalshiLagMs, plan })
-
-    if (args.preview && !previewInFlight) {
-      previewInFlight = true
-      void Promise.all([
-        pmUs.previewOrder(plan.polymarketUs.order),
-        Promise.resolve(
-          pmUs.previewOrder({
-            ...plan.polymarketUs.order,
-            intent:
-              plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG'
-                ? 'ORDER_INTENT_BUY_SHORT'
-                : 'ORDER_INTENT_BUY_LONG',
-            price: {
-              value: (1 - Number(plan.polymarketUs.order.price.value)).toFixed(4),
-              currency: 'USD',
-            },
-          }),
-        ),
-      ])
-        .then(([primary, complement]) => {
-          previews += 1
-          const pState = primary.order?.state ?? 'unknown'
-          const cState = complement.order?.state ?? 'unknown'
-          console.log(
-            `   ✓ PM US non-executing preview accepted: primary=${pState} (outcome=${primary.order?.marketMetadata?.outcome ?? '?'}), ` +
-              `complement=${cState} — ZERO orders placed`,
-          )
-          record({ kind: 'pm_us_preview', ticket: tickets, primary, complement })
-        })
-        .catch((err) => {
-          console.error(`   ✗ PM US preview rejected: ${err instanceof Error ? err.message : err}`)
-          record({ kind: 'pm_us_preview_error', ticket: tickets, error: String(err) })
-        })
-        .finally(() => {
-          previewInFlight = false
-        })
+  // PM US books a NO buy (BUY_SHORT) as a short YES position with $1/share of margin. A fresh
+  // buying-power reading lets the planner size those legs to fit; 0 (unknown) plans none.
+  const refreshPmShortCapacity = async (): Promise<void> => {
+    try {
+      session.setPmShortCapacityUsd(pmUsBuyingPowerUsd(await pmUs.getBalances()))
+    } catch {
+      session.setPmShortCapacityUsd(0)
     }
   }
 
+  let stopped = false
+  let pmReconnects = 0
+  let kReconnects = 0
   const pmWsRef: { current: PmUsMarketSocketHandle | null } = { current: null }
   const kWsRef: { current: KalshiOrderbookSocketHandle | null } = { current: null }
+  const slugs = entries.map((e) => e.polymarketUsSlug)
+  const tickers = entries.map((e) => e.kalshiTicker ?? '')
+
+  const session: MicroArbSession = createMicroArbSession({
+    pairs: entries,
+    config: {
+      clipUsd: args.clipUsd,
+      priceProtectionCents: args.priceProtectionCents,
+      pmFeeProfile: args.pmFeeProfile,
+      cooldownMs: args.cooldownMs,
+      live: args.live,
+      maxAttempts: args.maxAttempts,
+    },
+    log: record,
+    isKilled: killed,
+    // While a feed reconnects, the other venue's updates must not be traded against its last book.
+    feedsUp: () => (pmWsRef.current?.connected ?? false) && (kWsRef.current?.connected ?? false),
+    liveState,
+    execute:
+      args.live && liveState && liveLedger
+        ? (plan) =>
+            executeMicroArbAttempt({ kalshi, polymarketUs: pmUs }, liveLedger, plan, liveState, {
+              maxAttemptsPerSession: args.maxAttempts,
+              maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD,
+              pmUsFeeProfile: args.pmFeeProfile,
+            })
+        : undefined,
+    // An attempt changes both balances; re-read before the next pair may act.
+    afterAttempt: refreshPmShortCapacity,
+    previewOrder: args.preview ? (order) => pmUs.previewOrder(order) : undefined,
+  })
+
+  const reconnectDelay = (reconnects: number): number => Math.min(10_000, 500 * 2 ** Math.min(reconnects, 5))
 
   const connectPm = (): void => {
     pmWsRef.current = connectPmUsMarketSocket({
       credentials: pmCreds,
-      slugs: [entry.polymarketUsSlug],
+      slugs,
       subscriptionType: 1,
       onOpen: () => {
         pmReconnects = 0
-        console.log(`[pm-us ws] connected → ${entry.polymarketUsSlug}`)
+        console.log(`[pm-us ws] connected → ${slugs.length} market(s)`)
       },
       onError: (err) => console.error(`[pm-us ws] error: ${err.message}`),
       onClose: (code, reason) => {
         if (stopped) return
         pmReconnects += 1
-        const backoff = Math.min(10_000, 500 * 2 ** Math.min(pmReconnects, 5))
+        const backoff = reconnectDelay(pmReconnects)
         console.warn(`[pm-us ws] closed (${code} ${reason}) — reconnecting in ${backoff}ms`)
         setTimeout(() => {
           if (!stopped) connectPm()
         }, backoff)
       },
-      onMessage: (raw, recvTs) => {
-        const msg = raw as PmUsWsEnvelope
-        const book = msg.marketData
-        if (!book || !isActiveBookState(book.state)) return
-        pmQuote = pmUsBookToQuote(book, {
-          eventKey: entry.eventKey,
-          market: { slug: entry.polymarketUsSlug, question: entry.resolutionSource, description: entry.resolutionSource },
-          resolutionSource: entry.resolutionSource,
-          asOf: recvTs,
-        })
-        evaluate('pm_us_ws', recvTs)
-      },
+      onMessage: (raw, recvTs) => session.onPmUsMessage(raw, recvTs),
     })
   }
 
   const connectK = (): void => {
     kWsRef.current = connectKalshiOrderbookSocket({
       credentials: { keyId: kalshiKeyId, privateKeyPem: kalshiPrivateKeyPem },
-      tickers: [kalshiTicker],
+      tickers,
       url: process.env.KALSHI_WS_URL,
       onOpen: () => {
         kReconnects = 0
-        console.log(`[kalshi ws] connected → ${kalshiTicker}`)
+        console.log(`[kalshi ws] connected → ${tickers.length} market(s)`)
       },
       onError: (err) => console.error(`[kalshi ws] error: ${err.message}`),
       onClose: (code, reason) => {
         if (stopped) return
         kReconnects += 1
-        const backoff = Math.min(10_000, 500 * 2 ** Math.min(kReconnects, 5))
+        const backoff = reconnectDelay(kReconnects)
         console.warn(`[kalshi ws] closed (${code} ${reason}) — reconnecting in ${backoff}ms`)
         setTimeout(() => {
           if (!stopped) connectK()
         }, backoff)
       },
-      onBook: (update) => {
-        kalshiTop = update.top
-        kalshiAsOf = update.recvTs
-        evaluate('kalshi_ws', update.recvTs)
-      },
+      onBook: (update) => session.onKalshiBook(update),
     })
   }
 
+  const scope = `${entries.length} pair(s): ${entries.map((e) => shortKey(e.eventKey)).join(', ')}`
   console.log(
     args.live
-      ? `Micro-arb LIVE mode (ARMED: max ${args.maxAttempts} attempt(s), $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
-          `${entry.eventKey} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
+      ? `Micro-arb LIVE mode (ARMED: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
+          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
           `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
           `Kill switch: touch KILL (or ARB_KILL=1).`
       : `Micro-arb SHADOW mode (${args.preview ? 'WITH non-executing PM US previews' : 'local math only'}) — ` +
-          `${entry.eventKey} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
+          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
           `Logging to ${logFile}\n` +
           `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
   )
-  record({ kind: 'start', eventKey: entry.eventKey, args, sessionId: randomUUID() })
+  record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID() })
 
   await refreshPmShortCapacity()
   connectPm()
@@ -495,25 +335,41 @@ async function main(): Promise<void> {
     void refreshPmShortCapacity()
   }, 10_000)
 
+  const statsLines = (s: MicroArbSessionStats): string[] => {
+    const best = s.pairs.reduce((a, b) => (b.bestEdgeSeen > a.bestEdgeSeen ? b : a))
+    const head =
+      `[stats] updates=${s.updates} tickets=${s.tickets} previews=${s.previews} ` +
+      `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
+      `k_connected=${kWsRef.current?.connected ?? false} pm_connected=${pmWsRef.current?.connected ?? false}` +
+      ` pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
+      (s.liveState
+        ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`
+        : '')
+    const ticketed = s.pairs.filter((p) => p.tickets > 0)
+    return ticketed.length === 0
+      ? [head]
+      : [head, `[tickets] ${ticketed.map((p) => `${shortKey(p.eventKey)}×${p.tickets}`).join(' · ')}`]
+  }
+
   const statsTimer = setInterval(() => {
-    console.log(
-      `[stats] updates=${updates} tickets=${tickets} previews=${previews} bestGrossSeen=${(bestEdgeSeen * 100).toFixed(2)}% ` +
-        `k_connected=${kWsRef.current?.connected ?? false} pm_connected=${pmWsRef.current?.connected ?? false}` +
-        ` pmShortCap=$${pmShortCapacityUsd.toFixed(2)}` +
-        (liveState ? ` attempts=${liveState.attemptsUsed}/${args.maxAttempts} pnl=$${liveState.realizedPnlUsd.toFixed(4)}` : ''),
-    )
+    for (const line of statsLines(session.stats())) console.log(line)
   }, 15_000)
 
   await new Promise<void>((resolve) => {
     const stop = (): void => resolve()
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
+    const closesAt = Math.min(...entries.map((e) => Date.parse(microArbPairClosesAt(e))))
     const timer = setInterval(() => {
       if (killed()) {
         console.log('\nKill switch tripped — stopping.')
         clearInterval(timer)
         resolve()
-      } else if (stopRequested && !liveInFlight) {
+      } else if (Date.now() >= closesAt) {
+        console.log('\nEvery watched pair has closed — stopping.')
+        clearInterval(timer)
+        resolve()
+      } else if (session.isStopRequested() && !session.isLiveInFlight()) {
         console.log('\nSession attempt/halt condition reached — stopping.')
         clearInterval(timer)
         resolve()
@@ -526,16 +382,25 @@ async function main(): Promise<void> {
   })
 
   stopped = true
+  session.stop()
   clearInterval(statsTimer)
   clearInterval(capacityTimer)
   pmWsRef.current?.close()
   kWsRef.current?.close()
-  record({ kind: 'stop', updates, tickets, previews, bestEdgeSeen, liveState })
+  const final = session.stats()
+  record({ kind: 'stop', stats: final })
+  console.log(`\n${'Pair'.padEnd(24)}${'updates'.padStart(10)}${'tickets'.padStart(9)}${'previews'.padStart(10)}${'best gross'.padStart(12)}`)
+  for (const p of final.pairs) {
+    console.log(
+      `${shortKey(p.eventKey).padEnd(24)}${String(p.updates).padStart(10)}${String(p.tickets).padStart(9)}` +
+        `${String(p.previews).padStart(10)}${`${(p.bestEdgeSeen * 100).toFixed(2)}%`.padStart(12)}`,
+    )
+  }
   console.log(
     args.live
-      ? `\nDone: ${updates} dual-WS updates, ${tickets} signals, ${liveState?.attemptsUsed ?? 0} live attempts, ` +
+      ? `\nDone: ${final.updates} dual-WS updates, ${final.tickets} signals, ${liveState?.attemptsUsed ?? 0} live attempts, ` +
           `session P&L $${(liveState?.realizedPnlUsd ?? 0).toFixed(4)}${liveState?.halted ? ` (halted: ${liveState.haltReason})` : ''}.`
-      : `\nDone: ${updates} dual-WS updates, ${tickets} shadow tickets, ${previews} PM US previews, 0 live orders.`,
+      : `\nDone: ${final.updates} dual-WS updates, ${final.tickets} shadow tickets, ${final.previews} PM US previews, 0 live orders.`,
   )
 }
 

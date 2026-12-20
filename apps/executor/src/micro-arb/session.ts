@@ -1,0 +1,451 @@
+import { CURATED_US_PAIRS, LIVE_WINDOW_DURATION_MS, type CuratedUsPairEntry } from '@spreadradar/domain'
+import type { PolymarketUsFeeProfile } from '@spreadradar/domain'
+import { isActiveBookState, type PmUsWsEnvelope } from '@spreadradar/ingest'
+import type { KalshiYesTopOfBook } from '@spreadradar/kalshi-client'
+import {
+  pmUsBookToQuote,
+  type PmUsOrderPreviewRequest,
+  type PmUsOrderPreviewResponse,
+} from '@spreadradar/polymarket-us-client'
+import { bestGrossMicroArbEdge, planMicroArb, type MicroArbPlan } from './plan.js'
+import {
+  MICRO_ARB_MAX_ATTEMPTS_PER_SESSION,
+  type MicroArbAttemptResult,
+  type MicroArbSessionState,
+} from './live.js'
+
+/**
+ * Watch session for one or many Kalshi × Polymarket US pairs in a single process.
+ *
+ * Everything that decides lives here and nothing here talks to an exchange: book updates
+ * arrive through `onKalshiBook` / `onPmUsMessage`, and every outward action (shadow
+ * preview, live attempt, logging, console) is a function handed in by the caller. That
+ * keeps the routing and gating rules testable, and leaves `live.ts` as the only code
+ * that can move money.
+ *
+ * Live gating across pairs: ONE attempt in flight for the whole session, a shared
+ * attempts counter and halt flag, and a pause after a rejected attempt. The same
+ * `MicroArbSessionState` is passed to every attempt, so the daily loss cap is one
+ * number for the session, not one per pair.
+ */
+
+export const MICRO_ARB_PM_FEE_PROFILES: readonly PolymarketUsFeeProfile[] = [
+  'api_standard',
+  'api_promo',
+  'api_base',
+  'web_tier1',
+]
+/** Leagues the operator does not trade with real money (AGENTS.md: non-sports only). */
+export const MICRO_ARB_SPORTS_LEAGUES: readonly string[] = ['nfl', 'nba', 'nhl']
+
+/** A Kalshi top older than this against the tick that triggered the check is not traded on. */
+const KALSHI_MAX_LAG_MS = 2_000
+/** No live attempt for this long after the executor refused one (e.g. balances still moving). */
+const LIVE_REJECT_BACKOFF_MS = 45_000
+
+export interface MicroArbPairSelection {
+  /** Event keys in the order given; a value may hold several comma-separated keys. */
+  eventKeys?: string[]
+  /** Settlement date (YYYY-MM-DD) of a daily BTC ladder: every active strike that settles that day. */
+  ladderDate?: string
+}
+
+/** When a pair stops being tradable: its `expiresAt` where it has one (daily ladder), else one live window. */
+export function microArbPairClosesAt(entry: CuratedUsPairEntry): string {
+  return entry.expiresAt ?? new Date(Date.parse(entry.closeTime) + LIVE_WINDOW_DURATION_MS).toISOString()
+}
+
+/**
+ * Resolves the command-line selection to curated pairs and refuses anything the session must not
+ * watch: unknown, retired, closed, or (when live) sports. Throws on the first problem.
+ */
+export function selectSessionPairs(
+  selection: MicroArbPairSelection,
+  options: { live: boolean; now?: Date; pairs?: CuratedUsPairEntry[] },
+): CuratedUsPairEntry[] {
+  const now = options.now ?? new Date()
+  const all = options.pairs ?? CURATED_US_PAIRS
+  const keys: string[] = []
+  const push = (key: string): void => {
+    if (!keys.includes(key)) keys.push(key)
+  }
+  for (const raw of selection.eventKeys ?? []) {
+    for (const key of raw.split(',').map((k) => k.trim()).filter(Boolean)) push(key)
+  }
+  if (selection.ladderDate !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(selection.ladderDate)) {
+      throw new Error(`--ladder expects YYYY-MM-DD, got '${selection.ladderDate}'`)
+    }
+    const suffix = `-${selection.ladderDate.slice(5)}-K-US`
+    for (const entry of all) {
+      if (entry.active && entry.eventKey.startsWith('CRYPTO-BTC-') && entry.eventKey.endsWith(suffix)) {
+        push(entry.eventKey)
+      }
+    }
+    if (keys.length === 0) throw new Error(`No active BTC ladder pairs settle on ${selection.ladderDate}`)
+  }
+  if (keys.length === 0) throw new Error('Give --event <eventKey> (repeatable) and/or --ladder <YYYY-MM-DD>')
+
+  return keys.map((eventKey) => {
+    const entry = all.find((e) => e.eventKey === eventKey)
+    if (!entry) throw new Error(`Unknown US pair '${eventKey}'`)
+    if (!entry.active) throw new Error(`Pair '${eventKey}' is retired (active: false)`)
+    // Standing operator decision (2026-12-20): real money trades non-sports pairs only. Shadow mode
+    // on sports stays allowed; lifting this for live requires a deliberate code change.
+    if (options.live && MICRO_ARB_SPORTS_LEAGUES.includes(entry.polymarketUsLeague)) {
+      throw new Error(
+        `Real-money trading is non-sports only — '${eventKey}' is a ${entry.polymarketUsLeague.toUpperCase()} pair. ` +
+          'Shadow mode is fine.',
+      )
+    }
+    const closesAt = microArbPairClosesAt(entry)
+    if (now.getTime() >= Date.parse(closesAt)) {
+      throw new Error(`Pair '${eventKey}' closed at ${closesAt} — nothing left to arbitrage`)
+    }
+    if (entry.legVenue !== 'kalshi' || !entry.kalshiTicker || entry.kalshiSide !== 'YES') {
+      throw new Error(`Micro-arb planner requires a YES-side Kalshi leg on '${eventKey}'`)
+    }
+    return entry
+  })
+}
+
+export interface MicroArbSessionConfig {
+  clipUsd: number
+  priceProtectionCents: number
+  pmFeeProfile: PolymarketUsFeeProfile
+  cooldownMs: number
+  live: boolean
+  maxAttempts: number
+}
+
+export interface MicroArbSessionDeps {
+  pairs: CuratedUsPairEntry[]
+  config: MicroArbSessionConfig
+  /** Append-only record of everything the session decided (one JSON object per call). */
+  log: (obj: Record<string, unknown>) => void
+  emit?: (line: string) => void
+  emitError?: (line: string) => void
+  isKilled?: () => boolean
+  /** False while either venue's data feed is down: the last books are then not known to be current. */
+  feedsUp?: () => boolean
+  nowMs?: () => number
+  /** Shared across every pair: attempts used, realized P&L, halt. Required when `config.live`. */
+  liveState?: MicroArbSessionState
+  /** Runs ONE live attempt for `plan`. Only ever called when `config.live`. */
+  execute?: (plan: MicroArbPlan, eventKey: string) => Promise<MicroArbAttemptResult>
+  /** Awaited after every attempt before another may start (e.g. re-read PM US buying power). */
+  afterAttempt?: () => Promise<void>
+  /** Polymarket US's NON-EXECUTING order check, asked for every shadow ticket when given. */
+  previewOrder?: (order: PmUsOrderPreviewRequest) => Promise<PmUsOrderPreviewResponse>
+}
+
+export interface MicroArbSession {
+  /** Feed for `connectKalshiOrderbookSocket`'s `onBook`. Unknown tickers are ignored. */
+  onKalshiBook(update: { ticker: string; top: KalshiYesTopOfBook; recvTs: string }): void
+  /** Feed for `connectPmUsMarketSocket`'s `onMessage`. Books for other markets are ignored. */
+  onPmUsMessage(raw: unknown, recvTs: string): void
+  /** Buying power that must cover margin + premium of a PM US NO-buy leg; 0 plans none. */
+  setPmShortCapacityUsd(usd: number): void
+  stats(): MicroArbSessionStats
+  isLiveInFlight(): boolean
+  /** True once the session's attempt count or a halt says no further order may go out. */
+  isStopRequested(): boolean
+  /** For shutdown: no further evaluation on either feed. */
+  stop(): void
+}
+
+export interface MicroArbSessionStats {
+  updates: number
+  tickets: number
+  previews: number
+  bestEdgeSeen: number
+  pmShortCapacityUsd: number
+  liveState?: MicroArbSessionState
+  pairs: Array<{
+    eventKey: string
+    updates: number
+    tickets: number
+    previews: number
+    bestEdgeSeen: number
+  }>
+}
+
+interface PairWatch {
+  readonly entry: CuratedUsPairEntry
+  kalshiTop?: KalshiYesTopOfBook
+  kalshiAsOf: string
+  /** Latest PM US YES quote (bid/ask/sizes); the PM US leg of a plan is derived from it. */
+  pmQuote?: ReturnType<typeof pmUsBookToQuote>
+  updates: number
+  tickets: number
+  previews: number
+  bestEdgeSeen: number
+  lastTicketAt: number
+  previewInFlight: boolean
+}
+
+type Trigger = 'kalshi_ws' | 'pm_us_ws'
+
+export function fmtPlan(plan: MicroArbPlan, pmFeeProfile: PolymarketUsFeeProfile): string {
+  const k = plan.kalshi
+  const p = plan.polymarketUs
+  return (
+    `${plan.direction} · ${plan.contracts} pairs · detection ${(plan.detectionNetEdgePct * 100).toFixed(2)}% net (PM US fee ${pmFeeProfile}) · ` +
+    `worst-case ${(plan.worstCaseNetEdgePct * 100).toFixed(2)}% net\n` +
+    `   Kalshi ${k.outcome} ${k.contracts}ct @ ≤$${k.contractLimitPrice.toFixed(2)} ` +
+    `(spend ≤$${k.worstCaseSpendUsd.toFixed(2)}, fee $${k.worstCaseFeeUsd.toFixed(2)}) [${k.order.ticker}]\n` +
+    `   PM US  ${p.outcome} ${p.contracts}ct @ ≤$${p.contractLimitPrice.toFixed(2)} ` +
+    `(spend ≤$${p.worstCaseSpendUsd.toFixed(2)}, fee $${p.worstCaseFeeUsd.toFixed(2)}) ` +
+    `[${p.order.intent} price.value=${p.order.price.value} = YES-side]\n` +
+    `   Worst-case double fill: spend $${plan.worstCaseSpendUsd.toFixed(2)} → payout $${plan.contracts.toFixed(2)} ` +
+    `→ +$${plan.worstCaseNetProfitUsd.toFixed(2)} net (post-promo Θ=0.095: +$${plan.postPromoBaseNetProfitUsd.toFixed(2)})`
+  )
+}
+
+/** The mirror order of a plan's PM US leg: same market and size, opposite side, YES-price reflected. */
+export function complementPreviewOrder(order: PmUsOrderPreviewRequest): PmUsOrderPreviewRequest {
+  return {
+    ...order,
+    intent: order.intent === 'ORDER_INTENT_BUY_LONG' ? 'ORDER_INTENT_BUY_SHORT' : 'ORDER_INTENT_BUY_LONG',
+    price: { value: (1 - Number(order.price.value)).toFixed(4), currency: 'USD' },
+  }
+}
+
+export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSession {
+  const { config } = deps
+  if (deps.pairs.length === 0) throw new Error('createMicroArbSession needs at least one pair')
+  if (config.live && (!deps.liveState || !deps.execute)) {
+    throw new Error('A live session needs liveState and execute')
+  }
+  if (
+    !Number.isInteger(config.maxAttempts) ||
+    config.maxAttempts < 1 ||
+    config.maxAttempts > MICRO_ARB_MAX_ATTEMPTS_PER_SESSION
+  ) {
+    throw new Error(`maxAttempts must be an integer in 1..${MICRO_ARB_MAX_ATTEMPTS_PER_SESSION}`)
+  }
+  const emit = deps.emit ?? ((line: string) => console.log(line))
+  const emitError = deps.emitError ?? ((line: string) => console.error(line))
+  const isKilled = deps.isKilled ?? ((): boolean => false)
+  const feedsUp = deps.feedsUp ?? ((): boolean => true)
+  const nowMs = deps.nowMs ?? ((): number => Date.now())
+  const liveState = config.live ? deps.liveState : undefined
+
+  const watches: PairWatch[] = deps.pairs.map((entry) => ({
+    entry,
+    kalshiAsOf: '',
+    updates: 0,
+    tickets: 0,
+    previews: 0,
+    bestEdgeSeen: 0,
+    lastTicketAt: 0,
+    previewInFlight: false,
+  }))
+  const byTicker = new Map(watches.map((w) => [w.entry.kalshiTicker ?? '', w]))
+  const bySlug = new Map(watches.map((w) => [w.entry.polymarketUsSlug, w]))
+
+  let updates = 0
+  let tickets = 0
+  let previews = 0
+  let pmShortCapacityUsd = 0
+  let liveInFlight = false
+  let liveBackoffUntil = 0
+  let stopRequested = false
+  let stopped = false
+
+  const liveResultLine = (res: MicroArbAttemptResult): string =>
+    res.outcome === 'rejected'
+      ? `   ⏭ Live attempt skipped: ${res.reason}`
+      : `   ${res.outcome === 'hedged' ? '✅' : '⚠️'} Live result: ${res.outcome} · hedged=${res.hedgedContracts}ct · ` +
+        `residual=${res.residualContracts}ct · P&L=$${res.attemptPnlUsd.toFixed(4)}` +
+        `${res.reason ? ` · ${res.reason}` : ''}`
+
+  const runLiveAttempt = (w: PairWatch, ticket: number, plan: MicroArbPlan): void => {
+    const eventKey = w.entry.eventKey
+    liveInFlight = true
+    void (async () => {
+      try {
+        const res = await deps.execute!(plan, eventKey)
+        emit(liveResultLine(res))
+        deps.log({ kind: 'live_result', eventKey, ticket, result: res })
+        if (res.outcome === 'rejected') {
+          // e.g. deposit not arrived yet — back off before re-checking balances.
+          liveBackoffUntil = nowMs() + LIVE_REJECT_BACKOFF_MS
+        } else if (liveState!.halted || liveState!.attemptsUsed >= config.maxAttempts) {
+          stopRequested = true
+        }
+      } catch (err: unknown) {
+        liveState!.halted = true
+        liveState!.haltReason = err instanceof Error ? err.message : String(err)
+        stopRequested = true
+        emitError(`   ✗ Live attempt threw — session halted: ${liveState!.haltReason}`)
+        deps.log({ kind: 'live_error', eventKey, ticket, error: liveState!.haltReason })
+      } finally {
+        // Nothing else may start until balances have been re-read: an attempt just changed them.
+        try {
+          await deps.afterAttempt?.()
+        } catch (err: unknown) {
+          emitError(`   ! Post-attempt balance refresh failed: ${err instanceof Error ? err.message : String(err)}`)
+        }
+        liveInFlight = false
+      }
+    })()
+  }
+
+  const runShadowPreview = (w: PairWatch, ticket: number, plan: MicroArbPlan): void => {
+    const eventKey = w.entry.eventKey
+    w.previewInFlight = true
+    void (async () => {
+      try {
+        const [primary, complement] = await Promise.all([
+          deps.previewOrder!(plan.polymarketUs.order),
+          deps.previewOrder!(complementPreviewOrder(plan.polymarketUs.order)),
+        ])
+        previews += 1
+        w.previews += 1
+        emit(
+          `   ✓ PM US non-executing preview accepted: primary=${primary.order?.state ?? 'unknown'} ` +
+            `(outcome=${primary.order?.marketMetadata?.outcome ?? '?'}), complement=${complement.order?.state ?? 'unknown'} — ZERO orders placed`,
+        )
+        deps.log({ kind: 'pm_us_preview', eventKey, ticket, primary, complement })
+      } catch (err) {
+        emitError(`   ✗ PM US preview rejected: ${err instanceof Error ? err.message : err}`)
+        deps.log({ kind: 'pm_us_preview_error', eventKey, ticket, error: String(err) })
+      } finally {
+        w.previewInFlight = false
+      }
+    })()
+  }
+
+  const evaluate = (w: PairWatch, trigger: Trigger, recvTs: string): void => {
+    if (stopped || stopRequested || isKilled() || !feedsUp() || !w.kalshiTop || !w.pmQuote) return
+    const pmQuote = w.pmQuote
+    if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
+    w.updates += 1
+    updates += 1
+    const kalshiLagMs = Date.parse(recvTs) - Date.parse(w.kalshiAsOf)
+    if (kalshiLagMs > KALSHI_MAX_LAG_MS) return
+    const kalshiTop = w.kalshiTop
+    w.bestEdgeSeen = Math.max(
+      w.bestEdgeSeen,
+      bestGrossMicroArbEdge(
+        {
+          yesBid: kalshiTop.yesBid,
+          yesAsk: kalshiTop.yesAsk,
+          yesBidSize: kalshiTop.yesBidSize,
+          yesAskSize: kalshiTop.yesAskSize,
+          asOf: w.kalshiAsOf,
+        },
+        {
+          yesBid: pmQuote.bidPrice,
+          yesAsk: pmQuote.askPrice,
+          yesBidSize: pmQuote.bidSize,
+          yesAskSize: pmQuote.askSize,
+          asOf: pmQuote.asOf,
+        },
+      ),
+    )
+
+    const plan = planMicroArb(
+      {
+        kalshiTicker: w.entry.kalshiTicker ?? '',
+        pmUsSlug: w.entry.polymarketUsSlug,
+        kalshi: {
+          yesBid: kalshiTop.yesBid,
+          yesAsk: kalshiTop.yesAsk,
+          yesBidSize: kalshiTop.yesBidSize,
+          yesAskSize: kalshiTop.yesAskSize,
+          asOf: w.kalshiAsOf,
+        },
+        polymarketUs: {
+          yesBid: pmQuote.bidPrice,
+          yesAsk: pmQuote.askPrice,
+          yesBidSize: pmQuote.bidSize,
+          yesAskSize: pmQuote.askSize,
+          asOf: pmQuote.asOf,
+        },
+      },
+      {
+        clipUsdPerLeg: config.clipUsd,
+        priceProtectionCents: config.priceProtectionCents,
+        pmUsFeeProfile: config.pmFeeProfile,
+        polymarketUsShortCapacityUsd: pmShortCapacityUsd,
+      },
+    )
+    if (!plan) return
+
+    const now = nowMs()
+    // One ticket per pair per cooldown; previews and live attempts are each one at a time.
+    if (now - w.lastTicketAt < config.cooldownMs || w.previewInFlight || liveInFlight || now < liveBackoffUntil) {
+      return
+    }
+    w.lastTicketAt = now
+    tickets += 1
+    w.tickets += 1
+    const ticket = tickets
+    const eventKey = w.entry.eventKey
+
+    if (config.live && liveState) {
+      emit(
+        `\n🎯 LIVE SIGNAL #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
+          `${fmtPlan(plan, config.pmFeeProfile)}\n`,
+      )
+      deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan })
+      runLiveAttempt(w, ticket, plan)
+      return
+    }
+
+    emit(
+      `\n🎯 SHADOW ARB #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
+        `${fmtPlan(plan, config.pmFeeProfile)}\n`,
+    )
+    deps.log({ kind: 'shadow_ticket', eventKey, ticket, trigger, kalshiLagMs, plan })
+    if (deps.previewOrder && !w.previewInFlight) runShadowPreview(w, ticket, plan)
+  }
+
+  return {
+    onKalshiBook(update) {
+      const w = byTicker.get(update.ticker)
+      if (!w) return
+      w.kalshiTop = update.top
+      w.kalshiAsOf = update.recvTs
+      evaluate(w, 'kalshi_ws', update.recvTs)
+    },
+    onPmUsMessage(raw, recvTs) {
+      const book = (raw as PmUsWsEnvelope).marketData
+      if (!book || !isActiveBookState(book.state)) return
+      const w = bySlug.get(book.marketSlug)
+      if (!w) return
+      w.pmQuote = pmUsBookToQuote(book, {
+        eventKey: w.entry.eventKey,
+        market: { slug: w.entry.polymarketUsSlug, question: w.entry.resolutionSource, description: w.entry.resolutionSource },
+        resolutionSource: w.entry.resolutionSource,
+        asOf: recvTs,
+      })
+      evaluate(w, 'pm_us_ws', recvTs)
+    },
+    setPmShortCapacityUsd(usd) {
+      pmShortCapacityUsd = usd
+    },
+    stats: () => ({
+      updates,
+      tickets,
+      previews,
+      bestEdgeSeen: watches.reduce((best, w) => Math.max(best, w.bestEdgeSeen), 0),
+      pmShortCapacityUsd,
+      liveState,
+      pairs: watches.map((w) => ({
+        eventKey: w.entry.eventKey,
+        updates: w.updates,
+        tickets: w.tickets,
+        previews: w.previews,
+        bestEdgeSeen: w.bestEdgeSeen,
+      })),
+    }),
+    isLiveInFlight: () => liveInFlight,
+    isStopRequested: () => stopRequested,
+    stop() {
+      stopped = true
+    },
+  }
+}

@@ -129,21 +129,21 @@ Flagged at two samples 13 s apart and at no later sample (how long it stayed ope
 cd /Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar
 export PATH=/Users/dana/.nvm/versions/node/v26.15.0/bin:$PATH
 
-# Rehearsal — no orders can be placed. Run one watcher per strike from ~1:00 PM PT.
-npx tsx apps/executor/src/micro-arb/runner.ts --event CRYPTO-BTC-ABOVE-46750-12-21-K-US --duration 3300 --clip 5 --preview
+# Rehearsal — no orders can be placed. The whole ladder in one process, from ~12:50 PM PT.
+npx tsx apps/executor/src/micro-arb/runner.ts --ladder 2026-12-21 --duration 3900 --clip 5 --preview
 
-# Live — ONE attempt, $5 per leg, non-sports pair only. Requires a real terminal.
+# Live — ONE attempt in total across all 17 strikes, $5 per leg, non-sports only. Requires a real terminal.
 ARB_LIVE_ENABLED=true npx tsx apps/executor/src/micro-arb/runner.ts \
-  --event CRYPTO-BTC-ABOVE-46750-12-21-K-US --duration 2400 --clip 5 --max-attempts 1
+  --ladder 2026-12-21 --duration 3900 --clip 5 --max-attempts 1
 # At the prompt type exactly:  LIVE $5
-# Stop at any time: Ctrl+C, or `touch KILL` in the repo root.
+# Stop at any time: Ctrl+C, or `touch KILL` in the repo root. It also stops by itself at 2:00 PM PT.
 ```
 
 Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + `micro-arb-live-*.jsonl`, then both venue UIs.
 
 **Proof-stage goal (operator, 2026-12-20):** 3–5 completed trades, each reconciled to the cent against both venues' order and fill records, with at least one carried through the 22:00Z settlement. One arming covers up to `--max-attempts` trades (1–3, at least 15 s apart): start with 1 to see how the first real trade behaves, and use up to 3 in later sessions if it was clean.
 
-**What to expect (from §6):** on six strikes over an hour, three gaps cleared the bar and none lasted longer than 0.13 s. One live attempt ends one of three ways: both legs fill for a few cents; one leg fills and the executor immediately sells it back at the best bid (a market-style unwind that accepts any price down to 1¢ — normally a 1–2¢ loss per contract plus fees, at most the $5 clip); or nothing happens. Every episode on Dec 20 sat on the strike BTC was crossing, so run the shadow watchers on the strikes nearest the spot price at 1 PM PT and arm at most one live watcher.
+**What to expect (from §6):** on six strikes over an hour, three gaps cleared the bar and none lasted longer than 0.13 s. One live attempt ends one of three ways: both legs fill for a few cents; one leg fills and the executor immediately sells it back at the best bid (a market-style unwind that accepts any price down to 1¢ — normally a 1–2¢ loss per contract plus fees, at most the $5 clip); or nothing happens. Every episode on Dec 20 sat on the strike BTC was crossing, so the trader now watches the whole ladder (§10) — no strike has to be picked in advance.
 
 ## 8. Open items
 
@@ -156,7 +156,7 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 7. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
 8. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
 9. **Public alerts price PM US at the promo fee.** The 1:52 PM alert said 4.10% / 5.16%; at the fee actually charged it is ≈ 3.5% / 4.5%. The promo ends 2026-12-31 regardless. As the product's own first customer the operator will meet this gap, so switch `defaultFeeModels()` to `api_standard` (code change + deploy — needs the operator's go).
-10. **Hands-off operation is not built.** The trader watches one pair per process, needs a person to type `LIVE $<clip>`, and its loss cap is per process. Unattended daily operation needs: self-start for the 1–2:00 PM PT window, the whole ladder (or the strikes near spot) in one process with one shared loss cap, a machine that stays on, and the operator's explicit decision to allow switching itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
+10. **Hands-off operation is half-built.** The whole ladder now runs in one process with one on-switch and one shared set of limits (§10). Still needed for unattended daily operation: self-start for the 1–2 PM PT window on a machine that stays on, and the operator's explicit decision to let the trader switch itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
 
 ## 9. Afternoon follow-up (operator-approved): sports-pair retirement + scorecard refresh
 
@@ -181,3 +181,16 @@ Flags and notes only; audit records retained. No paper position depended on them
 **Fees checked for the resting-order question** (primary sources, 2026-12-20): Kalshi series `KXFEDDECISION` is `quadratic_with_maker_fees` (multiplier 1) like the sports series — a resting order pays 0.0175·P·(1−P), a quarter of the 0.07 taker rate. PM US's fee page: API traders pay a flat taker Θ = 0.0695 with no volume minimum; makers pay nothing on standard markets; fees round to the cent. Kalshi book on `KXFEDDECISION-27JAN-H25` at 2:20 PM PT: YES 0.84 / 0.85, about 88,000 bid and 71,000 ask deep.
 
 **What was advised after trade #1** (guidance only; nothing authorised or built): (1) measure before building — record the Fed pair for a day and replay "a resting bid at the best bid, hedged on the other venue when filled" to see fill frequency and how often a fill is immediately underwater; (2) in parallel, widen the set of paired non-sports markets, since the instant-order engine is already built and every new paired market adds opportunities; (3) build the resting-order executor as shadow/paper first, live only after review.
+
+## 10. Whole-ladder trader (v0.78): one process, every strike, one set of limits
+
+**Why.** The operator's direction (§1) is to act on the scanner's gaps automatically, and Dec 20 showed the single-strike trader could not: the one gap a person could have acted on (1:52 PM, `ABOVE-46250`, §6) sat on a strike nobody watched, and each live process covered one strike with its own on-switch and its own caps.
+
+**What changed.**
+- `apps/executor/src/micro-arb/session.ts` (new) holds every decision, for one or many pairs: routes each venue's book updates to its pair (by Kalshi ticker, by PM US slug), evaluates through the unchanged `planMicroArb`, one ticket per strike per cooldown, shadow previews, and the live gate — **one attempt in flight for the whole session and one shared `MicroArbSessionState`** (attempts, P&L, halt), a 45 s pause after a refused attempt, a balance re-read after every attempt before the next may start, and no evaluation while either feed is reconnecting. It does no I/O of its own: sockets, previews, `executeMicroArbAttempt`, logging and console output are handed in. `live.ts` is untouched.
+- `apps/executor/src/micro-arb/runner.ts` is now a thin CLI: `--event <key>` (repeatable or comma-separated) and/or **`--ladder <YYYY-MM-DD>`** (every active strike of that day's BTC ladder), one Kalshi socket and one PM US socket for all pairs, the same three locks with the same wording, a per-strike table at the end, and it stops itself once every pair has closed.
+- `selectSessionPairs` refuses unknown, retired, closed and (for live) sports pairs before anything connects.
+
+**Verified.** 23 new tests (`test/micro-arb-session.test.ts`): routing, cooldown, stale-top and feed-down gating, previews, and every live gate (one in flight across strikes, shared attempt limit, halt, throw, reject back-off, failed balance refresh). Full project: build, typecheck, **268 tests** green. On live prices, a 3-minute shadow run over all 17 Dec 21 strikes received book updates on every strike from both venues (18,610 evaluations, 0 tickets), and the live locks refuse without the environment switch and without a real terminal. Side-by-side against the proven single-strike watchers ran the evening of Dec 20 (`logs/rehearsal/multi-long-17.out` against `1221-*.out`); outcome recorded in the plan history once read.
+
+**Fallback.** The single-strike runner is unchanged in history: `git show 8d4c998:apps/executor/src/micro-arb/runner.ts > apps/executor/src/micro-arb/runner-single.ts`, then run that with `--event <key>` if the whole-ladder trader misbehaves.

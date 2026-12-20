@@ -1,0 +1,504 @@
+import { describe, expect, it } from 'vitest'
+import { CURATED_US_PAIRS } from '@spreadradar/domain'
+import {
+  complementPreviewOrder,
+  createMicroArbSession,
+  microArbPairClosesAt,
+  selectSessionPairs,
+  type MicroArbSessionDeps,
+} from '../src/micro-arb/session.js'
+import type { MicroArbAttemptResult, MicroArbSessionState } from '../src/micro-arb/live.js'
+
+const pairA = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46500-12-21-K-US')!
+const pairB = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46500-12-21-K-US')!
+const SEA_PHI = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-SEA-PHI-2026-12-19-K-US')!
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** Lets the session's async attempt/preview handlers run to completion. */
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
+interface HarnessOptions {
+  live?: boolean
+  maxAttempts?: number
+  liveState?: MicroArbSessionState
+  execute?: MicroArbSessionDeps['execute']
+  afterAttempt?: MicroArbSessionDeps['afterAttempt']
+  previewOrder?: MicroArbSessionDeps['previewOrder']
+  feedsUp?: MicroArbSessionDeps['feedsUp']
+}
+
+function harness(options: HarnessOptions = {}) {
+  const { live = false, maxAttempts = 1, ...deps } = options
+  let now = Date.parse('2026-12-21T21:00:00.000Z')
+  const lines: string[] = []
+  const errors: string[] = []
+  const logs: Array<Record<string, unknown>> = []
+  const session = createMicroArbSession({
+    pairs: [pairA, pairB],
+    config: {
+      clipUsd: 5,
+      priceProtectionCents: 1,
+      pmFeeProfile: 'api_standard',
+      cooldownMs: 15_000,
+      live,
+      maxAttempts,
+    },
+    log: (obj) => logs.push(obj),
+    emit: (line) => lines.push(line),
+    emitError: (line) => errors.push(line),
+    nowMs: () => now,
+    ...deps,
+  })
+  session.setPmShortCapacityUsd(9.05)
+  const iso = (): string => new Date(now).toISOString()
+  return {
+    session,
+    lines,
+    errors,
+    logs,
+    advance: (ms: number): void => {
+      now += ms
+    },
+    kalshi: (pair: typeof pairA, yesBid: number, yesAsk: number, kalshiAgeMs = 0): void => {
+      session.onKalshiBook({
+        ticker: pair.kalshiTicker!,
+        top: { yesBid, yesAsk, yesBidSize: 1000, yesAskSize: 150 },
+        recvTs: new Date(now - kalshiAgeMs).toISOString(),
+      })
+    },
+    pmUs: (pair: typeof pairA, bid: number, ask: number): void => {
+      session.onPmUsMessage(
+        {
+          marketData: {
+            marketSlug: pair.polymarketUsSlug,
+            state: 'MARKET_STATE_OPEN',
+            bids: [{ px: { value: bid.toFixed(4), currency: 'USD' }, qty: '224' }],
+            offers: [{ px: { value: ask.toFixed(4), currency: 'USD' }, qty: '3' }],
+          },
+        },
+        iso(),
+      )
+    },
+  }
+}
+
+/** Kalshi YES 0.80/0.81 against PM US YES 0.85/0.88: buy YES on Kalshi, buy NO on PM US for 0.96. */
+function gapA(h: ReturnType<typeof harness>): void {
+  h.kalshi(pairA, 0.8, 0.81)
+  h.pmUs(pairA, 0.85, 0.88)
+}
+
+/** Aligned books: 0.41 + 0.59 = 1.00, nothing to take. */
+function flatB(h: ReturnType<typeof harness>): void {
+  h.kalshi(pairB, 0.4, 0.41)
+  h.pmUs(pairB, 0.41, 0.42)
+}
+
+/** Kalshi YES 0.30/0.31 against PM US YES 0.72/0.75: 0.31 + 0.28 = 0.59 gross cost. */
+function gapB(h: ReturnType<typeof harness>): void {
+  h.kalshi(pairB, 0.3, 0.31)
+  h.pmUs(pairB, 0.72, 0.75)
+}
+
+const hedged = (pnl: number): MicroArbAttemptResult => ({
+  outcome: 'hedged',
+  attemptId: 'attempt-1',
+  hedgedContracts: 6,
+  residualContracts: 0,
+  attemptPnlUsd: pnl,
+})
+
+describe('createMicroArbSession — routing', () => {
+  it('tickets only the strike whose books have gapped and labels the ticket with that strike', () => {
+    const h = harness()
+    gapA(h)
+    flatB(h)
+    expect(h.lines).toHaveLength(1)
+    expect(h.lines[0]).toContain('SHADOW ARB #1')
+    expect(h.lines[0]).toContain(pairA.eventKey)
+    expect(h.lines[0]).toContain('YES_KALSHI__NO_PMUS · 6 pairs · detection 2.04% net (PM US fee api_standard)')
+    const stats = h.session.stats()
+    // One evaluation per book update that arrives after both venues have quoted the strike.
+    expect(stats).toMatchObject({ updates: 2, tickets: 1, previews: 0, pmShortCapacityUsd: 9.05 })
+    expect(stats.pairs.map((p) => [p.eventKey, p.tickets])).toEqual([
+      [pairA.eventKey, 1],
+      [pairB.eventKey, 0],
+    ])
+    expect(stats.pairs[0]!.bestEdgeSeen).toBeCloseTo(0.04, 6)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
+  })
+
+  it('ignores books for markets it was not started with', () => {
+    const h = harness()
+    h.session.onKalshiBook({
+      ticker: 'KXBTCD-26DEC2117-T46999.99',
+      top: { yesBid: 0.5, yesAsk: 0.51, yesBidSize: 10, yesAskSize: 10 },
+      recvTs: new Date().toISOString(),
+    })
+    h.session.onPmUsMessage(
+      { marketData: { marketSlug: 'cpc-btc-above-day-2026-12-21-47000', state: 'MARKET_STATE_OPEN' } },
+      new Date().toISOString(),
+    )
+    expect(h.session.stats().updates).toBe(0)
+    expect(h.lines).toHaveLength(0)
+  })
+
+  it('waits for both venues before evaluating a strike', () => {
+    const h = harness()
+    h.kalshi(pairA, 0.8, 0.81)
+    expect(h.session.stats().updates).toBe(0)
+    h.pmUs(pairA, 0.85, 0.88)
+    expect(h.session.stats()).toMatchObject({ updates: 1, tickets: 1 })
+    h.kalshi(pairA, 0.8, 0.81)
+    // Evaluated again, but the strike's 15 s cooldown is still running from the first ticket.
+    expect(h.session.stats()).toMatchObject({ updates: 2, tickets: 1 })
+  })
+
+  it('does not act on a Kalshi top older than two seconds', () => {
+    const h = harness()
+    h.kalshi(pairA, 0.8, 0.81, 2_001)
+    h.pmUs(pairA, 0.85, 0.88)
+    expect(h.session.stats()).toMatchObject({ updates: 1, tickets: 0 })
+  })
+
+  it('evaluates nothing while a price feed is down, then carries on', () => {
+    let up = true
+    const h = harness({ feedsUp: () => up })
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    h.advance(15_000)
+    up = false
+    gapA(h)
+    expect(h.session.stats()).toMatchObject({ updates: 1, tickets: 1 })
+    up = true
+    gapA(h)
+    // Both of the strike's book updates are evaluated again; the first is the ticket.
+    expect(h.session.stats()).toMatchObject({ updates: 3, tickets: 2 })
+  })
+})
+
+describe('createMicroArbSession — shadow', () => {
+  it('issues one ticket per strike per cooldown, then another once the cooldown has passed', () => {
+    const h = harness()
+    gapA(h)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    h.advance(15_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(2)
+    expect(h.lines[1]).toContain('SHADOW ARB #2')
+  })
+
+  it('asks Polymarket US to check the order and its mirror, and never executes anything', async () => {
+    const orders: Array<{ marketSlug: string; intent: string; price: string }> = []
+    const h = harness({
+      previewOrder: async (order) => {
+        orders.push({ marketSlug: order.marketSlug, intent: order.intent, price: order.price.value })
+        return { order: { state: 'ORDER_STATE_PENDING_NEW', marketMetadata: { outcome: 'No' } } }
+      },
+    })
+    gapA(h)
+    expect(orders).toHaveLength(2)
+    expect(orders[0]).toMatchObject({ marketSlug: pairA.polymarketUsSlug, intent: 'ORDER_INTENT_BUY_SHORT', price: '0.8500' })
+    expect(orders[1]).toMatchObject({ marketSlug: pairA.polymarketUsSlug, intent: 'ORDER_INTENT_BUY_LONG', price: '0.1500' })
+    await flush()
+    expect(h.session.stats()).toMatchObject({ tickets: 1, previews: 1 })
+    expect(h.lines[1]).toContain('PM US non-executing preview accepted')
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket', 'pm_us_preview'])
+  })
+
+  it('reports a refused preview without stopping the watch', async () => {
+    const h = harness({ previewOrder: async () => { throw new Error('preview rejected by venue') } })
+    gapA(h)
+    await flush()
+    expect(h.errors[0]).toContain('PM US preview rejected: preview rejected by venue')
+    expect(h.session.stats()).toMatchObject({ tickets: 1, previews: 0 })
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'pm_us_preview_error' })
+  })
+})
+
+describe('createMicroArbSession — live gating', () => {
+  it('runs one attempt for the gapped strike and blocks every other strike until it finishes', async () => {
+    const gate = deferred<MicroArbAttemptResult>()
+    const calls: Array<{ eventKey: string; contracts: number }> = []
+    const liveState: MicroArbSessionState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    let afterAttemptCalls = 0
+    const h = harness({
+      live: true,
+      maxAttempts: 3,
+      liveState,
+      execute: async (plan, eventKey) => {
+        calls.push({ eventKey, contracts: plan.contracts })
+        return gate.promise
+      },
+      afterAttempt: async () => {
+        afterAttemptCalls += 1
+      },
+    })
+    gapA(h)
+    expect(calls).toEqual([{ eventKey: pairA.eventKey, contracts: 6 }])
+    expect(h.lines[0]).toContain('LIVE SIGNAL #1')
+    expect(h.session.isLiveInFlight()).toBe(true)
+
+    // A second strike gaps while the first attempt is still working: no order may go out.
+    gapB(h)
+    expect(calls).toHaveLength(1)
+    expect(h.lines.filter((l) => l.includes('LIVE SIGNAL'))).toHaveLength(1)
+
+    liveState.attemptsUsed = 1
+    liveState.realizedPnlUsd = 0.11
+    gate.resolve(hedged(0.11))
+    await flush()
+    expect(afterAttemptCalls).toBe(1)
+    expect(h.session.isLiveInFlight()).toBe(false)
+    expect(h.session.isStopRequested()).toBe(false)
+    expect(h.lines[1]).toContain('✅ Live result: hedged · hedged=6ct · residual=0ct · P&L=$0.1100')
+
+    // The blocked strike is free to act now that the first attempt has settled.
+    gapB(h)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual({ eventKey: pairB.eventKey, contracts: expect.any(Number) })
+  })
+
+  it('keeps the attempt in flight until balances have been re-read after an attempt', async () => {
+    const refresh = deferred<void>()
+    const h = harness({
+      live: true,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => hedged(0.05),
+      afterAttempt: () => refresh.promise,
+    })
+    gapA(h)
+    await flush()
+    expect(h.session.isLiveInFlight()).toBe(true)
+    h.advance(15_000)
+    gapA(h)
+    expect(h.lines.filter((l) => l.includes('LIVE SIGNAL'))).toHaveLength(1)
+    refresh.resolve()
+    await flush()
+    expect(h.session.isLiveInFlight()).toBe(false)
+  })
+
+  it('stops the session once the shared attempt limit is used, across strikes', async () => {
+    const liveState: MicroArbSessionState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    let calls = 0
+    const h = harness({
+      live: true,
+      maxAttempts: 1,
+      liveState,
+      execute: async () => {
+        calls += 1
+        liveState.attemptsUsed += 1
+        return hedged(0.11)
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(calls).toBe(1)
+    expect(h.session.isStopRequested()).toBe(true)
+    h.advance(60_000)
+    gapA(h)
+    gapB(h)
+    expect(calls).toBe(1)
+  })
+
+  it('stops the session when the executor reports a halt, even with attempts left', async () => {
+    const liveState: MicroArbSessionState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    const h = harness({
+      live: true,
+      maxAttempts: 3,
+      liveState,
+      execute: async () => {
+        liveState.attemptsUsed = 1
+        liveState.halted = true
+        liveState.haltReason = 'unwind incomplete'
+        return { outcome: 'manual_intervention_required', attemptId: 'a', hedgedContracts: 0, residualContracts: 6, attemptPnlUsd: -0.2 }
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(h.session.isStopRequested()).toBe(true)
+    expect(h.lines[1]).toContain('⚠️ Live result: manual_intervention_required')
+  })
+
+  it('halts the whole session when an attempt throws', async () => {
+    const liveState: MicroArbSessionState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    let calls = 0
+    const h = harness({
+      live: true,
+      maxAttempts: 3,
+      liveState,
+      execute: async () => {
+        calls += 1
+        throw new Error('venue timeout')
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(liveState).toMatchObject({ halted: true, haltReason: 'venue timeout' })
+    expect(h.session.isStopRequested()).toBe(true)
+    expect(h.session.isLiveInFlight()).toBe(false)
+    expect(h.errors[0]).toContain('Live attempt threw — session halted: venue timeout')
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'live_error', eventKey: pairA.eventKey })
+    h.advance(60_000)
+    gapB(h)
+    expect(calls).toBe(1)
+  })
+
+  it('pauses every strike for 45 seconds after the executor refuses an attempt', async () => {
+    let calls = 0
+    const h = harness({
+      live: true,
+      maxAttempts: 3,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => {
+        calls += 1
+        return { outcome: 'rejected', reason: 'insufficient Kalshi balance' }
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(h.lines[1]).toContain('⏭ Live attempt skipped: insufficient Kalshi balance')
+    expect(h.session.isStopRequested()).toBe(false)
+    h.advance(20_000)
+    gapA(h)
+    gapB(h)
+    expect(calls).toBe(1)
+    h.advance(25_000)
+    gapB(h)
+    expect(calls).toBe(2)
+  })
+
+  it('still refreshes balances and releases the gate when the post-attempt refresh fails', async () => {
+    const h = harness({
+      live: true,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => hedged(0.11),
+      afterAttempt: async () => {
+        throw new Error('balances endpoint down')
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(h.session.isLiveInFlight()).toBe(false)
+    expect(h.errors[0]).toContain('Post-attempt balance refresh failed: balances endpoint down')
+  })
+
+  it('refuses to start a live session without its shared state or its executor', () => {
+    const base = {
+      pairs: [pairA],
+      log: (): void => {},
+      config: { clipUsd: 5, priceProtectionCents: 1, pmFeeProfile: 'api_standard' as const, cooldownMs: 15_000, live: true, maxAttempts: 1 },
+    }
+    expect(() => createMicroArbSession(base)).toThrow(/needs liveState and execute/)
+    expect(() =>
+      createMicroArbSession({ ...base, liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false } }),
+    ).toThrow(/needs liveState and execute/)
+    expect(() =>
+      createMicroArbSession({
+        ...base,
+        liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+        execute: async () => ({ outcome: 'rejected', reason: 'x' }),
+        config: { ...base.config, maxAttempts: 4 },
+      }),
+    ).toThrow(/maxAttempts must be an integer in 1\.\.3/)
+    expect(() => createMicroArbSession({ ...base, pairs: [] })).toThrow(/at least one pair/)
+  })
+})
+
+describe('complementPreviewOrder', () => {
+  it('mirrors the side and reflects the YES-side price', () => {
+    expect(
+      complementPreviewOrder({
+        marketSlug: 'cpc-btc-above-day-2026-12-21-46500',
+        type: 'ORDER_TYPE_LIMIT',
+        price: { value: '0.8500', currency: 'USD' },
+        quantity: 6,
+        tif: 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL',
+        intent: 'ORDER_INTENT_BUY_SHORT',
+      }),
+    ).toMatchObject({ intent: 'ORDER_INTENT_BUY_LONG', price: { value: '0.1500', currency: 'USD' }, quantity: 6 })
+    expect(
+      complementPreviewOrder({
+        marketSlug: 'cpc-btc-above-day-2026-12-21-46500',
+        type: 'ORDER_TYPE_LIMIT',
+        price: { value: '0.1800', currency: 'USD' },
+        quantity: 6,
+        tif: 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL',
+        intent: 'ORDER_INTENT_BUY_LONG',
+      }),
+    ).toMatchObject({ intent: 'ORDER_INTENT_BUY_SHORT', price: { value: '0.8200' } })
+  })
+})
+
+describe('selectSessionPairs', () => {
+  const beforeSettlement = new Date('2026-12-21T21:00:00Z')
+
+  it('picks every active strike of the ladder that settles on the given day', () => {
+    const picked = selectSessionPairs({ ladderDate: '2026-12-21' }, { live: true, now: beforeSettlement })
+    expect(picked).toHaveLength(17)
+    expect(new Set(picked.map((e) => e.eventKey)).size).toBe(17)
+    for (const entry of picked) {
+      expect(entry.eventKey).toMatch(/^CRYPTO-BTC-(ABOVE|RANGE)-\d+-12-21-K-US$/)
+      expect(entry.active).toBe(true)
+    }
+    expect(picked.map((e) => e.eventKey)).toEqual(
+      CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith('-12-21-K-US')).map((e) => e.eventKey),
+    )
+  })
+
+  it('refuses the ladder once its settlement time has passed, or when its strikes are retired', () => {
+    // Flags are still `active` at the settlement instant; the settlement time itself closes the pair.
+    expect(() => selectSessionPairs({ ladderDate: '2026-12-21' }, { live: true, now: new Date('2026-12-21T22:00:00Z') })).toThrow(
+      /closed at 2026-12-21T22:00:00Z — nothing left to arbitrage/,
+    )
+    // A day whose strikes were flagged off after settling has nothing to pick at any time.
+    expect(() => selectSessionPairs({ ladderDate: '2026-12-19' }, { live: false, now: new Date('2026-12-19T21:00:00Z') })).toThrow(
+      /No active BTC ladder pairs settle on 2026-12-19/,
+    )
+  })
+
+  it('keeps explicit keys in order, splitting comma lists and dropping repeats', () => {
+    const picked = selectSessionPairs(
+      { eventKeys: [`${pairB.eventKey}, ${pairA.eventKey}`, pairB.eventKey] },
+      { live: false, now: beforeSettlement },
+    )
+    expect(picked.map((e) => e.eventKey)).toEqual([pairB.eventKey, pairA.eventKey])
+  })
+
+  it('refuses unknown, retired and closed pairs', () => {
+    expect(() => selectSessionPairs({ eventKeys: ['NO-SUCH-PAIR'] }, { live: false, now: beforeSettlement })).toThrow(/Unknown US pair/)
+    expect(() => selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: false, now: beforeSettlement })).toThrow(/retired/)
+    expect(() => selectSessionPairs({ eventKeys: [pairA.eventKey] }, { live: false, now: new Date('2026-12-21T22:00:00Z') })).toThrow(
+      /closed at 2026-12-21T22:00:00Z/,
+    )
+    expect(() => selectSessionPairs({}, { live: false, now: beforeSettlement })).toThrow(/--event <eventKey>/)
+    expect(() => selectSessionPairs({ ladderDate: 'tomorrow' }, { live: false, now: beforeSettlement })).toThrow(/YYYY-MM-DD/)
+  })
+
+  it('refuses sports pairs for a live session but allows them in shadow', () => {
+    const liveSports = { ...SEA_PHI, active: true, closeTime: '2027-01-19T22:00:00Z' }
+    const pairs = [...CURATED_US_PAIRS.filter((e) => e.eventKey !== SEA_PHI.eventKey), liveSports]
+    expect(() => selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: true, now: beforeSettlement, pairs })).toThrow(
+      /non-sports only — 'NFL-SEA-PHI-2026-12-19-K-US' is a NFL pair/,
+    )
+    expect(selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: false, now: beforeSettlement, pairs })).toEqual([liveSports])
+  })
+})
+
+describe('microArbPairClosesAt', () => {
+  it('uses the daily ladder settlement where the pair has one, else one live window after close', () => {
+    expect(microArbPairClosesAt(pairA)).toBe('2026-12-21T22:00:00Z')
+    const noExpiry = { ...SEA_PHI, expiresAt: undefined }
+    expect(microArbPairClosesAt(noExpiry)).toBe(new Date(Date.parse(SEA_PHI.closeTime) + 4 * 3_600_000).toISOString())
+  })
+})
