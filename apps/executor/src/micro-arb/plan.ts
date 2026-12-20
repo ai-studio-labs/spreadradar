@@ -31,7 +31,15 @@ export interface MicroArbPlanConfig {
   priceProtectionCents?: number
   minNetEdgePct?: number
   minWorstCaseNetEdgePct?: number
+  /** Defaults to `api_standard` — the fee PM US actually collects at match time. */
   pmUsFeeProfile?: PolymarketUsFeeProfile
+  /**
+   * Buying power that must cover margin + premium when the PM US leg is a NO buy (BUY_SHORT).
+   * PM US books that as a short YES position and reports $1/share of margin requirement
+   * (observed live 2026-12-20: 5 NO → marginRequirement 5). Enforcement is unverified, so size
+   * for contracts × (1 + limit) ≤ this. Undefined = no cap.
+   */
+  polymarketUsShortCapacityUsd?: number
 }
 
 export type MicroArbDirection = 'YES_KALSHI__NO_PMUS' | 'NO_KALSHI__YES_PMUS'
@@ -82,6 +90,20 @@ function isUsableQuote(q: VenueYesQuote): boolean {
 }
 
 /**
+ * PM US rounds each order's taker fee to whole cents (observed live 2026-12-20: 5 NO @ 0.18 were
+ * charged $0.05 on a raw $0.0512). Rounded UP here so the worst-case clamp never understates it.
+ */
+export function pmUsOrderFeeUsd(
+  model: PolymarketUsFeeModel,
+  side: OutcomeSide,
+  price: number,
+  count: number,
+): number {
+  if (price <= 0 || price >= 1 || count <= 0) return 0
+  return Math.ceil(feeForOrder(model, side, price, count) * 100 - 1e-9) / 100
+}
+
+/**
  * Best raw (pre-fee) complementary edge across both directions:
  * YES_K + NO_P = yesAsk_K + (1 − yesBid_P), NO_K + YES_P = (1 − yesBid_K) + yesAsk_P.
  * Never sums YES+YES or NO+NO (those are same-direction packages, not arbs).
@@ -118,7 +140,9 @@ export function planMicroArb(
   const maxSlip = Math.floor(config.priceProtectionCents ?? 1)
   const minEdge = config.minNetEdgePct ?? 0.02
   const minWorst = config.minWorstCaseNetEdgePct ?? 0.005
-  const profile = config.pmUsFeeProfile ?? 'api_promo'
+  // Default to the fee PM US actually collects at match time (Θ = 0.0695, observed live
+  // 2026-12-20). The 70% API promo rebate is credited back later, if at all — never relied on.
+  const profile = config.pmUsFeeProfile ?? 'api_standard'
   const kFee = new KalshiPerContractFeeModel()
   const pFee = new PolymarketUsFeeModel(profile)
   const pBaseFee = new PolymarketUsFeeModel('api_base')
@@ -167,11 +191,15 @@ export function planMicroArb(
     for (let slip = maxSlip; slip >= 0; slip--) {
       const kLimit = round2(Math.min(0.99, c.kAsk + slip / 100))
       const pLimit = round2(Math.min(0.99, c.pAsk + slip / 100))
-      const contracts = Math.min(c.available, Math.floor(clip / Math.max(kLimit, pLimit)))
+      let contracts = Math.min(c.available, Math.floor(clip / Math.max(kLimit, pLimit)))
+      if (c.pmUsOutcome === 'NO' && config.polymarketUsShortCapacityUsd !== undefined) {
+        // A NO buy on PM US is a short YES position: $1/share margin + the premium must fit.
+        contracts = Math.min(contracts, Math.floor(config.polymarketUsShortCapacityUsd / (1 + pLimit)))
+      }
       if (contracts < 1) continue
 
       const kFeeTotal = feeForOrder(kFee, c.kalshiOutcome, kLimit, contracts)
-      const pFeeTotal = feeForOrder(pFee, c.pmUsOutcome, pLimit, contracts)
+      const pFeeTotal = pmUsOrderFeeUsd(pFee, c.pmUsOutcome, pLimit, contracts)
       const spend = round4(contracts * (kLimit + pLimit))
       const worstCostPerPair = round4(
         kLimit + pLimit + (kFeeTotal + pFeeTotal) / contracts,
@@ -179,7 +207,7 @@ export function planMicroArb(
       const worstEdge = round4(1 - worstCostPerPair)
       if (worstEdge < minWorst - 1e-9) continue
 
-      const baseFeeTotal = feeForOrder(pBaseFee, c.pmUsOutcome, pLimit, contracts)
+      const baseFeeTotal = pmUsOrderFeeUsd(pBaseFee, c.pmUsOutcome, pLimit, contracts)
       const kOrder: CreateOrderParams = {
         ticker: quotes.kalshiTicker,
         action: 'buy',

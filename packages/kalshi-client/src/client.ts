@@ -219,6 +219,7 @@ export class KalshiClient {
       remainingCount: Number(raw.remaining_count),
       averageFillPriceDollars:
         raw.average_fill_price !== undefined ? Number(raw.average_fill_price) : undefined,
+      averageFeePaidDollars: raw.average_fee_paid !== undefined ? Number(raw.average_fee_paid) : undefined,
       tsMs: raw.ts_ms,
     }
   }

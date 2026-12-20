@@ -130,7 +130,13 @@ export interface PlacedOrder {
   clientOrderId?: string
   fillCount: number
   remainingCount: number
+  /**
+   * Volume-weighted fill price on the YES side — for a NO order this is 1 − what each NO
+   * contract cost (verified on the demo exchange 2026-12-20).
+   */
   averageFillPriceDollars?: number
+  /** Venue fee per filled contract (`average_fee_paid`), when reported. */
+  averageFeePaidDollars?: number
   tsMs: number
 }
 

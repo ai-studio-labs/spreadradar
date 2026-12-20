@@ -129,7 +129,14 @@ export interface PmUsOrder {
   action?: string
   avgPx?: PmUsMoney
   commissionNotionalTotalCollected?: PmUsMoney
-  marketMetadata?: { slug?: string; title?: string; outcome?: string; eventSlug?: string }
+  marketMetadata?: {
+    slug?: string
+    title?: string
+    outcome?: string
+    eventSlug?: string
+    subject?: { id?: number; name?: string; subjectType?: string }
+  }
+  estimatedCommission?: PmUsMoney | null
 }
 
 /** Preview returns { order }; retained index signature covers gateway version drift. */

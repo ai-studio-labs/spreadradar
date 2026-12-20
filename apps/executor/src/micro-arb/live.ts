@@ -166,7 +166,7 @@ export type MicroArbAttemptResult =
       reason?: string
     }
 
-interface LegFill {
+export interface LegFill {
   status: 'filled' | 'partial' | 'unfilled' | 'unknown'
   orderId?: string
   filledContracts: number
@@ -209,6 +209,33 @@ export function pmUsPositionBaseline(
     qtySold: Number(row?.qtySold ?? 0) || 0,
   }
 }
+
+/**
+ * Which running total on a PM US position an intent moves. `BUY_SHORT` (buy NO) is booked as
+ * SELLING YES, so it raises `qtySold` — verified live 2026-12-20 (test order EERC3DK016TC: 5 NO
+ * bought → qtySold 5, netPosition -5). `SELL_SHORT` (sell NO ≡ buy YES) is assumed symmetric.
+ */
+export function pmUsIntentBucket(intent: PmUsOrderPreviewRequest['intent']): 'qtyBought' | 'qtySold' {
+  return intent === 'ORDER_INTENT_BUY_LONG' || intent === 'ORDER_INTENT_SELL_SHORT' ? 'qtyBought' : 'qtySold'
+}
+
+function applyPmUsFill(
+  baseline: PmUsBaseline,
+  intent: PmUsOrderPreviewRequest['intent'],
+  filled: number,
+): PmUsBaseline {
+  const bucket = pmUsIntentBucket(intent)
+  return { ...baseline, [bucket]: baseline[bucket] + filled }
+}
+
+/** Terminal OrderState values per docs.polymarket.us; `PENDING_*` and `NEW` are still in flight. */
+export function isTerminalPmUsOrderState(state: string | undefined): boolean {
+  return /^ORDER_STATE_(FILLED|PARTIALLY_FILLED|CANCELED|REPLACED|REJECTED|EXPIRED)$/.test(state ?? '')
+}
+
+/** Bound on how long an in-flight PM US order is polled before its state is declared unknown. */
+export const PM_US_ORDER_STATE_POLLS = 6
+export const PM_US_ORDER_POLL_MS = 250
 
 /**
  * Builds the immediate risk-flattening IOC order for an unhedged residual.
@@ -286,7 +313,7 @@ function filledStatus(filled: number, requested: number): LegFill['status'] {
   return filled >= requested ? 'filled' : 'partial'
 }
 
-async function resolveKalshiLeg(
+export async function resolveKalshiLeg(
   clients: MicroArbLiveClients,
   params: CreateOrderParams & { clientOrderId: string },
   outcome: OutcomeSide,
@@ -298,14 +325,45 @@ async function resolveKalshiLeg(
 ): Promise<LegFill> {
   if (placed.status === 'fulfilled') {
     const p = placed.value
-    const filled = Math.max(0, Math.round(p.fillCount))
-    const avg = filled > 0 ? (p.averageFillPriceDollars ?? params.priceDollars) : undefined
+    const reported = Number(p.fillCount)
+    if (!Number.isFinite(reported)) {
+      // Malformed or drifted response: never guess a fill count. Surface it as unknown so the
+      // session halts for manual reconciliation instead of unwinding against a NaN.
+      return {
+        status: 'unknown',
+        orderId: p.orderId,
+        filledContracts: 0,
+        feeUsd: 0,
+        error: `Kalshi order response had no usable fill count (fill_count=${String(p.fillCount)})`,
+      }
+    }
+    const filled = Math.max(0, Math.round(reported))
+    const reportedYesAvg = p.averageFillPriceDollars !== undefined ? Number(p.averageFillPriceDollars) : NaN
+    // `average_fill_price` is the YES-side price even for a NO order (V2 single book; verified on
+    // the demo exchange 2026-12-20), so each NO contract cost 1 − that. A missing value falls back
+    // to our own limit — the most a buy can have paid.
+    const yesAvg =
+      filled > 0
+        ? Number.isFinite(reportedYesAvg)
+          ? reportedYesAvg
+          : outcome === 'YES'
+            ? params.priceDollars
+            : round4(1 - params.priceDollars)
+        : undefined
+    const avg = yesAvg === undefined ? undefined : outcome === 'YES' ? yesAvg : round4(1 - yesAvg)
+    const venueFeePerContract = p.averageFeePaidDollars !== undefined ? Number(p.averageFeePaidDollars) : NaN
     return {
       status: filledStatus(filled, params.count),
       orderId: p.orderId,
       filledContracts: filled,
       avgContractPrice: avg,
-      feeUsd: avg !== undefined && filled > 0 ? feeForOrder(kFee, outcome, avg, filled) : 0,
+      // Prefer the venue's own fee over the (conservatively cent-rounded) model.
+      feeUsd:
+        avg !== undefined && filled > 0
+          ? Number.isFinite(venueFeePerContract)
+            ? round4(venueFeePerContract * filled)
+            : feeForOrder(kFee, outcome, avg, filled)
+          : 0,
     }
   }
 
@@ -350,7 +408,7 @@ async function resolveKalshiLeg(
   }
 }
 
-async function resolvePmUsLeg(
+export async function resolvePmUsLeg(
   clients: MicroArbLiveClients,
   order: PmUsOrderPreviewRequest,
   outcome: OutcomeSide,
@@ -377,10 +435,36 @@ async function resolvePmUsLeg(
       return summarize(fromExec.filled, fromExec.avgContractPrice, res.id)
     }
     if (res.id) {
-      const fetched = await clients.polymarketUs.getOrder(res.id)
-      const filled = Math.max(0, Number(fetched.cumQuantity ?? 0))
-      const yesAvg = fetched.avgPx?.value !== undefined ? Number(fetched.avgPx.value) : undefined
-      return summarize(filled, yesAvg !== undefined ? contractFromYes(yesAvg) : undefined, res.id)
+      // Without `synchronousExecution` the venue returns only an id, and an immediate read can
+      // still be PENDING_NEW (verified live 2026-12-20). An in-flight order is never assumed
+      // unfilled: poll to a terminal state, else report unknown so the session halts.
+      let fetched = await clients.polymarketUs.getOrder(res.id)
+      for (let poll = 0; poll < PM_US_ORDER_STATE_POLLS && !isTerminalPmUsOrderState(fetched.state); poll++) {
+        await sleep(PM_US_ORDER_POLL_MS)
+        fetched = await clients.polymarketUs.getOrder(res.id)
+      }
+      const cum = Number(fetched.cumQuantity ?? 0)
+      if (!isTerminalPmUsOrderState(fetched.state) || !Number.isFinite(cum)) {
+        return {
+          status: 'unknown',
+          orderId: res.id,
+          filledContracts: 0,
+          error: `PM US order ${res.id} is ${fetched.state ?? 'in an unknown state'} after ${PM_US_ORDER_STATE_POLLS} state reads`,
+        }
+      }
+      const filled = Math.max(0, cum)
+      const yesAvg = Number(fetched.avgPx?.value)
+      const leg = summarize(
+        filled,
+        fetched.avgPx?.value !== undefined && Number.isFinite(yesAvg) ? contractFromYes(yesAvg) : undefined,
+        res.id,
+      )
+      // Prefer the venue's own commission over the model: the live test showed a fee at the
+      // standard rate while the model assumed the promo rebate.
+      const venueFee = Number(fetched.commissionNotionalTotalCollected?.value)
+      if (filled > 0 && Number.isFinite(venueFee)) leg.feeUsd = venueFee
+      if (filled === 0 && fetched.state !== 'ORDER_STATE_FILLED') leg.error = `PM US order ${fetched.state}`
+      return leg
     }
     return summarize(0, undefined, undefined)
   }
@@ -397,8 +481,9 @@ async function resolvePmUsLeg(
       await clients.polymarketUs.cancelAllOrders([order.marketSlug])
     }
     const nowPos = pmUsPositionBaseline(positions, order.marketSlug)
-    const isBuy = order.intent === 'ORDER_INTENT_BUY_LONG' || order.intent === 'ORDER_INTENT_BUY_SHORT'
-    const delta = isBuy ? nowPos.qtyBought - baseline.qtyBought : nowPos.qtySold - baseline.qtySold
+    // Diff the total this intent actually moves (BUY_SHORT raises qtySold — see pmUsIntentBucket).
+    const bucket = pmUsIntentBucket(order.intent)
+    const delta = nowPos[bucket] - baseline[bucket]
     const filled = Math.min(order.quantity, Math.max(0, Math.round(delta * 100) / 100))
     return summarize(filled, undefined, resting[0]?.id, errMsg)
   } catch (reconcileErr) {
@@ -434,7 +519,9 @@ export async function executeMicroArbAttempt(
   const isKilled = config.isKilled ?? defaultIsKilled
   const now = config.now ?? (() => new Date())
   const reconcileDelayMs = config.reconcileDelayMs ?? 750
-  const profile = config.pmUsFeeProfile ?? 'api_promo'
+  // Default to the fee PM US actually collects at match time (Θ = 0.0695, observed live
+  // 2026-12-20). The 70% API promo rebate is credited back later, if at all — never relied on.
+  const profile = config.pmUsFeeProfile ?? 'api_standard'
   const kFee = new KalshiPerContractFeeModel()
   const pFee = new PolymarketUsFeeModel(profile)
 
@@ -599,6 +686,9 @@ export async function executeMicroArbAttempt(
   let attemptPnl = hedged - kYesCost - pYesCost
   let residualAfterUnwind = residualYes
   let unwindError: string | undefined
+  // Running expectation of the PM US position totals, so an unwind is diffed against what the
+  // account should look like AFTER the entry fill rather than against zero.
+  let pmBase: PmUsBaseline = applyPmUsFill(baseline, plan.polymarketUs.order.intent, pFilled)
 
   if (residualYes !== 0) {
     let remaining = residualYes
@@ -643,12 +733,15 @@ export async function executeMicroArbAttempt(
           clients,
           unwind.order as PmUsOrderPreviewRequest,
           unwind.outcome,
-          { qtyBought: 0, qtySold: 0 },
+          { ...pmBase },
           settled[0]!,
           sleep,
           reconcileDelayMs,
           pFee,
         )
+        if (uLeg.status !== 'unknown') {
+          pmBase = applyPmUsFill(pmBase, (unwind.order as PmUsOrderPreviewRequest).intent, uLeg.filledContracts)
+        }
       }
 
       await ledger.append({

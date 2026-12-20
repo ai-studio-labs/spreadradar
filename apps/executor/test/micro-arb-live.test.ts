@@ -6,11 +6,13 @@ import {
   buildUnwindOrder,
   executeMicroArbAttempt,
   MemoryMicroArbLiveLedger,
+  PM_US_ORDER_STATE_POLLS,
   type MicroArbLiveClients,
   type MicroArbLiveEvent,
   type MicroArbSessionState,
 } from '../src/micro-arb/live.js'
 
+/** Fixture plan built on the promo fee schedule; the executor under test runs on its own default. */
 function makePlan(kalshiBid: number, kalshiAsk: number, pmBid: number, pmAsk: number): MicroArbPlan {
   const quotes: MicroArbMarketQuotes = {
     kalshiTicker: 'KXNBAGAME-26DEC19LALDEN-LAL',
@@ -18,7 +20,7 @@ function makePlan(kalshiBid: number, kalshiAsk: number, pmBid: number, pmAsk: nu
     kalshi: { yesBid: kalshiBid, yesAsk: kalshiAsk, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-19T19:00:00Z' },
     polymarketUs: { yesBid: pmBid, yesAsk: pmAsk, yesBidSize: 4000, yesAskSize: 4000, asOf: '2026-12-19T19:00:00Z' },
   }
-  const plan = planMicroArb(quotes, { clipUsdPerLeg: 10 })
+  const plan = planMicroArb(quotes, { clipUsdPerLeg: 10, pmUsFeeProfile: 'api_promo' })
   if (!plan) throw new Error('expected test quotes to produce a plan')
   return plan
 }
@@ -79,7 +81,14 @@ function mockClients(opts: MockOptions = {}) {
         const yesPx = Number(order.price.value)
         return pmFilled('p-ord-1', order.quantity, yesPx)
       }),
-      getOrder: vi.fn(async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'aec-nba-lal-den-2026-12-19', cumQuantity: 0 })),
+      getOrder: vi.fn(
+        async (id): Promise<PmUsOrder> => ({
+          id,
+          marketSlug: 'aec-nba-lal-den-2026-12-19',
+          state: 'ORDER_STATE_CANCELED',
+          cumQuantity: 0,
+        }),
+      ),
       getOpenOrders: vi.fn(async () => ({ orders: [] })),
       cancelAllOrders: vi.fn(async () => ({})),
     },
@@ -250,7 +259,9 @@ describe('executeMicroArbAttempt', () => {
     expect(sellCall.count).toBe(plan.contracts - partial)
   })
 
-  it('reconciles a PM US network timeout via position delta instead of assuming zero fill', async () => {
+  it('reconciles a PM US network timeout via the position total the intent moves (NO buy -> qtySold)', async () => {
+    // Live-verified 2026-12-20: a NO buy (BUY_SHORT) is booked as selling YES, so it raises
+    // qtySold and makes netPosition negative. Keying it off qtyBought would read as "unfilled".
     const plan = makePlan(0.47, 0.48, 0.53, 0.54) // BUY_SHORT on PM US
     const ledger = new MemoryMicroArbLiveLedger()
     let posReads = 0
@@ -264,12 +275,13 @@ describe('executeMicroArbAttempt', () => {
       },
       pmPositions: async () => {
         posReads += 1
+        const filled = posReads >= 2
         return {
           positions: {
             'aec-nba-lal-den-2026-12-19': {
-              netPosition: posReads === 1 ? '0' : String(plan.contracts),
-              qtyBought: posReads === 1 ? '0' : String(plan.contracts),
-              qtySold: '0',
+              netPosition: filled ? String(-plan.contracts) : '0',
+              qtyBought: '0',
+              qtySold: filled ? String(plan.contracts) : '0',
             },
           },
         }
@@ -416,6 +428,139 @@ describe('executeMicroArbAttempt', () => {
       expect(clients.kalshi.createOrder).not.toHaveBeenCalled()
       expect(clients.polymarketUs.placeOrder).not.toHaveBeenCalled()
     }
+  })
+
+  it('treats an in-flight PM US order as unfilled only once it reaches a terminal state', async () => {
+    // Live 2026-12-20: placement returned only an id; the fill was visible on a later read.
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', p.count, 0.48),
+      pmPlace: async () => ({ id: 'p-1', executions: [] }),
+    })
+    let reads = 0
+    vi.mocked(clients.polymarketUs.getOrder).mockImplementation(async (id) => {
+      reads += 1
+      return reads < 3
+        ? { id, marketSlug: 'aec-nba-lal-den-2026-12-19', state: 'ORDER_STATE_PENDING_NEW', cumQuantity: 0 }
+        : {
+            id,
+            marketSlug: 'aec-nba-lal-den-2026-12-19',
+            state: 'ORDER_STATE_FILLED',
+            cumQuantity: plan.contracts,
+            avgPx: { value: '0.4700', currency: 'USD' },
+            commissionNotionalTotalCollected: { value: '0.05', currency: 'USD' },
+          }
+    })
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), fastConfig)
+
+    expect(reads).toBe(3)
+    expect(res.outcome).toBe('hedged')
+    expect(res.hedgedContracts).toBe(plan.contracts)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+    // The venue's own commission is booked, not the model's estimate.
+    expect(ledger.events.find((e) => e.kind === 'arb_leg_result' && e.venue === 'polymarket_us')).toMatchObject({
+      status: 'filled',
+      filledContracts: plan.contracts,
+      feeUsd: 0.05,
+    })
+  })
+
+  it('halts for manual intervention if a PM US order never leaves an in-flight state', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', p.count, 0.48),
+      pmPlace: async () => ({ id: 'p-stuck', executions: [] }),
+    })
+    vi.mocked(clients.polymarketUs.getOrder).mockImplementation(async (id) => ({
+      id,
+      marketSlug: 'aec-nba-lal-den-2026-12-19',
+      state: 'ORDER_STATE_PENDING_RISK',
+      cumQuantity: 0,
+    }))
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
+
+    expect(res.outcome).toBe('manual_intervention_required')
+    expect(state.halted).toBe(true)
+    expect(clients.polymarketUs.getOrder).toHaveBeenCalledTimes(PM_US_ORDER_STATE_POLLS + 1)
+    // Nothing is unwound against an order whose true state is unknown.
+    expect(clients.polymarketUs.placeOrder).toHaveBeenCalledTimes(1)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a malformed Kalshi fill count as unknown instead of acting on NaN', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => ({ ...placed('k-bad', p.count, 0.48), fillCount: Number.NaN }),
+      pmPlace: async (o) => pmFilled('p-1', o.quantity, Number(o.price.value)),
+    })
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
+
+    expect(res.outcome).toBe('manual_intervention_required')
+    expect(state.halted).toBe(true)
+    expect(state.realizedPnlUsd).toBe(0)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('books PM US NO buys to qtySold and YES buys to qtyBought when diffing timeouts', async () => {
+    // Entry (BUY_SHORT) and its unwind (SELL_SHORT) both time out; only positions tell the truth.
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54) // YES_KALSHI__NO_PMUS
+    const ledger = new MemoryMicroArbLiveLedger()
+    const q = plan.contracts
+    let posReads = 0
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', 0, p.priceDollars),
+      pmPlace: async () => {
+        throw new Error('fetch failed: ETIMEDOUT')
+      },
+      pmPositions: async () => {
+        posReads += 1
+        return {
+          positions: {
+            'aec-nba-lal-den-2026-12-19': {
+              netPosition: posReads === 2 ? String(-q) : '0',
+              qtyBought: posReads >= 3 ? String(q) : '0',
+              qtySold: posReads >= 2 ? String(q) : '0',
+            },
+          },
+        }
+      },
+    })
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), fastConfig)
+
+    expect(posReads).toBe(3)
+    expect(res.outcome).toBe('unwound')
+    expect(res.residualContracts).toBe(0)
+    const intents = vi.mocked(clients.polymarketUs.placeOrder).mock.calls.map(([o]) => o.intent)
+    expect(intents).toEqual(['ORDER_INTENT_BUY_SHORT', 'ORDER_INTENT_SELL_SHORT'])
+  })
+
+  it('converts Kalshi’s YES-side average fill price into the NO contract price on a NO leg', async () => {
+    // Demo exchange 2026-12-20: a NO buy at a 0.45 limit came back with average_fill_price 0.55.
+    // Taking that at face value overstates the NO cost by 10¢ per contract.
+    const quotes: MicroArbMarketQuotes = {
+      kalshiTicker: 'KXNBAGAME-26DEC19LALDEN-LAL',
+      pmUsSlug: 'aec-nba-lal-den-2026-12-19',
+      kalshi: { yesBid: 0.52, yesAsk: 0.53, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-19T19:00:00Z' },
+      polymarketUs: { yesBid: 0.46, yesAsk: 0.47, yesBidSize: 4000, yesAskSize: 4000, asOf: '2026-12-19T19:00:00Z' },
+    }
+    const plan = planMicroArb(quotes, { clipUsdPerLeg: 10, pmUsFeeProfile: 'api_promo' })!
+    expect(plan.direction).toBe('NO_KALSHI__YES_PMUS')
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => ({ ...placed('k-no', p.count, 0.52), averageFeePaidDollars: 0.0173 }),
+      pmPlace: async (o) => pmFilled('p-1', o.quantity, Number(o.price.value)),
+    })
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), fastConfig)
+
+    expect(res.outcome).toBe('hedged')
+    const leg = ledger.events.find((e) => e.kind === 'arb_leg_result' && e.venue === 'kalshi')
+    // NO cost = 1 − 0.52; the venue's per-contract fee is booked instead of the rounded model.
+    expect(leg).toMatchObject({ avgContractPrice: 0.48, feeUsd: Number((0.0173 * plan.contracts).toFixed(4)) })
   })
 
   it('sends ZERO orders if the pre-write ledger append fails', async () => {

@@ -153,9 +153,16 @@ describe('CURATED_US_PAIRS', () => {
     expect(isUsPairPollable(active, new Date(Date.parse(active.closeTime) + 57 * 3600_000))).toBe(false)
   })
 
+  it('stops polling a daily BTC pair the moment it settles (no 56h grace on delisted markets)', () => {
+    const today = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-20-K-US')!
+    expect(today.expiresAt).toBe('2026-12-20T22:00:00Z')
+    expect(isUsPairPollable(today, new Date('2026-12-20T21:59:59Z'))).toBe(true)
+    expect(isUsPairPollable(today, new Date('2026-12-20T22:00:00Z'))).toBe(false)
+  })
+
   it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
     const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
-    expect(btc.length).toBe(9)
+    expect(btc.length).toBe(38) // 9 settled Dec 19 + 12 for Dec 20 + 17 for Dec 21
     const above47k = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-19-K-US')!
     expect(above47k).toMatchObject({
       kalshiTicker: 'KXBTCD-26DEC1917-T46999.99',
@@ -165,13 +172,37 @@ describe('CURATED_US_PAIRS', () => {
       polymarketUsLeague: 'crypto',
       polymarketUsYesLabel: 'Yes',
       closeTime: '2026-12-19T22:00:00Z',
-      active: true,
+      active: false, // settled + delisted; retained for history
     })
     expect(above47k.resolutionAudit.audited).toBe(true)
     expect(above47k.resolutionAudit.notes).toContain('BRTI')
+    expect(above47k.notes).toContain('RETIRED')
     const range = btc.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46750-12-19-K-US')!
     expect(range.kalshiTicker).toBe('KXBTC-26DEC1917-B46875')
     expect(range.polymarketUsSlug).toBe('cpc-btc-range-day-2026-12-19-46750')
+
+    // Daily rollover: the next settlement date is active with the same identifier scheme.
+    const above47kToday = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-20-K-US')!
+    expect(above47kToday).toMatchObject({
+      kalshiTicker: 'KXBTCD-26DEC2017-T46999.99',
+      polymarketUsSlug: 'cpc-btc-above-day-2026-12-20-47000',
+      polymarketUsEventSlug: 'btc-above-day-2026-12-20',
+      closeTime: '2026-12-20T22:00:00Z',
+      active: true,
+    })
+    expect(above47kToday.resolutionAudit.auditor).toContain('2026-12-20')
+    const rangeToday = btc.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46750-12-20-K-US')!
+    expect(rangeToday.kalshiTicker).toBe('KXBTC-26DEC2017-B46875')
+    expect(rangeToday.polymarketUsSlug).toBe('cpc-btc-range-day-2026-12-20-46750')
+
+    // Loaded a day ahead so the next window needs no rush.
+    const tomorrow = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46750-12-21-K-US')!
+    expect(tomorrow).toMatchObject({
+      kalshiTicker: 'KXBTCD-26DEC2117-T46749.99',
+      polymarketUsSlug: 'cpc-btc-above-day-2026-12-21-46750',
+      closeTime: '2026-12-21T22:00:00Z',
+      active: true,
+    })
   })
 })
 

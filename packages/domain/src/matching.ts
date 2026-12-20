@@ -872,10 +872,15 @@ export interface CuratedUsPairEntry {
   resolutionAudit: ResolutionAudit
   notes: string
   active: boolean
+  /** Hard stop: the market settles/closes here and is delisted (e.g. the daily BTC 5pm ET ladder). */
+  expiresAt?: string
 }
 
 export function isUsPairPollable(entry: CuratedUsPairEntry, now: Date = new Date()): boolean {
   if (!entry.active) return false
+  // The 56h retirement grace suits multi-hour games; a daily market is delisted at settlement, so
+  // without this it would be polled (and 404) for two more days.
+  if (entry.expiresAt !== undefined && now.getTime() >= Date.parse(entry.expiresAt)) return false
   return Date.parse(entry.closeTime) + PAIR_RETIREMENT_GRACE_MS > now.getTime()
 }
 
@@ -939,7 +944,11 @@ const PM_US_BTC_AUDIT_NOTES =
   '"between $L–$(L+249.99)" ⟺ PM US "between $L and $(L+249.99), inclusive of both bounds". Both 1¢ linear_cent tick. ' +
   'PM US outcomes ["Yes","No"] → YES = proposition on both. Residual basis risk: Kalshi rules_secondary does not ' +
   'explicitly state cent-rounding of the 60-tick average while PM US states round-half to 2 decimals (sub-cent tie ' +
-  'only). PM US fee profile: api_promo (0.02085 effective through Dec 31, 2026).'
+  'only). PM US fee profile: api_promo (0.02085 effective through Dec 31, 2026). Re-verified verbatim on both venues ' +
+  '2026-12-20 for the Dec 20 and Dec 21 5pm EST ladders (every listed strike): identical wording; Kalshi markets carry ' +
+  'custom_strike.round_digits=2, price_level_structure=linear_cent and settlement_timer_seconds=60; PM US markets carry ' +
+  'orderPriceMinTickSize=0.01 and outcomes ["Yes","No"]. Live fill 2026-12-20 showed PM US actually collecting the ' +
+  'standard Θ=0.0695 at match — the micro-arb planner therefore prices api_standard, not this promo profile.'
 
 interface BtcDailyLadderSpec {
   /** ISO date, e.g. '2026-12-19'. */
@@ -950,20 +959,29 @@ interface BtcDailyLadderSpec {
   dateLabel: string
   closeTime: string
   auditedAt: string
+  /** Agent that read both venues' rules live; recorded on every generated audit. */
+  auditor: string
   aboveStrikes: number[]
   rangeStarts: number[]
+  /** Defaults to true; flip to false (with `retireReason`) after the 5pm ET settlement. */
+  active?: boolean
+  retireReason?: string
 }
 
 /** Builds verbatim-audited Kalshi × PM US 5:00 PM ET daily BTC ladder pairs for one settlement date. */
 export function buildBtcDailyUsPairs(spec: BtcDailyLadderSpec): CuratedUsPairEntry[] {
   const shortDate = spec.dateIso.slice(5) // '12-19'
+  const active = spec.active ?? true
+  const retireNote = active ? '' : ` RETIRED: ${spec.retireReason ?? 'settled'}.`
   const common = {
     legVenue: 'kalshi' as const,
     kalshiSide: 'YES' as const,
     polymarketUsLeague: 'crypto' as const,
     polymarketUsYesLabel: 'Yes',
     closeTime: spec.closeTime,
-    active: true,
+    // Self-retiring: both venues delist the day's ladder at the 5pm ET settlement.
+    expiresAt: spec.closeTime,
+    active,
   }
   const above = spec.aboveStrikes.map((strike): CuratedUsPairEntry => {
     const kTicker = `KXBTCD-${spec.kalshiEventSuffix}-T${(Math.round(strike * 100) - 1) / 100}`
@@ -977,11 +995,11 @@ export function buildBtcDailyUsPairs(spec: BtcDailyLadderSpec): CuratedUsPairEnt
       resolutionSource: `CF Benchmarks BRTI 60s simple average before 5:00pm ET on ${spec.dateLabel} (>= $${strike.toLocaleString('en-US')})`,
       resolutionAudit: {
         audited: true,
-        auditor: 'kimi-scanner (live API read 2026-12-19)',
+        auditor: spec.auditor,
         auditedAt: spec.auditedAt,
         notes: `${PM_US_BTC_AUDIT_NOTES} Kalshi ${kTicker} ("above ${strike - 0.01}") ⟺ PM US ${pSlug} ("at or above $${strike.toLocaleString('en-US')}").`,
       },
-      notes: `Non-sports daily BTC 5pm ET >=$${strike.toLocaleString('en-US')} ladder pair (settles ${spec.dateIso} 22:00Z).`,
+      notes: `Non-sports daily BTC 5pm ET >=$${strike.toLocaleString('en-US')} ladder pair (settles ${spec.dateIso} 22:00Z).${retireNote}`,
     }
   })
   const ranges = spec.rangeStarts.map((start): CuratedUsPairEntry => {
@@ -996,11 +1014,11 @@ export function buildBtcDailyUsPairs(spec: BtcDailyLadderSpec): CuratedUsPairEnt
       resolutionSource: `CF Benchmarks BRTI 60s simple average before 5:00pm ET on ${spec.dateLabel} in [$${start.toLocaleString('en-US')}, $${(start + 249.99).toLocaleString('en-US')}]`,
       resolutionAudit: {
         audited: true,
-        auditor: 'kimi-scanner (live API read 2026-12-19)',
+        auditor: spec.auditor,
         auditedAt: spec.auditedAt,
         notes: `${PM_US_BTC_AUDIT_NOTES} Kalshi ${kTicker} ("between ${start}-${start + 249}.99") ⟺ PM US ${pSlug} ("between $${start.toLocaleString('en-US')} and $${(start + 249.99).toLocaleString('en-US')}, inclusive").`,
       },
-      notes: `Non-sports daily BTC 5pm ET $${start.toLocaleString('en-US')}–$${(start + 249.99).toLocaleString('en-US')} range pair (settles ${spec.dateIso} 22:00Z).`,
+      notes: `Non-sports daily BTC 5pm ET $${start.toLocaleString('en-US')}–$${(start + 249.99).toLocaleString('en-US')} range pair (settles ${spec.dateIso} 22:00Z).${retireNote}`,
     }
   })
   return [...above, ...ranges]
@@ -1386,8 +1404,31 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     dateLabel: 'Dec 19, 2026',
     closeTime: '2026-12-19T22:00:00Z',
     auditedAt: '2026-12-19T20:10:00Z',
+    auditor: 'kimi-scanner (live API read 2026-12-19)',
     aboveStrikes: [46500, 46750, 47000, 47250, 47500],
     rangeStarts: [46500, 46750, 47000, 47250],
+    active: false,
+    retireReason: 'settled 2026-12-19 22:00Z; Kalshi markets delisted (404) by 2026-12-20',
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-20',
+    kalshiEventSuffix: '26DEC2017',
+    dateLabel: 'Dec 20, 2026',
+    closeTime: '2026-12-20T22:00:00Z',
+    auditedAt: '2026-12-20T20:55:00Z',
+    auditor: 'zcode-executor (live API read 2026-12-20)',
+    aboveStrikes: [46000, 46250, 46500, 46750, 47000, 47250],
+    rangeStarts: [46000, 46250, 46500, 46750, 47000, 47250],
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-21',
+    kalshiEventSuffix: '26DEC2117',
+    dateLabel: 'Dec 21, 2026',
+    closeTime: '2026-12-21T22:00:00Z',
+    auditedAt: '2026-12-20T21:40:00Z',
+    auditor: 'zcode-executor (live API read 2026-12-20)',
+    aboveStrikes: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
+    rangeStarts: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
   }),
 ]
 
