@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20 (Sunday)
 **Author:** Calder (ZCode executor session — took over from the Kimi Code sessions, which stopped 2026-12-19 at 12:11 PM PT, right after the v0.76b commit)
-**Status:** Both operator accounts are funded and proven tradable. The live executor is hardened against five defects that real orders exposed. The Dec 20 and Dec 21 BTC ladders are loaded. **Zero live arbitrage orders have been placed.** The operator gave the go on 2026-12-20 to commit, push and deploy this revision — done: pushed, CI green, deployed 1:49:57 PM PT and verified (§6). The Dec 20 rehearsal found tradable gaps lasting ≤ 0.13 s (§6).
+**Status:** Both operator accounts are funded and proven tradable. The live executor is hardened against five defects that real orders exposed. The Dec 20 and Dec 21 BTC ladders are loaded. **Zero live arbitrage orders have been placed.** The operator gave the go on 2026-12-20 to commit, push and deploy this revision — done: pushed, CI green, deployed 1:49:57 PM PT and verified (§6). The Dec 20 rehearsal found tradable gaps lasting ≤ 0.13 s (§6). Afternoon follow-up, operator-approved: finished Dec 16–19 sports pairs retired and deployed (cloud scan 20 pairs, 0 errors) and the public paper scorecard refreshed (§9).
 
 ---
 
@@ -12,6 +12,7 @@
 - Authorized today: start work; **one** tiny (~$1) Polymarket US test order; a Kalshi demo (fake-money) order check.
 - The operator then asked to deploy ("why wouldn't we deploy?"), taken as the go for commit, push and cloud deploy of this revision (done, §6). Cloud deploys are not standing authorisation.
 - Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
+- In the afternoon the operator approved two follow-ups and asked for guidance on a third: retire the finished sports pairs **with** the deploy it needs (done, §9); refresh the public paper scorecard (done, §9); and *"guide me"* on a resting-order strategy after trade #1 (no build authorised — see §9).
 
 ## 2. State inherited from the Kimi sessions
 
@@ -132,12 +133,35 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 
 ## 8. Open items
 
-1. **Unverified rules:** PM US margin enforcement on NO buys; whether the promo rebate is ever credited; PM US minimum order size in practice (market field says 0.01).
+1. **Unverified rules:** PM US margin enforcement on NO buys; PM US minimum order size in practice (market field says 0.01). On the rebate: PM US's fee page lists the 70% API taker rebate through 2026-12-31, but its rebate table starts at $250k of qualifying taker volume — nothing below — which matches the test order being charged the full Θ = 0.0695. Keep pricing at `api_standard`; treat any credit as a bonus. (The `api_base` 0.095 profile in `fees.ts` does not match the current page, which says API traders pay a flat 0.0695 with no volume minimum — tidy the comment.)
 2. `synchronousExecution: true` / `maxBlockTime` on PM US order placement would return fills in one round trip instead of polling — not yet used.
-3. Saturday's finished **sports** pairs are still `active: true` (they rely on the 56h grace + manual retirement; only the daily BTC ladder self-retires). They cause the 4 errors per cloud cycle and PM Intl 404 noise in the paper daemon until retired (`active: false` + rebuild + kickstart) or aged out of the grace.
-4. Housekeeping not done: public `scorecard.json` stale (2nd paper trade +$2.27 unpublished); `macro-scorecard.json` never published.
-5. Non-sports opportunity is narrow: Kalshi runs the BTC ladder **only at 5pm ET** (no hourly ladder). PM US has 5/15/60-minute "Up or Down" BTC markets on the same index; no matching Kalshi product was found in a quick look.
-6. The Fed hike-25 pair sits 1–2¢ apart all day with deep books on both venues — below taker fees, profitable only with a resting (maker) leg. A maker-first entry model is the most promising non-sports strategy after trade #1.
-7. Taker fills on the BTC ladder race a ~0.1 s window. None of the obvious levers is built: a resting leg on one venue; `synchronousExecution: true` to cut a round trip; several live watchers at once (the daily loss cap is per process).
-8. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
-9. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
+3. `macro-scorecard.json` has never been published — the macro paper lane has no trades yet; publishing is one command once it does (same publisher, `EXECUTOR_UNIVERSE=macro`).
+4. Non-sports opportunity is narrow: Kalshi runs the BTC ladder **only at 5pm ET** (no hourly ladder). PM US has 5/15/60-minute "Up or Down" BTC markets on the same index; no matching Kalshi product was found in a quick look.
+5. The Fed hike-25 pair sits 1–2¢ apart all day with deep books on both venues — below taker fees, profitable only with a resting (maker) leg. A maker-first entry model is the most promising non-sports strategy after trade #1.
+6. Taker fills on the BTC ladder race a ~0.1 s window. None of the obvious levers is built: a resting leg on one venue; `synchronousExecution: true` to cut a round trip; several live watchers at once (the daily loss cap is per process).
+7. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
+8. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
+
+## 9. Afternoon follow-up (operator-approved): sports-pair retirement + scorecard refresh
+
+**Retired the finished Dec 16–19 sports pairs** (commit `5367d11`, deployed 2:18:41 PM PT). The four Saturday Kalshi × PM US pairs were still `active: true` after their games while PM US had delisted the events, so the cloud US poller logged `PM US event not found` four times per cycle. Seven entries switched off, each with the venue-recorded result (Kalshi market `status: finalized`, read 2026-12-20):
+
+| Pair | Result |
+|---|---|
+| `NFL-SEA-PHI-2026-12-19-K-US` and `NFL-SEA-PHI-2026-12-19` | Seahawks won (SEA YES $1.00) |
+| `NFL-CHI-BUF-2026-12-19-K-US` | Bills won (CHI YES $0.00) |
+| `NBA-ORL-ATL-2026-12-19-K-US` | Hawks won (ORL YES $0.00) |
+| `NBA-LAL-DEN-2026-12-19-K-US` | Lakers won (LAL YES $1.00) |
+| `NHL-NYI-COL-2026-12-16-K-US`, `NHL-SJ-VGK-2026-12-16-K-US` | Avalanche and Sharks won — already aged out of the 56h grace; flagged off for consistency |
+
+Flags and notes only; audit records retained. No paper position depended on them (settlement polls by ticker, not by flag).
+
+- **Tests:** `apps/ingest/test/us-core.test.ts` runs a cycle against the real curated list and needed a live sports pair — none exists for long, since pairs are retired once final — so it now switches its Bears–Bills fixture on for that file only (`vi.mock('@spreadradar/domain')`). A new domain test keeps every finished sports pair retired. Build, typecheck, **245 tests**, offline `cdk synth` clean; CI green.
+- **Verified in the cloud:** `us-burst 1/1: 24 pairs, 0 new signals, 4 errors` at 22:17:39Z → **`20 pairs, 0 errors`** from the first cycle after the deploy (22:18:41Z) onward.
+- **Paper daemons** rebuilt and restarted 2:19:16 PM PT. The sports paper ledger had logged ~420 fetch errors on Dec 20 for the delisted SEA-PHI condition; zero since.
+
+**Refreshed the public paper scorecard** (2:17:09 PM PT): `AWS_PROFILE=personal PUBLIC_BUCKET=spreadradar-dev-publiclogsite3c2486d1-3olvto1xope7 npm run scorecard:publish` in `apps/executor` — the one-shot publisher from `docs/handoffs/2026-12-15-scorecard-site-publish.md`; it reads the local ledger and writes `scorecard.json` only. `https://spreadradar.ailabs.it.com/scorecard.json` now shows **2 settled markets, 2 winners, equity $1,004.06** (Dec 18 +$1.79, Dec 20 +$2.27 — both single-leg Kalshi paper trades on NFL games; the "paper simulation, no real capital" disclosure is embedded in the JSON).
+
+**Fees checked for the resting-order question** (primary sources, 2026-12-20): Kalshi series `KXFEDDECISION` is `quadratic_with_maker_fees` (multiplier 1) like the sports series — a resting order pays 0.0175·P·(1−P), a quarter of the 0.07 taker rate. PM US's fee page: API traders pay a flat taker Θ = 0.0695 with no volume minimum; makers pay nothing on standard markets; fees round to the cent. Kalshi book on `KXFEDDECISION-27JAN-H25` at 2:20 PM PT: YES 0.84 / 0.85, about 88,000 bid and 71,000 ask deep.
+
+**What was advised after trade #1** (guidance only; nothing authorised or built): (1) measure before building — record the Fed pair for a day and replay "a resting bid at the best bid, hedged on the other venue when filled" to see fill frequency and how often a fill is immediately underwater; (2) in parallel, widen the set of paired non-sports markets, since the instant-order engine is already built and every new paired market adds opportunities; (3) build the resting-order executor as shadow/paper first, live only after review.
