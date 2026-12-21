@@ -146,6 +146,13 @@ export interface MicroArbSession {
   onPmUsMessage(raw: unknown, recvTs: string): void
   /** Buying power that must cover margin + premium of a PM US NO-buy leg; 0 plans none. */
   setPmShortCapacityUsd(usd: number): void
+  /**
+   * Forget every Kalshi book. Call whenever the Kalshi feed (re)connects: a book last updated before
+   * a drop must not be checked against a PM US tick that arrived after it.
+   */
+  clearKalshiBooks(): void
+  /** Same for PM US quotes, whenever the PM US feed (re)connects. */
+  clearPmUsQuotes(): void
   stats(): MicroArbSessionStats
   isLiveInFlight(): boolean
   /** True once the session's attempt count or a halt says no further order may go out. */
@@ -426,6 +433,15 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     },
     setPmShortCapacityUsd(usd) {
       pmShortCapacityUsd = usd
+    },
+    clearKalshiBooks() {
+      for (const w of watches) {
+        w.kalshiTop = undefined
+        w.kalshiAsOf = ''
+      }
+    },
+    clearPmUsQuotes() {
+      for (const w of watches) w.pmQuote = undefined
     },
     stats: () => ({
       updates,

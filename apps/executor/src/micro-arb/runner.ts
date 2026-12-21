@@ -5,27 +5,24 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { stdin as input, stdout as output } from 'node:process'
-import type { PolymarketUsFeeProfile } from '@spreadradar/domain'
+import type { CuratedUsPairEntry, PolymarketUsFeeProfile } from '@spreadradar/domain'
 import {
   connectKalshiOrderbookSocket,
   KalshiClient,
   KALSHI_PROD_BASE_URL,
-  type KalshiOrderbookSocketHandle,
 } from '@spreadradar/kalshi-client'
-import {
-  connectPmUsMarketSocket,
-  pmUsCredentialsFromEnv,
-  PolymarketUsClient,
-  type PmUsMarketSocketHandle,
-} from '@spreadradar/polymarket-us-client'
+import { connectPmUsMarketSocket, pmUsCredentialsFromEnv, PolymarketUsClient } from '@spreadradar/polymarket-us-client'
 import { MICRO_ARB_DEFAULT_CLIP_USD } from './plan.js'
 import {
   executeMicroArbAttempt,
   LocalMicroArbLiveLedger,
   MICRO_ARB_MAX_DAILY_LOSS_USD,
+  MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
   pmUsBuyingPowerUsd,
+  type MicroArbPreflight,
   type MicroArbSessionState,
 } from './live.js'
+import { createFeedSupervisor, type FeedSupervisor } from './feed-supervisor.js'
 import {
   createMicroArbSession,
   MICRO_ARB_PM_FEE_PROFILES,
@@ -46,14 +43,21 @@ import {
  * `--ladder <YYYY-MM-DD>` (every active strike of that day's BTC ladder). One process,
  * two sockets, one shared set of limits — see `session.ts` for the rules.
  *
+ * Both price feeds are kept up by `feed-supervisor.ts`: after a drop, and after a connection
+ * attempt that fails outright (it used to give up for good after one). While either feed is down
+ * nothing is evaluated, and a venue's prices are forgotten the moment its feed comes back, so a
+ * fresh tick is never checked against a stale book.
+ *
  * `--live` submits real bounded IOC orders ONLY when ALL of these hold:
  *   1. `ARB_LIVE_ENABLED=true` in the environment.
  *   2. Interactive TTY + typed confirmation (`LIVE $<clip>`).
- *   3. Sufficient cash on BOTH venues (checked at startup and before each attempt).
+ *   3. Sufficient cash on BOTH venues (read at startup, re-read in the background every few
+ *      seconds and after every attempt; an order still waits for a fresh reading if the latest
+ *      one is older than ten seconds).
  *   4. `--max-attempts` in 1..3 in total (default 1), $15 daily loss cap, kill switch clear.
  *
- * Usage:
- *   npx tsx apps/executor/src/micro-arb/runner.ts --ladder 2026-12-21 --duration 3300 --preview
+ * Usage (prefix `caffeinate -i` so the machine cannot doze off mid-session):
+ *   caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts --ladder 2026-12-21 --duration 3900 --preview
  *   npx tsx apps/executor/src/micro-arb/runner.ts --event CRYPTO-BTC-ABOVE-46000-12-21-K-US --event CRYPTO-BTC-RANGE-46000-12-21-K-US --duration 300
  *
  * Kill switch: `touch KILL` in the repo root (or `ARB_KILL=1`) stops immediately.
@@ -126,7 +130,7 @@ function parseArgs(argv: string[]): RunnerArgs {
     throw new Error('--duration must be > 0 and --cooldown-ms must be >= 1000')
   }
   if (!Number.isInteger(args.maxAttempts) || args.maxAttempts < 1) {
-    throw new Error(`--max-attempts must be an integer in 1..3`)
+    throw new Error('--max-attempts must be an integer in 1..3')
   }
   if (!MICRO_ARB_PM_FEE_PROFILES.includes(args.pmFeeProfile)) {
     throw new Error(`--pm-fee-profile must be one of ${MICRO_ARB_PM_FEE_PROFILES.join(', ')}`)
@@ -141,6 +145,12 @@ function killed(): boolean {
 /** `CRYPTO-BTC-ABOVE-46000-12-21-K-US` → `ABOVE-46000`; anything else is left as is. */
 function shortKey(eventKey: string): string {
   return eventKey.replace(/^CRYPTO-BTC-/, '').replace(/-\d{2}-\d{2}-K-US$/, '')
+}
+
+/** Every strike by name for a handful of pairs; first few, last one and the count for a whole ladder. */
+function describePairs(entries: CuratedUsPairEntry[]): string {
+  const names = entries.map((e) => shortKey(e.eventKey))
+  return names.length <= 6 ? names.join(', ') : `${names.slice(0, 3).join(', ')} … ${names.at(-1)} (${names.length} strikes)`
 }
 
 async function main(): Promise<void> {
@@ -198,13 +208,19 @@ async function main(): Promise<void> {
     )
     const rl = createInterface({ input, output })
     const phrase = `LIVE $${args.clipUsd}`
-    const answer = await rl.question(
-      `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) ` +
-        `(${entries.map((e) => shortKey(e.eventKey)).join(', ')}) — $${args.clipUsd}/leg, ` +
-        `$${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap. Type "${phrase}" to confirm: `,
-    )
-    rl.close()
-    if (answer.trim() !== phrase) {
+    let answer: string | null
+    try {
+      answer = await rl.question(
+        `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) [${describePairs(entries)}] — ` +
+          `$${args.clipUsd}/leg, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap. Type "${phrase}" to confirm: `,
+      )
+    } catch {
+      // Ctrl+D or a closed terminal is not a confirmation.
+      answer = null
+    } finally {
+      rl.close()
+    }
+    if (answer === null || answer.trim() !== phrase) {
       console.log('Aborted — confirmation did not match. ZERO live orders enabled.')
       return
     }
@@ -218,24 +234,39 @@ async function main(): Promise<void> {
     )
   }
 
-  // PM US books a NO buy (BUY_SHORT) as a short YES position with $1/share of margin. A fresh
-  // buying-power reading lets the planner size those legs to fit; 0 (unknown) plans none.
-  const refreshPmShortCapacity = async (): Promise<void> => {
+  // Gaps last as little as 0.1 s and the executor's own balance check costs ~145 ms, so both
+  // accounts are read in the background every few seconds and handed over while fresh. The same
+  // reading sizes PM US NO-buy legs: PM US books a NO buy (BUY_SHORT) as a short YES position with
+  // $1/share of margin, so margin + premium must fit the buying power; 0 (unknown) plans none.
+  let preflight: MicroArbPreflight | undefined
+  let preflightInFlight = false
+  const refreshPreflight = async (): Promise<void> => {
+    if (preflightInFlight) return
+    preflightInFlight = true
     try {
-      session.setPmShortCapacityUsd(pmUsBuyingPowerUsd(await pmUs.getBalances()))
+      const [kBal, pBal, pPositions] = await Promise.all([
+        kalshi.getBalance(),
+        pmUs.getBalances(),
+        pmUs.getPortfolioPositions(),
+      ])
+      const buyingPower = pmUsBuyingPowerUsd(pBal)
+      preflight = {
+        kalshiBalanceDollars: kBal.balanceDollars,
+        pmUsBuyingPowerUsd: buyingPower,
+        pmUsPositions: pPositions,
+        readAtMs: Date.now(),
+      }
+      session.setPmShortCapacityUsd(buyingPower)
     } catch {
+      // Unknown buying power plans no NO-buy leg; an older reading simply expires.
       session.setPmShortCapacityUsd(0)
+    } finally {
+      preflightInFlight = false
     }
   }
 
-  let stopped = false
-  let pmReconnects = 0
-  let kReconnects = 0
-  const pmWsRef: { current: PmUsMarketSocketHandle | null } = { current: null }
-  const kWsRef: { current: KalshiOrderbookSocketHandle | null } = { current: null }
-  const slugs = entries.map((e) => e.polymarketUsSlug)
-  const tickers = entries.map((e) => e.kalshiTicker ?? '')
-
+  let pmFeed: FeedSupervisor
+  let kalshiFeed: FeedSupervisor
   const session: MicroArbSession = createMicroArbSession({
     pairs: entries,
     config: {
@@ -248,8 +279,9 @@ async function main(): Promise<void> {
     },
     log: record,
     isKilled: killed,
-    // While a feed reconnects, the other venue's updates must not be traded against its last book.
-    feedsUp: () => (pmWsRef.current?.connected ?? false) && (kWsRef.current?.connected ?? false),
+    // While a feed is down or reconnecting, the other venue's updates must not be traded against
+    // its last book.
+    feedsUp: () => pmFeed.connected && kalshiFeed.connected,
     liveState,
     execute:
       args.live && liveState && liveLedger
@@ -258,67 +290,59 @@ async function main(): Promise<void> {
               maxAttemptsPerSession: args.maxAttempts,
               maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD,
               pmUsFeeProfile: args.pmFeeProfile,
+              recentPreflight: () => preflight,
+              preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
             })
         : undefined,
     // An attempt changes both balances; re-read before the next pair may act.
-    afterAttempt: refreshPmShortCapacity,
+    afterAttempt: refreshPreflight,
     previewOrder: args.preview ? (order) => pmUs.previewOrder(order) : undefined,
   })
 
-  const reconnectDelay = (reconnects: number): number => Math.min(10_000, 500 * 2 ** Math.min(reconnects, 5))
+  const slugs = entries.map((e) => e.polymarketUsSlug)
+  const tickers = entries.map((e) => e.kalshiTicker ?? '')
+  kalshiFeed = createFeedSupervisor({
+    name: 'kalshi ws',
+    connect: (events) =>
+      connectKalshiOrderbookSocket({
+        credentials: { keyId: kalshiKeyId, privateKeyPem: kalshiPrivateKeyPem },
+        tickers,
+        url: process.env.KALSHI_WS_URL,
+        onOpen: () => {
+          session.clearKalshiBooks()
+          events.onOpen()
+        },
+        onError: events.onError,
+        onClose: events.onClose,
+        onBook: (update) => session.onKalshiBook(update),
+      }),
+    log: (line) => console.log(`${line} → ${tickers.length} market(s)`),
+  })
+  pmFeed = createFeedSupervisor({
+    name: 'pm-us ws',
+    connect: (events) =>
+      connectPmUsMarketSocket({
+        credentials: pmCreds,
+        slugs,
+        subscriptionType: 1,
+        onOpen: () => {
+          session.clearPmUsQuotes()
+          events.onOpen()
+        },
+        onError: events.onError,
+        onClose: events.onClose,
+        onMessage: (raw, recvTs) => session.onPmUsMessage(raw, recvTs),
+      }),
+    log: (line) => console.log(`${line} → ${slugs.length} market(s)`),
+  })
 
-  const connectPm = (): void => {
-    pmWsRef.current = connectPmUsMarketSocket({
-      credentials: pmCreds,
-      slugs,
-      subscriptionType: 1,
-      onOpen: () => {
-        pmReconnects = 0
-        console.log(`[pm-us ws] connected → ${slugs.length} market(s)`)
-      },
-      onError: (err) => console.error(`[pm-us ws] error: ${err.message}`),
-      onClose: (code, reason) => {
-        if (stopped) return
-        pmReconnects += 1
-        const backoff = reconnectDelay(pmReconnects)
-        console.warn(`[pm-us ws] closed (${code} ${reason}) — reconnecting in ${backoff}ms`)
-        setTimeout(() => {
-          if (!stopped) connectPm()
-        }, backoff)
-      },
-      onMessage: (raw, recvTs) => session.onPmUsMessage(raw, recvTs),
-    })
-  }
-
-  const connectK = (): void => {
-    kWsRef.current = connectKalshiOrderbookSocket({
-      credentials: { keyId: kalshiKeyId, privateKeyPem: kalshiPrivateKeyPem },
-      tickers,
-      url: process.env.KALSHI_WS_URL,
-      onOpen: () => {
-        kReconnects = 0
-        console.log(`[kalshi ws] connected → ${tickers.length} market(s)`)
-      },
-      onError: (err) => console.error(`[kalshi ws] error: ${err.message}`),
-      onClose: (code, reason) => {
-        if (stopped) return
-        kReconnects += 1
-        const backoff = reconnectDelay(kReconnects)
-        console.warn(`[kalshi ws] closed (${code} ${reason}) — reconnecting in ${backoff}ms`)
-        setTimeout(() => {
-          if (!stopped) connectK()
-        }, backoff)
-      },
-      onBook: (update) => session.onKalshiBook(update),
-    })
-  }
-
-  const scope = `${entries.length} pair(s): ${entries.map((e) => shortKey(e.eventKey)).join(', ')}`
+  const scope = `${entries.length} pair(s): ${describePairs(entries)}`
   console.log(
     args.live
       ? `Micro-arb LIVE mode (ARMED: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
           `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
           `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
+          `Feeds reconnect on their own; while one is down nothing is traded.\n` +
           `Kill switch: touch KILL (or ARB_KILL=1).`
       : `Micro-arb SHADOW mode (${args.preview ? 'WITH non-executing PM US previews' : 'local math only'}) — ` +
           `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
@@ -327,28 +351,37 @@ async function main(): Promise<void> {
   )
   record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID() })
 
-  await refreshPmShortCapacity()
-  connectPm()
-  connectK()
-  // Buying power moves with every fill; refresh often enough that NO-buy sizing stays valid.
-  const capacityTimer = setInterval(() => {
-    void refreshPmShortCapacity()
-  }, 10_000)
+  await refreshPreflight()
+  kalshiFeed.start()
+  pmFeed.start()
+  // Buying power moves with every fill; keep the background reading young enough to be used.
+  const preflightTimer = setInterval(() => {
+    void refreshPreflight()
+  }, 5_000)
 
   const statsLines = (s: MicroArbSessionStats): string[] => {
     const best = s.pairs.reduce((a, b) => (b.bestEdgeSeen > a.bestEdgeSeen ? b : a))
-    const head =
+    const kalshiUp = kalshiFeed.connected
+    const pmUp = pmFeed.connected
+    const lines = [
       `[stats] updates=${s.updates} tickets=${s.tickets} previews=${s.previews} ` +
-      `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
-      `k_connected=${kWsRef.current?.connected ?? false} pm_connected=${pmWsRef.current?.connected ?? false}` +
-      ` pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
-      (s.liveState
-        ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`
-        : '')
+        `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
+        `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
+        (s.liveState
+          ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`
+          : ''),
+    ]
     const ticketed = s.pairs.filter((p) => p.tickets > 0)
-    return ticketed.length === 0
-      ? [head]
-      : [head, `[tickets] ${ticketed.map((p) => `${shortKey(p.eventKey)}×${p.tickets}`).join(' · ')}`]
+    if (ticketed.length > 0) {
+      lines.push(`[tickets] ${ticketed.map((p) => `${shortKey(p.eventKey)}×${p.tickets}`).join(' · ')}`)
+    }
+    if (!kalshiUp || !pmUp) {
+      lines.push(
+        `⚠️ PRICE FEED DOWN — kalshi=${kalshiUp} pm_us=${pmUp} — nothing is traded until both are back; ` +
+          `retrying automatically.`,
+      )
+    }
+    return lines
   }
 
   const statsTimer = setInterval(() => {
@@ -381,14 +414,13 @@ async function main(): Promise<void> {
     }, args.durationSec * 1000)
   })
 
-  stopped = true
   session.stop()
   clearInterval(statsTimer)
-  clearInterval(capacityTimer)
-  pmWsRef.current?.close()
-  kWsRef.current?.close()
+  clearInterval(preflightTimer)
+  kalshiFeed.stop()
+  pmFeed.stop()
   const final = session.stats()
-  record({ kind: 'stop', stats: final })
+  record({ kind: 'stop', stats: final, feedReconnects: { kalshi: kalshiFeed.reconnects, pmUs: pmFeed.reconnects } })
   console.log(`\n${'Pair'.padEnd(24)}${'updates'.padStart(10)}${'tickets'.padStart(9)}${'previews'.padStart(10)}${'best gross'.padStart(12)}`)
   for (const p of final.pairs) {
     console.log(

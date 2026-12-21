@@ -578,3 +578,104 @@ describe('executeMicroArbAttempt', () => {
     expect(clients.polymarketUs.placeOrder).not.toHaveBeenCalled()
   })
 })
+
+describe('executeMicroArbAttempt — recent preflight', () => {
+  const filled: Pick<MockOptions, 'kalshiCreate' | 'pmPlace'> = {
+    kalshiCreate: async (p) => placed('k-1', p.count, 0.48),
+    pmPlace: async (o) => pmFilled('p-1', o.quantity, Number(o.price.value)),
+  }
+  const at = (now: Date, ageMs: number, balances: Partial<{ kalshi: number; pm: number }> = {}) => ({
+    kalshiBalanceDollars: balances.kalshi ?? 50,
+    pmUsBuyingPowerUsd: balances.pm ?? 50,
+    pmUsPositions: { positions: {} },
+    readAtMs: now.getTime() - ageMs,
+  })
+  const accountCalls = (clients: MicroArbLiveClients): number =>
+    vi.mocked(clients.kalshi.getBalance).mock.calls.length +
+    vi.mocked(clients.polymarketUs.getBalances).mock.calls.length +
+    vi.mocked(clients.polymarketUs.getPortfolioPositions).mock.calls.length
+
+  it('sends orders without asking the venues first when handed a recent reading of both accounts', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients, calls } = mockClients(filled)
+    const now = new Date('2026-12-21T21:00:00.000Z')
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, 1_200),
+    })
+    expect(res.outcome).toBe('hedged')
+    expect(calls).toHaveLength(2)
+    expect(accountCalls(clients)).toBe(0)
+    expect(ledger.events[0]).toMatchObject({
+      kind: 'arb_attempt_start',
+      kalshiBalanceUsd: 50,
+      pmUsBuyingPowerUsd: 50,
+      preflightAgeMs: 1_200,
+    })
+  })
+
+  it('asks the venues again when the only reading is older than ten seconds', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients, calls } = mockClients(filled)
+    const now = new Date('2026-12-21T21:00:00.000Z')
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, 10_001),
+    })
+    expect(res.outcome).toBe('hedged')
+    expect(accountCalls(clients)).toBe(3)
+    expect(calls).toHaveLength(2)
+    expect(ledger.events[0]).toMatchObject({ kind: 'arb_attempt_start', kalshiBalanceUsd: 50 })
+    expect((ledger.events[0] as Record<string, unknown>).preflightAgeMs).toBeUndefined()
+  })
+
+  it('honours a longer age limit when the caller sets one', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const { clients } = mockClients(filled)
+    const now = new Date('2026-12-21T21:00:00.000Z')
+    await executeMicroArbAttempt(clients, new MemoryMicroArbLiveLedger(), plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, 30_000),
+      preflightMaxAgeMs: 60_000,
+    })
+    expect(accountCalls(clients)).toBe(0)
+  })
+
+  it('does not trust a reading stamped in the future', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const { clients } = mockClients(filled)
+    const now = new Date('2026-12-21T21:00:00.000Z')
+    await executeMicroArbAttempt(clients, new MemoryMicroArbLiveLedger(), plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, -5_000),
+    })
+    expect(accountCalls(clients)).toBe(3)
+  })
+
+  it('rejects on a recent reading that shows a shortfall, before any order goes out', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const { clients, calls } = mockClients(filled)
+    const now = new Date('2026-12-21T21:00:00.000Z')
+    const ledger = new MemoryMicroArbLiveLedger()
+    const noCash = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, 900, { kalshi: 0.5 }),
+    })
+    expect(noCash).toMatchObject({ outcome: 'rejected', reason: expect.stringMatching(/insufficient Kalshi cash/) })
+    const noPower = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fastConfig,
+      now: () => now,
+      recentPreflight: () => at(now, 900, { pm: 0.5 }),
+    })
+    expect(noPower).toMatchObject({ outcome: 'rejected', reason: expect.stringMatching(/insufficient PM US buying power/) })
+    expect(calls).toHaveLength(0)
+    expect(accountCalls(clients)).toBe(0)
+  })
+})

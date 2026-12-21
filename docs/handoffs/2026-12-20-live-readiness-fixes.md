@@ -129,14 +129,17 @@ Flagged at two samples 13 s apart and at no later sample (how long it stayed ope
 cd /Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar
 export PATH=/Users/dana/.nvm/versions/node/v26.15.0/bin:$PATH
 
-# Rehearsal — no orders can be placed. The whole ladder in one process, from ~12:50 PM PT.
-npx tsx apps/executor/src/micro-arb/runner.ts --ladder 2026-12-21 --duration 3900 --clip 5 --preview
+# Keep the Mac from dozing off mid-session, then the trader. It covers every strike, so no strike is picked in advance.
+caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
+  --ladder 2026-12-21 --duration 3900 --clip 5 --preview
 
 # Live — ONE attempt in total across all 17 strikes, $5 per leg, non-sports only. Requires a real terminal.
-ARB_LIVE_ENABLED=true npx tsx apps/executor/src/micro-arb/runner.ts \
+ARB_LIVE_ENABLED=true caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 3900 --clip 5 --max-attempts 1
 # At the prompt type exactly:  LIVE $5
 # Stop at any time: Ctrl+C, or `touch KILL` in the repo root. It also stops by itself at 2:00 PM PT.
+# `caffeinate -i` only prevents idle sleep: keep the lid open and the charger plugged in.
+# A line "⚠️ PRICE FEED DOWN" means an exchange's price feed dropped; nothing is traded until it is back.
 ```
 
 Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + `micro-arb-live-*.jsonl`, then both venue UIs.
@@ -157,6 +160,8 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 8. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
 9. **Public alerts price PM US at the promo fee.** The 1:52 PM alert said 4.10% / 5.16%; at the fee actually charged it is ≈ 3.5% / 4.5%. The promo ends 2026-12-31 regardless. As the product's own first customer the operator will meet this gap, so switch `defaultFeeModels()` to `api_standard` (code change + deploy — needs the operator's go).
 10. **Hands-off operation is half-built.** The whole ladder now runs in one process with one on-switch and one shared set of limits (§10). Still needed for unattended daily operation: self-start for the 1–2 PM PT window on a machine that stays on, and the operator's explicit decision to let the trader switch itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
+11. **Sleep stops everything.** The Mac went to sleep at 4:27 PM PT on Dec 20 and took every run with it. `caffeinate -i` stops idle sleep only; a closed lid still sleeps. Unattended operation needs the machine kept awake for the window.
+12. **The day-ahead ladder is not listed in time to load it the evening before.** Kalshi returned `not_found` for the Dec 22 BTC events at 5:15 PM PT on Dec 20; the Dec 22 ladder must be audited and loaded on Dec 21 (code change + deploy).
 
 ## 9. Afternoon follow-up (operator-approved): sports-pair retirement + scorecard refresh
 
@@ -191,6 +196,18 @@ Flags and notes only; audit records retained. No paper position depended on them
 - `apps/executor/src/micro-arb/runner.ts` is now a thin CLI: `--event <key>` (repeatable or comma-separated) and/or **`--ladder <YYYY-MM-DD>`** (every active strike of that day's BTC ladder), one Kalshi socket and one PM US socket for all pairs, the same three locks with the same wording, a per-strike table at the end, and it stops itself once every pair has closed.
 - `selectSessionPairs` refuses unknown, retired, closed and (for live) sports pairs before anything connects.
 
-**Verified.** 23 new tests (`test/micro-arb-session.test.ts`): routing, cooldown, stale-top and feed-down gating, previews, and every live gate (one in flight across strikes, shared attempt limit, halt, throw, reject back-off, failed balance refresh). Full project: build, typecheck, **268 tests** green. On live prices, a 3-minute shadow run over all 17 Dec 21 strikes received book updates on every strike from both venues (18,610 evaluations, 0 tickets), and the live locks refuse without the environment switch and without a real terminal. Side-by-side against the proven single-strike watchers ran the evening of Dec 20 (`logs/rehearsal/multi-long-17.out` against `1221-*.out`); outcome recorded in the plan history once read.
+**Verified.** 23 new tests (`test/micro-arb-session.test.ts`): routing, cooldown, stale-top and feed-down gating, previews, and every live gate (one in flight across strikes, shared attempt limit, halt, throw, reject back-off, failed balance refresh). Full project: build, typecheck, **268 tests** green. On live prices, a 3-minute shadow run over all 17 Dec 21 strikes received book updates on every strike from both venues (18,610 evaluations, 0 tickets), and the live locks refuse without the environment switch and without a real terminal.
+
+**Afternoon shadow, 2:42–4:27 PM PT (until the Mac slept):** no qualifying gap on any of the 17 Dec 21 strikes — not in the whole-ladder trader (371,464 evaluations) and not in the five proven single-strike watchers on the strikes nearest spot (0 tickets, best gross 3%). They agree. Gaps on this ladder appear in the final hour before settlement, as on Dec 19 and 20.
+
+**Found that evening — the trader could die silently.** The Mac slept 4:27–4:37 PM PT during the long shadow run. Both feeds dropped, and on wake the first reconnect attempt failed (`getaddrinfo ENOTFOUND`: the network was not back yet). The socket helpers report a failed connection attempt through `onError` only — `onClose` never fires — and the runner retried only on close. So it stayed disconnected from 4:27 PM to the end of the run at 5:40 PM, with nothing but `k_connected=false pm_connected=false` in a status line to show for it. The single-strike runner has the same defect.
+
+**Fixed (v0.78b), each checked on the real feeds:**
+- `apps/executor/src/micro-arb/feed-supervisor.ts` (new) keeps each feed up: retries after a close **and** after a failed attempt, one retry at a time, 1 s → 2 s → 4 s → 8 s → 10 s, starting over once connected. Run for 40 s against an unreachable feed address: seven retries, no give-up. 8 tests.
+- A venue's prices are forgotten whenever its feed (re)connects (`session.clearKalshiBooks()` / `clearPmUsQuotes()`), so a fresh tick is never checked against a book from before a drop. Test.
+- A `⚠️ PRICE FEED DOWN` line every 15 s while either feed is down.
+- **Orders go out sooner.** Before sending, `executeMicroArbAttempt` asked both venues for balances and positions: 145 ms median, 523 ms worst of five reads (2026-12-20) — longer than most Dec 20 gaps lasted. The runner now reads all three every 5 s and after every attempt, and the executor uses that reading while it is at most 10 s old (`recentPreflight`). With no reading supplied the behaviour is unchanged, and a reading can only be wrong if someone else moved money in the account in those seconds. The `arb_attempt_start` record carries `preflightAgeMs`. 5 tests.
+- The confirmation prompt names a whole ladder compactly; a prompt closed with Ctrl+D aborts plainly instead of as a failure.
+- The run command is prefixed with `caffeinate -i`, which stops idle sleep only (lid open, charger in). Verified through it: both locks hold and the terminal check passes.
 
 **Fallback.** The single-strike runner is unchanged in history: `git show 8d4c998:apps/executor/src/micro-arb/runner.ts > apps/executor/src/micro-arb/runner-single.ts`, then run that with `--event <key>` if the whole-ladder trader misbehaves.

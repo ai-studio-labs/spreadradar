@@ -61,6 +61,8 @@ export type MicroArbLiveEvent =
       kalshiBalanceUsd: number
       pmUsBuyingPowerUsd: number
       pmUsBaseline: { qtyBought: number; qtySold: number }
+      /** Set when those balances came from a recent background reading rather than a fresh round trip. */
+      preflightAgeMs?: number
     }
   | {
       kind: 'arb_leg_result'
@@ -145,6 +147,22 @@ export interface MicroArbSessionState {
   haltReason?: string
 }
 
+/**
+ * Account state read by the runner shortly before an attempt. Gaps last as little as 0.1 s, and
+ * the three round trips an attempt would otherwise make first cost ~145 ms median (2026-12-20),
+ * so the runner reads balances and positions in the background and hands them over while fresh.
+ * The runner re-reads after every attempt, so a reading can only be wrong if someone else moved
+ * money in the account during the last few seconds.
+ */
+export interface MicroArbPreflight {
+  kalshiBalanceDollars: number
+  pmUsBuyingPowerUsd: number
+  pmUsPositions: PmUsPositionsResponse
+  readAtMs: number
+}
+
+export const MICRO_ARB_PREFLIGHT_MAX_AGE_MS = 10_000
+
 export interface MicroArbLiveConfig {
   maxAttemptsPerSession?: number
   maxDailyLossUsd?: number
@@ -153,6 +171,9 @@ export interface MicroArbLiveConfig {
   sleep?: (ms: number) => Promise<void>
   isKilled?: () => boolean
   now?: () => Date
+  /** Recent background reading of both accounts; used instead of fresh round trips while young enough. */
+  recentPreflight?: () => MicroArbPreflight | undefined
+  preflightMaxAgeMs?: number
 }
 
 export type MicroArbAttemptResult =
@@ -560,17 +581,35 @@ export async function executeMicroArbAttempt(
     return reject('plan fails minimum worst-case net edge (0.5%)')
   }
 
-  const [kalshiBal, pmBal, pmPositions] = await Promise.all([
-    clients.kalshi.getBalance(),
-    clients.polymarketUs.getBalances(),
-    clients.polymarketUs.getPortfolioPositions(),
-  ])
+  // A recent background reading stands in for the three round trips; anything older is read again.
+  const cached = config.recentPreflight?.()
+  const preflightAgeMs = cached === undefined ? undefined : now().getTime() - cached.readAtMs
+  const useCached =
+    cached !== undefined &&
+    preflightAgeMs! >= 0 &&
+    preflightAgeMs! <= (config.preflightMaxAgeMs ?? MICRO_ARB_PREFLIGHT_MAX_AGE_MS)
+  let kalshiBalanceDollars: number
+  let pmBuyingPower: number
+  let pmPositions: PmUsPositionsResponse
+  if (cached !== undefined && useCached) {
+    kalshiBalanceDollars = cached.kalshiBalanceDollars
+    pmBuyingPower = cached.pmUsBuyingPowerUsd
+    pmPositions = cached.pmUsPositions
+  } else {
+    const [kalshiBal, pmBal, positions] = await Promise.all([
+      clients.kalshi.getBalance(),
+      clients.polymarketUs.getBalances(),
+      clients.polymarketUs.getPortfolioPositions(),
+    ])
+    kalshiBalanceDollars = kalshiBal.balanceDollars
+    pmBuyingPower = pmUsBuyingPowerUsd(pmBal)
+    pmPositions = positions
+  }
   const kCost = plan.kalshi.worstCaseSpendUsd + plan.kalshi.worstCaseFeeUsd
   const pCost = plan.polymarketUs.worstCaseSpendUsd + plan.polymarketUs.worstCaseFeeUsd
-  if (kalshiBal.balanceDollars + 1e-9 < kCost) {
-    return reject(`insufficient Kalshi cash ($${kalshiBal.balanceDollars.toFixed(2)} < $${kCost.toFixed(2)})`)
+  if (kalshiBalanceDollars + 1e-9 < kCost) {
+    return reject(`insufficient Kalshi cash ($${kalshiBalanceDollars.toFixed(2)} < $${kCost.toFixed(2)})`)
   }
-  const pmBuyingPower = pmUsBuyingPowerUsd(pmBal)
   if (pmBuyingPower + 1e-9 < pCost) {
     return reject(`insufficient PM US buying power ($${pmBuyingPower.toFixed(2)} < $${pCost.toFixed(2)})`)
   }
@@ -597,9 +636,10 @@ export async function executeMicroArbAttempt(
     kalshiClientOrderId,
     pmUsIdempotencyKey,
     plan,
-    kalshiBalanceUsd: kalshiBal.balanceDollars,
+    kalshiBalanceUsd: kalshiBalanceDollars,
     pmUsBuyingPowerUsd: pmBuyingPower,
     pmUsBaseline: baseline,
+    preflightAgeMs: useCached ? preflightAgeMs : undefined,
   })
 
   const kParams: CreateOrderParams & { clientOrderId: string } = {

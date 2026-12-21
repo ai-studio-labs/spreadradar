@@ -184,6 +184,25 @@ describe('createMicroArbSession — routing', () => {
     // Both of the strike's book updates are evaluated again; the first is the ticket.
     expect(h.session.stats()).toMatchObject({ updates: 3, tickets: 2 })
   })
+
+  it("forgets a venue's prices when its feed reconnects, until that venue quotes again", () => {
+    const h = harness()
+    gapA(h)
+    h.advance(15_000)
+    // PM US dropped and came back: a fresh Kalshi tick must not be checked against the old PM US book.
+    h.session.clearPmUsQuotes()
+    h.kalshi(pairA, 0.8, 0.81)
+    expect(h.session.stats()).toMatchObject({ updates: 1, tickets: 1 })
+    h.pmUs(pairA, 0.85, 0.88)
+    expect(h.session.stats()).toMatchObject({ updates: 2, tickets: 2 })
+    // Same for a Kalshi reconnect: PM US ticks alone are not evaluated either.
+    h.advance(15_000)
+    h.session.clearKalshiBooks()
+    h.pmUs(pairA, 0.85, 0.88)
+    expect(h.session.stats()).toMatchObject({ updates: 2, tickets: 2 })
+    h.kalshi(pairA, 0.8, 0.81)
+    expect(h.session.stats()).toMatchObject({ updates: 3, tickets: 3 })
+  })
 })
 
 describe('createMicroArbSession — shadow', () => {
