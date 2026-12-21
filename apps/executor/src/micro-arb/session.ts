@@ -109,6 +109,31 @@ export function selectSessionPairs(
   })
 }
 
+/** Local calendar date of `now` as `YYYY-MM-DD`. */
+export function localDateIso(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/**
+ * Hands-off arming (operator decision 2026-12-21). With no terminal to type into, a start may arm
+ * live only by carrying the operator's go at start in `ARB_LIVE_CONFIRM`: the typed phrase plus the
+ * local calendar date. The date makes a go good for one amount on one day, so one left behind in a
+ * shell profile or a launcher cannot arm the next session.
+ */
+export function handsOffLivePhrase(clipUsd: number, now: Date = new Date()): string {
+  return `LIVE $${clipUsd} ${localDateIso(now)}`
+}
+
+/** Exact match only: no trimming, so nothing but the phrase itself arms. */
+export function isHandsOffLiveConfirmation(
+  supplied: string | undefined,
+  clipUsd: number,
+  now: Date = new Date(),
+): boolean {
+  return supplied !== undefined && supplied === handsOffLivePhrase(clipUsd, now)
+}
+
 export interface MicroArbSessionConfig {
   clipUsd: number
   priceProtectionCents: number

@@ -25,6 +25,8 @@ import {
 import { createFeedSupervisor, type FeedSupervisor } from './feed-supervisor.js'
 import {
   createMicroArbSession,
+  handsOffLivePhrase,
+  isHandsOffLiveConfirmation,
   MICRO_ARB_PM_FEE_PROFILES,
   microArbPairClosesAt,
   selectSessionPairs,
@@ -50,7 +52,11 @@ import {
  *
  * `--live` submits real bounded IOC orders ONLY when ALL of these hold:
  *   1. `ARB_LIVE_ENABLED=true` in the environment.
- *   2. Interactive TTY + typed confirmation (`LIVE $<clip>`).
+ *   2. The operator's confirmation for this amount, in one of two forms:
+ *      - an interactive terminal, with `LIVE $<clip>` typed; or
+ *      - no terminal attached (an unattended start), with `ARB_LIVE_CONFIRM='LIVE $<clip> <YYYY-MM-DD>'`
+ *        at start — hands-off arming, operator decision 2026-12-21. The date makes it good for that
+ *        amount on that local date only: it is given per start and never lives in a shell profile.
  *   3. Sufficient cash on BOTH venues (read at startup, re-read in the background every few
  *      seconds and after every attempt; an order still waits for a fresh reading if the latest
  *      one is older than ten seconds).
@@ -191,14 +197,26 @@ async function main(): Promise<void> {
 
   let liveState: MicroArbSessionState | undefined
   let liveLedger: LocalMicroArbLiveLedger | undefined
+  let armedHow: 'typed' | 'hands-off' | undefined
 
   if (args.live) {
     if (process.env.ARB_LIVE_ENABLED !== 'true') {
       console.error('REFUSED: --live requires ARB_LIVE_ENABLED=true in the environment.')
       process.exit(1)
     }
-    if (!input.isTTY || !output.isTTY) {
-      console.error('REFUSED: --live requires an interactive terminal for typed operator confirmation.')
+    const phrase = `LIVE $${args.clipUsd}`
+    const armScope =
+      `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) [${describePairs(entries)}] — ` +
+      `$${args.clipUsd}/leg, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap.`
+    const handsOff = !input.isTTY || !output.isTTY
+    // Read once and removed at once, so nothing started later inherits the operator's go.
+    const supplied = process.env.ARB_LIVE_CONFIRM
+    delete process.env.ARB_LIVE_CONFIRM
+    if (handsOff && !isHandsOffLiveConfirmation(supplied, args.clipUsd)) {
+      console.error(
+        "REFUSED: --live without an interactive terminal needs the operator's go at start: " +
+          `ARB_LIVE_CONFIRM must read exactly "${handsOffLivePhrase(args.clipUsd)}". ZERO live orders enabled.`,
+      )
       process.exit(1)
     }
     const [kBal, pBal] = await Promise.all([kalshi.getBalance(), pmUs.getBalances()])
@@ -206,23 +224,25 @@ async function main(): Promise<void> {
       `LIVE pre-flight balances: Kalshi $${kBal.balanceDollars.toFixed(2)} · ` +
         `PM US buying power $${pmUsBuyingPowerUsd(pBal).toFixed(2)}`,
     )
-    const rl = createInterface({ input, output })
-    const phrase = `LIVE $${args.clipUsd}`
-    let answer: string | null
-    try {
-      answer = await rl.question(
-        `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) [${describePairs(entries)}] — ` +
-          `$${args.clipUsd}/leg, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap. Type "${phrase}" to confirm: `,
-      )
-    } catch {
-      // Ctrl+D or a closed terminal is not a confirmation.
-      answer = null
-    } finally {
-      rl.close()
-    }
-    if (answer === null || answer.trim() !== phrase) {
-      console.log('Aborted — confirmation did not match. ZERO live orders enabled.')
-      return
+    if (handsOff) {
+      console.log(`LIVE ARMED hands-off (confirmation carried at start) — ${armScope}`)
+      armedHow = 'hands-off'
+    } else {
+      const rl = createInterface({ input, output })
+      let answer: string | null
+      try {
+        answer = await rl.question(`${armScope} Type "${phrase}" to confirm: `)
+      } catch {
+        // Ctrl+D or a closed terminal is not a confirmation.
+        answer = null
+      } finally {
+        rl.close()
+      }
+      if (answer === null || answer.trim() !== phrase) {
+        console.log('Aborted — confirmation did not match. ZERO live orders enabled.')
+        return
+      }
+      armedHow = 'typed'
     }
     liveState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
     liveLedger = new LocalMicroArbLiveLedger(logDir)
@@ -339,7 +359,7 @@ async function main(): Promise<void> {
   const scope = `${entries.length} pair(s): ${describePairs(entries)}`
   console.log(
     args.live
-      ? `Micro-arb LIVE mode (ARMED: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
+      ? `Micro-arb LIVE mode (ARMED${armedHow === 'hands-off' ? ' hands-off' : ''}: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
           `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
           `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
           `Feeds reconnect on their own; while one is down nothing is traded.\n` +
@@ -349,7 +369,7 @@ async function main(): Promise<void> {
           `Logging to ${logFile}\n` +
           `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
   )
-  record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID() })
+  record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID(), armed: armedHow })
 
   await refreshPreflight()
   kalshiFeed.start()

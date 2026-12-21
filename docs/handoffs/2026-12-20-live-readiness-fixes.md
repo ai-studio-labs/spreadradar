@@ -11,10 +11,10 @@
 - **Real-money trading is non-sports only.** Sports pairs are scanned, alerted and shadow-tested, never traded with real money. The runner now refuses `--live` on any `nfl`/`nba`/`nhl` pair.
 - Authorized today: start work; **one** tiny (~$1) Polymarket US test order; a Kalshi demo (fake-money) order check.
 - The operator then asked to deploy ("why wouldn't we deploy?"), taken as the go for commit, push and cloud deploy of this revision (done, §6). Cloud deploys are not standing authorisation.
-- Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise).
+- Still the operator's call: the go for the first live arbitrage attempt (the operator types `LIVE $<clip>` in a real terminal — the runner will not arm otherwise). **Given 2026-12-21 (§12): "Yes, go — one attempt", as a hands-off go for that one session.**
 - In the afternoon the operator approved two follow-ups and asked for guidance on a third: retire the finished sports pairs **with** the deploy it needs (done, §9); refresh the public paper scorecard (done, §9); and *"guide me"* on a resting-order strategy after trade #1 (no build authorised — see §9).
 - **Funding decision (afternoon): the proof stage stays at about $10 per exchange.** No new funds until 3–5 two-legged live trades have completed with every fill matching the venues' records to the cent and at least one has gone through settlement. (Proposed, not decided: about $50 per exchange after that gate; above ~$150 only when there are enough daily opportunities to use it.) A successful trade at this size is worth cents (about $0.05–0.20).
-- **Product direction (afternoon): the scanner is the product being promoted, and its first arbitrage customer is us.** The operator wants to act on the right alerts **automatically — "never by hand; trades have to be automatic"**. No manual order entry is to be offered as an option. Typing `LIVE $<clip>` is only the on-switch for the automatic trader; allowing it to switch itself on is a separate decision the operator has not made yet.
+- **Product direction (afternoon): the scanner is the product being promoted, and its first arbitrage customer is us.** The operator wants to act on the right alerts **automatically — "never by hand; trades have to be automatic"**. No manual order entry is to be offered as an option. Typing `LIVE $<clip>` is only the on-switch for the automatic trader; allowing it to switch itself on was a separate decision, taken for one session on 2026-12-21 (§12).
 - The operator **received the 1:52 PM PT paid Telegram alert** (`CRYPTO-BTC-ABOVE-46250-12-20-K-US`, two `PAID alert sent`, one X post) — see §6.
 
 ## 2. State inherited from the Kimi sessions
@@ -134,7 +134,9 @@ export PATH=/Users/dana/.nvm/versions/node/v26.15.0/bin:$PATH
 caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 4500 --clip 5 --preview
 
-# Live — ONE attempt in total across all 39 strikes (§11), $5 per leg, non-sports only. Requires a real terminal.
+# Live — ONE attempt in total across all 39 strikes (§11), $5 per leg, non-sports only.
+# Typed route (needs a real terminal): as below. Unattended route, on the operator's go for that session (§12):
+#   ARB_LIVE_ENABLED=true ARB_LIVE_CONFIRM="LIVE $5 $(date +%F)" caffeinate -i npx tsx <same arguments> < /dev/null
 ARB_LIVE_ENABLED=true caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1
 # At the prompt (it says "Arm 1 live attempt(s) IN TOTAL across 39 pair(s)") type exactly:  LIVE $5
@@ -162,7 +164,7 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 7. The auto unwind is a sweep that accepts any price down to 1¢ — right for a $5 clip, too loose for larger ones. Set a tighter unwind floor before clips grow.
 8. Two recorders started together wrote into one file (`…977Z.jsonl`). Replays must group by `eventKey`; better, put the event key in the recorder's file name.
 9. **Public alerts price PM US at the promo fee.** The 1:52 PM alert said 4.10% / 5.16%; at the fee actually charged it is ≈ 3.5% / 4.5%. The promo ends 2026-12-31 regardless. As the product's own first customer the operator will meet this gap, so switch `defaultFeeModels()` to `api_standard` (code change + deploy — needs the operator's go).
-10. **Hands-off operation is half-built.** The whole ladder now runs in one process with one on-switch and one shared set of limits (§10). Still needed for unattended daily operation: self-start for the 1–2 PM PT window on a machine that stays on, and the operator's explicit decision to let the trader switch itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
+10. **Hands-off operation.** The whole ladder runs in one process with one on-switch and one shared set of limits (§10), and since 2026-12-21 an unattended start can arm it (§12) — but only on the operator's explicit go for that session; a go never carries to the next one. Still needed for unattended *daily* operation: self-start for the 1–2 PM PT window on a machine that stays on, and a settled way to capture each day's fresh go. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
 11. **Sleep stops everything.** The Mac went to sleep at 4:27 PM PT on Dec 20 and took every run with it. `caffeinate -i` stops idle sleep only; a closed lid still sleeps. Unattended operation needs the machine kept awake for the window.
 12. **The day-ahead ladder is not listed in time to load it the evening before.** Kalshi returned `not_found` for the Dec 22 BTC events at 5:15 PM PT on Dec 20; re-checked 9:41 AM PT on Dec 21: the Kalshi events exist but list 0 markets and PM US has no `btc-above-day-2026-12-22`. The Dec 22 ladder must be audited and loaded on Dec 21 after the settlement (code change + deploy).
 13. **The daily loadout must follow the price.** The Dec 21 strikes were chosen the evening before around $46,100; BTC fell to ~$45,005 overnight and all 17 were left behind (§11). Until the band is chosen by distance from the price, re-check every morning where the price sits against the loaded strikes, and widen + re-audit (+ deploy) when it has moved outside. The strike audit should move into `scripts/` taking the date and band as arguments, so each day's ladder is one command.
@@ -238,3 +240,23 @@ Honest note on the audit itself: the first, unsaved audit of the morning and the
 **Rehearsal on the widened list.** No-order run started 10:00 AM PT (`logs/rehearsal/wide-39.out`, ends by itself ≈12:20 PM PT): 39 pairs loaded, both feeds connected to 39 markets, about 180 updates/s in the first 15 s.
 
 **Coverage check — is every strike really watched? (probe on the trader's own two feeds, 40 s and 60 s).** A 75-second no-order pass showed prices on the strikes near BTC and *none* on 16 far ones, so this was checked rather than assumed. PM US delivers a book for all 39 strikes (`MARKET_STATE_OPEN`, first picture within 0.8 s). Kalshi delivers **23**: every strike that has both a bid and an offer. The other 16 are one-sided on Kalshi — the far out-of-the-money ones have offers at 1–2¢ but no bids at all, the deep in-the-money ones have bids at 99¢ but no offers — and the feed helper reports a strike only when it has a bid, an offer, and the offer above the bid (`KalshiOrderBook.topOfBook`), so the trader never evaluates them. One strike did not fit at first (`ABOVE-43250`: two-sided on the public page, silent on the feed); watched on both at once, the feed delivered its picture while it was two-sided (bid 0.98 / offer 0.99) and went silent 3 s later when its only offer vanished. So the silent strikes are a property of the market, not a hole in the feed, and the watched set moves by itself with BTC (22 at 10:06 AM, 23 at 10:20 AM: ABOVE 43,250–46,000 and RANGE 43,500–46,000). Consequence, and the trade-off it exposes: no trade can use a strike whose Kalshi book has an empty side — the safe default for taker trades, since such a strike has no Kalshi exit if the other leg failed (open item 14).
+
+## 12. Hands-off arming (v0.78d) — operator decision 2026-12-21; first live session run by ZCode
+
+**Decision.** Asked on the morning of Dec 21 to start the first live trade from a terminal, the operator replied: "Can't you do this? This is what I thought we were working towards — our first automated successful arbitrage trade", and then chose explicitly: **"Yes, go — one attempt"** — ZCode arms and runs today's live trade itself: real money, 12:45–2:00 PM PT, one attempt, $5 per exchange. That is a go for **this one session**. It does not carry to any later one: every later real-money session still needs the operator's fresh, explicit go (the answer to open item 10, for one day only).
+
+**What changed.** `--live` still needs `ARB_LIVE_ENABLED=true` and the operator's confirmation for the amount, in one of two forms:
+- a terminal is attached → the typed `LIVE $<clip>`, exactly as before;
+- no terminal (an unattended start) → the start itself must carry `ARB_LIVE_CONFIRM='LIVE $<clip> <YYYY-MM-DD>'`: the typed phrase plus the local calendar date (`session.ts`: `handsOffLivePhrase`, `isHandsOffLiveConfirmation`; exact match, no trimming). The date makes a go good for one amount on one day, so a value left in a shell profile or a launcher cannot arm the next day. The runner reads the variable once and deletes it at once, so nothing started later inherits it; a terminal with the variable set still asks for the typed line.
+
+Everything after the confirmation is the same code as before. The session's `start` record and the mode line now carry `armed: hands-off` or `typed`.
+
+**Verified.** 3 tests (`test/micro-arb-session.test.ts`: phrase shape, exact-match refusals, no carry-over to the next day); build + typecheck clean, **285 tests** green. Five real starts without a terminal (`< /dev/null`), each refused in 1–2 s with exit 1 and no live record created: no confirmation; confirmation without the date; yesterday's date; a valid confirmation with the live switch off; a valid confirmation for a retired sports pair (refused by pair selection before arming). **Not verifiable in advance:** the positive hands-off path, because an armed session is live by definition — its first run is today's.
+
+**How today's session is run** (so another session can read or repeat it; from the repo root, after the `cd` and `PATH` lines of §7):
+```bash
+ARB_LIVE_ENABLED=true ARB_LIVE_CONFIRM="LIVE $5 $(date +%F)" \
+  caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
+  --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1 < /dev/null
+```
+ZCode starts it from a launcher that first waits for the window and refuses to start if the `KILL` file exists or another trader is still running; the whole wait and session run under `caffeinate -i`. Output: `logs/live/2026-12-21/trader.out`, milestones in `logs/live/2026-12-21/meta`, the trader's own records in `apps/executor/logs/micro-arb-live-*.jsonl` and `micro-arb-live-ledger.jsonl`. Stop it at any time with `touch KILL` in the repo root.

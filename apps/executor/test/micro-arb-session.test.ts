@@ -3,6 +3,9 @@ import { CURATED_US_PAIRS } from '@spreadradar/domain'
 import {
   complementPreviewOrder,
   createMicroArbSession,
+  handsOffLivePhrase,
+  isHandsOffLiveConfirmation,
+  localDateIso,
   microArbPairClosesAt,
   selectSessionPairs,
   type MicroArbSessionDeps,
@@ -519,5 +522,30 @@ describe('microArbPairClosesAt', () => {
     expect(microArbPairClosesAt(pairA)).toBe('2026-12-21T22:00:00Z')
     const noExpiry = { ...SEA_PHI, expiresAt: undefined }
     expect(microArbPairClosesAt(noExpiry)).toBe(new Date(Date.parse(SEA_PHI.closeTime) + 4 * 3_600_000).toISOString())
+  })
+})
+
+describe('hands-off arming', () => {
+  // Built from local clock parts, so the calendar day is the same in every timezone.
+  const now = new Date(2026, 11, 21, 12, 0, 0)
+
+  it('is the typed phrase plus the local calendar date', () => {
+    expect(handsOffLivePhrase(5, now)).toBe('LIVE $5 2026-12-21')
+    expect(localDateIso(new Date(2026, 0, 5, 23, 59, 0))).toBe('2026-01-05')
+  })
+
+  it('accepts only the exact phrase for this amount on this day', () => {
+    expect(isHandsOffLiveConfirmation('LIVE $5 2026-12-21', 5, now)).toBe(true)
+    // Another amount, no date, extra characters, another case, or nothing at all.
+    expect(isHandsOffLiveConfirmation('LIVE $10 2026-12-21', 5, now)).toBe(false)
+    expect(isHandsOffLiveConfirmation('LIVE $5', 5, now)).toBe(false)
+    expect(isHandsOffLiveConfirmation('LIVE $5 2026-12-21 ', 5, now)).toBe(false)
+    expect(isHandsOffLiveConfirmation(' LIVE $5 2026-12-21', 5, now)).toBe(false)
+    expect(isHandsOffLiveConfirmation('live $5 2026-12-21', 5, now)).toBe(false)
+    expect(isHandsOffLiveConfirmation(undefined, 5, now)).toBe(false)
+  })
+
+  it("does not carry to the next day, so a go left in a launcher can't arm tomorrow", () => {
+    expect(isHandsOffLiveConfirmation(handsOffLivePhrase(5, now), 5, new Date(2026, 11, 22, 12, 0, 0))).toBe(false)
   })
 })
