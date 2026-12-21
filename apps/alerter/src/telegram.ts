@@ -67,7 +67,7 @@ export function formatAlert(
     `Resolves: ${escapeHtml(signal.pair.quotes[0]?.resolutionSource ?? 'see venues')}`,
   )
   if (usesPmUs) {
-    lines.push('PM US fees: API promo rate (70% taker rebate through Dec 31, 2026); web tier-1 is higher.')
+    lines.push('PM US fees: API standard rate (Θ=0.0695, charged at match; promo rebate is credit-later if any). Web app tier-1 is 0.11.')
   }
   lines.push(`Detected ${detectedUtc} UTC · <code>${signal.signalId}</code>`)
   const links = signal.pair.quotes

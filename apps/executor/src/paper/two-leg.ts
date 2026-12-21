@@ -188,7 +188,7 @@ export const DEFAULT_TWO_LEG_CONFIG: TwoLegSimConfig = {
   latencyMs: 500,
   maxConfirmGapMs: 30_000,
   cooldownMs: 60_000,
-  pmUsFeeProfile: 'api_promo',
+  pmUsFeeProfile: 'api_standard',
   priceProtectionCents: 1,
   minWorstCaseNetEdgePct: 0.005,
   executionMode: 'simultaneous',

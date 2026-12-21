@@ -118,7 +118,9 @@
 
   <p>I replayed all 71,483 ticks through our deterministic two-leg paper simulator using
   <strong>$100 per leg</strong>, a <strong>500ms confirmation delay</strong>, visible top-of-book depth,
-  Kalshi's per-order cent-rounded taker fee, and Polymarket US's API promo fee (0.02085 coefficient).
+  Kalshi's per-order cent-rounded taker fee, and Polymarket US's API promo fee (0.02085 coefficient;
+  <em>update 2026-12-21: a live PM US order was charged the full standard 0.0695 at match — this table
+  predates that verification, so read its net P&amp;L as promo-priced</em>).
   Any unmatched residual contracts were immediately unwound at the confirmation bid, paying taker fees twice:</p>
 
   <div class="tbl">

@@ -117,7 +117,7 @@ export function formatTweet(signal: ArbSignal, logUrl?: string): string {
   const detectedUtc = signal.detectedAt.slice(11, 16)
   const depth = signal.maxContracts !== undefined ? ` · max ~${compact(signal.maxContracts)} ct` : ''
   const usesPmUs = direction.cheapVenue === 'polymarket_us' || direction.expensiveVenue === 'polymarket_us'
-  const feeNote = usesPmUs ? ' (PM US API promo)' : ''
+  const feeNote = usesPmUs ? ' (PM US std API fee)' : ''
   const lines = [
     `🚨 ${edge}% cross-venue edge — ${signal.eventKey}`,
     `YES ${VENUE_LABEL[direction.cheapVenue] ?? direction.cheapVenue} @ ${direction.cheapYesAsk.toFixed(3)} + NO ${VENUE_LABEL[direction.expensiveVenue] ?? direction.expensiveVenue} @ ${direction.expensiveNoAsk.toFixed(3)} = $${signal.netCost.toFixed(3)} → $1.00`,
@@ -146,7 +146,7 @@ export function formatRecapTweet(gameKey: string, signals: StoredSignal[], logUr
   const usesPmUs = sorted.some(
     (s) => s.signal.direction.cheapVenue === 'polymarket_us' || s.signal.direction.expensiveVenue === 'polymarket_us',
   )
-  const feeNote = usesPmUs ? ', PM US promo' : ''
+  const feeNote = usesPmUs ? ', PM US std fee' : ''
   const best = sorted[edges.indexOf(maxEdgeRaw)]!
   const depth = best.signal.maxContracts !== undefined ? ` · ~${compact(best.signal.maxContracts)} ct` : ''
   const count = sorted.length

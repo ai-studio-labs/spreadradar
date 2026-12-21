@@ -117,9 +117,9 @@ describe('runUsTickCycle', () => {
     expect(target.polymarketUs).toMatchObject({ bid: 0.29, ask: 0.3, bidSize: 1500, askSize: 600 })
   })
 
-  it('detects a Kalshi × PM US edge net of PM US api_promo fees and caps size by the thinner leg', async () => {
+  it('detects a Kalshi × PM US edge net of PM US api_standard fees and caps size by the thinner leg', async () => {
     // YES Kalshi @ 0.30 + NO PM US @ (1 - 0.65) = 0.35 -> gross 0.65.
-    // Kalshi fee ~0.0147 + PM US promo fee 0.02085*0.35*0.65 ~0.00474 -> net ~0.6695 -> ~33% net edge.
+    // Kalshi fee ~0.0147 + PM US standard fee 0.0695*0.35*0.65 ~0.01581 -> net ~0.6805 -> ~32% net edge.
     const { store } = memoryStore()
     const { newSignals } = await runUsTickCycle(mockDeps(0.3, 0.65, 0.66, '1500'), store, FIXED_NOW)
     const signal = newSignals.find((s) => s.eventKey === activePair.eventKey)
@@ -152,7 +152,8 @@ describe('runUsTickCycle', () => {
   })
 
   it('tracks non-sports FOMC pairs via getEventBySlug without calling sports league endpoints', async () => {
-    const deps = mockDeps(0.16, 0.10, 0.11)
+    // Widen the mock gap so the edge clears the 2.5% alert threshold at the standard API fee.
+    const deps = mockDeps(0.16, 0.08, 0.09)
     let leagueCalls = 0
     const origLeague = deps.polymarketUs.getLeagueEvents
     deps.polymarketUs.getLeagueEvents = async (...args) => {

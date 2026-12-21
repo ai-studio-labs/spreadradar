@@ -79,8 +79,9 @@
     <h3>How are fees calculated?</h3>
     <p>Alerts require at least 2.5% net after full <strong>taker</strong> fees on both legs: Kalshi
     0.07 × P × (1−P) (per-order cent round-up omitted), Polymarket International sports 0.05 × P × (1−P),
-    and Polymarket US at the API promo rate (0.0695 × 0.30 = 0.02085 × P × (1−P) after the 70% API taker
-    rebate through Dec 31, 2026; web tier-1 is 0.11 × P × (1−P) before any rebate).
+    and Polymarket US at the standard API rate (0.0695 × P × (1−P), charged at match — a live order on
+    2026-12-20 was charged the full standard rate, so any promo rebate is treated as credit-later if it
+    arrives; web tier-1 is 0.11 × P × (1−P)).
     Earlier receipts were logged under an older estimate (Kalshi maker rate, zero Polymarket fee);
     where they differ, the verified taker net is shown underneath. Resting a limit order on Kalshi
     (maker) pays 0.0175 × P × (1−P), keeping more of the spread at the cost of fill risk.

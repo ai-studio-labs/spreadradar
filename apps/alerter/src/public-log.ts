@@ -21,7 +21,7 @@ export interface PublicLogEntry {
   maxProfitUsd?: number
   detectedAt: string
   resolutionSource: string
-  /** Disclosed when a Polymarket US leg is priced under the API promo rebate. */
+  /** Disclosed when a Polymarket US leg is present (alerts are priced at the standard API rate). */
   feeProfileNote?: string
   /** Present once the event has settled — the package paid exactly $1.00. */
   settlement?: SettlementInfo
@@ -61,7 +61,7 @@ export function buildPublicLog(
         resolutionSource: signal.pair.quotes[0]?.resolutionSource ?? '',
         feeProfileNote:
           signal.direction.cheapVenue === 'polymarket_us' || signal.direction.expensiveVenue === 'polymarket_us'
-            ? 'PM US API promo (0.02085 coefficient thru Dec 31, 2026)'
+            ? 'PM US API standard (Θ=0.0695 at match; verified by live order 2026-12-20)'
             : undefined,
         settlement: settlements?.get(signal.signalId),
       }

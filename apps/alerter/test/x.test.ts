@@ -111,7 +111,7 @@ describe('formatTweet', () => {
     expect(noDepth).not.toContain('max ~')
   })
 
-  it('discloses PM US promo fees within the 280-char limit', () => {
+  it('discloses PM US standard fees within the 280-char limit', () => {
     const pmUsTweet = formatTweet(
       {
         ...SIGNAL,
@@ -121,14 +121,14 @@ describe('formatTweet', () => {
       'https://spreadradar.ailabs.it.com',
     )
     expect(pmUsTweet).toContain('YES Polymarket US @ 0.343 + NO Kalshi @ 0.570')
-    expect(pmUsTweet).toContain('(PM US API promo)')
+    expect(pmUsTweet).toContain('(PM US std API fee)')
     expect(pmUsTweet.length).toBeLessThanOrEqual(280)
-    expect(formatTweet(SIGNAL, undefined)).not.toContain('PM US API promo')
+    expect(formatTweet(SIGNAL, undefined)).not.toContain('PM US std API fee')
   })
 })
 
 describe('formatRecapTweet', () => {
-  it('summarizes all game receipts within 280 weighted chars and discloses PM US promo fees', () => {
+  it('summarizes all game receipts within 280 weighted chars and discloses PM US standard fees', () => {
     const mk = (id: string, ask: number) =>
       newStoredSignal({
         ...SIGNAL,
@@ -141,7 +141,7 @@ describe('formatRecapTweet', () => {
     expect(weightedTweetLength(tweet)).toBeLessThanOrEqual(280)
     expect(tweet).toContain('🏁 NBA-LAL-MIN-2026-12-16 — final receipts')
     expect(tweet).toContain('2 cross-venue edges logged')
-    expect(tweet).toContain('net of fees, PM US promo)')
+    expect(tweet).toContain('net of fees, PM US std fee)')
     expect(tweet).toContain('~30k ct')
     expect(tweet).toContain('https://spreadradar.ailabs.it.com')
   })

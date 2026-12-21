@@ -95,7 +95,7 @@ describe('TwoLegPaperSimulator', () => {
     expect(a.pairedContracts).toBe(151)
     expect(a.residualContracts).toBe(0)
 
-    const fees = buildTwoLegFeeModels('api_promo')
+    const fees = buildTwoLegFeeModels('api_standard')
     const expectedDebit =
       151 * (0.65 + 0.27) +
       feeForOrder(fees.polymarket_us, 'YES', 0.65, 151) +
@@ -194,13 +194,13 @@ describe('TwoLegPaperSimulator', () => {
   })
 
   it('clamps walk-away limits on thin edges so a worst-case double fill can never lock in a loss', async () => {
-    // K YES 0.49/0.50 + PM US 0.43/0.44: cheap PM US YES @ 0.44 + NO Kalshi @ 0.51 -> 5c gross (~2.74% net).
-    // Asking for 3c protection per leg (6c total) exceeds the edge, so limits must clamp to 1c per leg (0.45 + 0.52 = 0.97).
+    // K YES 0.49/0.50 + PM US 0.42/0.43: cheap PM US YES @ 0.43 + NO Kalshi @ 0.51 -> 6c gross (~2.5% net at the standard API fee).
+    // Asking for 3c protection per leg (6c total) exceeds the edge, so limits must clamp to 1c per leg (0.44 + 0.52 = 0.96).
     const sim = newSim(new MemoryTwoLegLedgerStore(), { priceProtectionCents: 3, minWorstCaseNetEdgePct: 0.005 })
-    await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.49, 0.50, 0.43, 0.44))
-    const [a] = await sim.onTick(makeTick('2026-12-15T03:16:10.000Z', 0.49, 0.50, 0.44, 0.45))
+    await sim.onTick(makeTick('2026-12-15T03:16:09.000Z', 0.49, 0.50, 0.42, 0.43))
+    const [a] = await sim.onTick(makeTick('2026-12-15T03:16:10.000Z', 0.49, 0.50, 0.43, 0.44))
     expect(a).toBeDefined()
-    expect(a!.cheapLimitPrice).toBe(0.45)
+    expect(a!.cheapLimitPrice).toBe(0.44)
     expect(a!.expensiveLimitPrice).toBe(0.52)
     expect(a!.cheapLimitPrice! + a!.expensiveLimitPrice!).toBeLessThan(0.99)
     expect(a!.outcome).toBe('both_filled')

@@ -909,7 +909,7 @@ const PM_US_NFL_AUDIT_NOTES =
   'postponed/suspended/rescheduled NOT within 48 hours of originally scheduled date/time -> last fair market ' +
   'price; outcome sourced from relevant governing body (NFL). Exact win/OT/tie/48h-postponement match — closer ' +
   'than PM Intl (which uses a fixed Tue/Wed 11:59pm ET 50-50 cutoff). outcomes[0] verified on the live slug. ' +
-  'Fees: PM US leg priced at api_promo profile (0.0695 * 0.30 = 0.02085 effective through Dec 31, 2026).'
+  'Fees: PM US leg priced at api_standard (Θ=0.0695 charged at match; verified by live order 2026-12-20 — promo rebate is credit-later if any).'
 
 const PM_US_NBA_AUDIT_NOTES =
   'Kalshi rules_primary + rules_secondary read verbatim: YES on team win (NBA has no ties; OT until winner); ' +
@@ -917,7 +917,7 @@ const PM_US_NBA_AUDIT_NOTES =
   'fair price. PM US market description read verbatim from gateway.polymarket.us: winner incl. OT; rescheduled ' +
   'NOT within 48 hours -> last fair market price; outcome sourced from relevant governing body (NBA). Exact ' +
   'win/OT/48h-postponement match. outcomes[0] verified on the live slug (PM US lists home team first on some ' +
-  'slugs, e.g. Heat first in MIA-CHI). Fees: PM US leg priced at api_promo (0.02085 effective through Dec 31, 2026).'
+  'slugs, e.g. Heat first in MIA-CHI). Fees: PM US leg priced at api_standard (Θ=0.0695 charged at match; verified by live order 2026-12-20 — promo rebate is credit-later if any).'
 
 const PM_US_FOMC_AUDIT_NOTES =
   'Both venues source the Federal Reserve (federalreserve.gov) for the Jan 26–27, 2027 FOMC target-range upper-bound change. ' +
@@ -927,8 +927,8 @@ const PM_US_FOMC_AUDIT_NOTES =
   'to that smallest option; larger non-standard changes round to the nearest displayed option (halfway away from zero); ' +
   'full terms at polymarketexchange.com/files/product-terms/RDC.pdf. Residual basis risk: hypothetical non-25bp increment ' +
   '(e.g. +12.5bp rounds to +25bp YES on PM US while Kalshi mutually-exclusive grid resolves H25 No) and canceled-meeting ' +
-  'fallback under RDC.pdf. Standard 0/25/50bp outcomes match exactly. PM US fee profile: api_promo (0.02085 effective ' +
-  'through Dec 31, 2026).'
+  'fallback under RDC.pdf. Standard 0/25/50bp outcomes match exactly. PM US fees: api_standard (Θ=0.0695 charged at ' +
+  'match; verified by live order 2026-12-20 — promo rebate is credit-later if any).'
 
 const PM_US_NHL_AUDIT_NOTES =
   'Kalshi rules_primary + rules_secondary read verbatim: YES on team win (NHL games decide a winner via OT + ' +
@@ -936,8 +936,8 @@ const PM_US_NHL_AUDIT_NOTES =
   'within 48h -> fair price. PM US market description read verbatim from gateway.polymarket.us: winner incl. ' +
   'OT and any shootout; delayed/postponed/suspended/rescheduled NOT within 48 hours -> last fair market price; ' +
   'outcome sourced from NHL. Exact win/OT/shootout/48h-postponement match — closer than PM Intl fixed-cutoff ' +
-  'wording. outcomes[0] verified on the live slug. Fees: PM US leg priced at api_promo (0.02085 effective ' +
-  'through Dec 31, 2026).'
+  'wording. outcomes[0] verified on the live slug. Fees: PM US leg priced at api_standard (Θ=0.0695 charged at ' +
+  'match; verified by live order 2026-12-20 — promo rebate is credit-later if any).'
 
 const PM_US_BTC_AUDIT_NOTES =
   'Settlement rules read verbatim on BOTH venues (2026-12-19): identical index (CF Benchmarks Bitcoin Real-Time Index, ' +
@@ -947,7 +947,7 @@ const PM_US_BTC_AUDIT_NOTES =
   '"between $L–$(L+249.99)" ⟺ PM US "between $L and $(L+249.99), inclusive of both bounds". Both 1¢ linear_cent tick. ' +
   'PM US outcomes ["Yes","No"] → YES = proposition on both. Residual basis risk: Kalshi rules_secondary does not ' +
   'explicitly state cent-rounding of the 60-tick average while PM US states round-half to 2 decimals (sub-cent tie ' +
-  'only). PM US fee profile: api_promo (0.02085 effective through Dec 31, 2026). Re-verified verbatim on both venues ' +
+  'only). PM US fees: api_standard (Θ=0.0695 charged at match; verified by live order 2026-12-20 — promo rebate is credit-later). Re-verified verbatim on both venues ' +
   '2026-12-20 for the Dec 20 and Dec 21 5pm EST ladders (every listed strike): identical wording; Kalshi markets carry ' +
   'custom_strike.round_digits=2, price_level_structure=linear_cent and settlement_timer_seconds=60; PM US markets carry ' +
   'orderPriceMinTickSize=0.01 and outcomes ["Yes","No"]. Re-verified strike by strike 2026-12-21 (both venues read live; ' +
