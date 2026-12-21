@@ -130,12 +130,13 @@ cd /Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar
 export PATH=/Users/dana/.nvm/versions/node/v26.15.0/bin:$PATH
 
 # Keep the Mac from dozing off mid-session, then the trader. It covers every strike, so no strike is picked in advance.
+# 75 minutes: a start anywhere from 12:45 PM runs through the 2:00 PM settlement (it also stops by itself once every strike has closed).
 caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
-  --ladder 2026-12-21 --duration 3900 --clip 5 --preview
+  --ladder 2026-12-21 --duration 4500 --clip 5 --preview
 
 # Live — ONE attempt in total across all 39 strikes (§11), $5 per leg, non-sports only. Requires a real terminal.
 ARB_LIVE_ENABLED=true caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
-  --ladder 2026-12-21 --duration 3900 --clip 5 --max-attempts 1
+  --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1
 # At the prompt (it says "Arm 1 live attempt(s) IN TOTAL across 39 pair(s)") type exactly:  LIVE $5
 # Stop at any time: Ctrl+C, or `touch KILL` in the repo root. It also stops by itself at 2:00 PM PT.
 # `caffeinate -i` only prevents idle sleep: keep the lid open and the charger plugged in.
