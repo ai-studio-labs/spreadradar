@@ -255,9 +255,10 @@ Everything after the confirmation is the same code as before. The session's `sta
 
 **How today's session is run** (so another session can read or repeat it; from the repo root, after the `cd` and `PATH` lines of §7):
 ```bash
+# --live is REQUIRED (flag + env gates together); without the flag the runner starts in SHADOW mode.
 ARB_LIVE_ENABLED=true ARB_LIVE_CONFIRM="LIVE $5 $(date +%F)" \
   caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
-  --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1 < /dev/null
+  --live --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1 < /dev/null
 ```
 ZCode starts it from a launcher that first waits for the window and refuses to start if the `KILL` file exists or another trader is still running; the whole wait and session run under `caffeinate -i`. Output: `logs/live/2026-12-21/trader.out`, milestones in `logs/live/2026-12-21/meta`, the trader's own records in `apps/executor/logs/micro-arb-live-*.jsonl` and `micro-arb-live-ledger.jsonl`. Stop it at any time with `touch KILL` in the repo root.
 
