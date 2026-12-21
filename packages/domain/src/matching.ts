@@ -1445,6 +1445,8 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     auditor: 'zcode-executor (live API read 2026-12-20)',
     aboveStrikes: [46000, 46250, 46500, 46750, 47000, 47250],
     rangeStarts: [46000, 46250, 46500, 46750, 47000, 47250],
+    active: false,
+    retireReason: 'settled 2026-12-20 22:00Z; Dec 20 rehearsal day (gaps <=0.13s, $0.04-$0.20 at $5 clip)',
   }),
   ...buildBtcDailyUsPairs({
     dateIso: '2026-12-21',
@@ -1455,6 +1457,19 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     auditor: 'zcode-executor (live API read 2026-12-20; widened around the price and re-audited strike by strike 2026-12-21)',
     // Both venues list ~75-80 strikes (36,000-55,750). Loaded band = the strikes around the price on the
     // morning of settlement (BTC ~$45,005 at 17:52Z); 17 strikes at 45,500+ had all been left behind overnight.
+    aboveStrikes: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
+    rangeStarts: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
+    active: false,
+    retireReason: 'settled 2026-12-21 22:00Z; first live session completed (armed hands-off 12:49-13:56 PT, 0 attempts, balances reconcile to the cent)',
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-22',
+    kalshiEventSuffix: '26DEC2217',
+    dateLabel: 'Dec 22, 2026',
+    closeTime: '2026-12-22T22:00:00Z',
+    auditedAt: '2026-12-21T22:05:00Z',
+    auditor: 'kimi-scanner (scripts/audit-btc-ladder.ts run 2026-12-21; PASS 39/39, expected wording built from the strike alone)',
+    // BTC ~$45,200 at audit (ABOVE-45000 0.47/0.51 on PM US). Same ±5% band as Dec 21.
     aboveStrikes: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
     rangeStarts: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
   }),

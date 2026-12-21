@@ -12,8 +12,8 @@ import {
 } from '../src/micro-arb/session.js'
 import type { MicroArbAttemptResult, MicroArbSessionState } from '../src/micro-arb/live.js'
 
-const pairA = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46500-12-21-K-US')!
-const pairB = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46500-12-21-K-US')!
+const pairA = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46500-12-22-K-US')!
+const pairB = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46500-12-22-K-US')!
 const SEA_PHI = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-SEA-PHI-2026-12-19-K-US')!
 
 function deferred<T>() {
@@ -41,7 +41,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}) {
   const { live = false, maxAttempts = 1, ...deps } = options
-  let now = Date.parse('2026-12-21T21:00:00.000Z')
+  let now = Date.parse('2026-12-22T21:00:00.000Z')
   const lines: string[] = []
   const errors: string[] = []
   const logs: Array<Record<string, unknown>> = []
@@ -463,29 +463,29 @@ describe('complementPreviewOrder', () => {
 })
 
 describe('selectSessionPairs', () => {
-  const beforeSettlement = new Date('2026-12-21T21:00:00Z')
+  const beforeSettlement = new Date('2026-12-22T21:00:00Z')
 
   it('picks every active strike of the ladder that settles on the given day', () => {
-    const picked = selectSessionPairs({ ladderDate: '2026-12-21' }, { live: true, now: beforeSettlement })
+    const picked = selectSessionPairs({ ladderDate: '2026-12-22' }, { live: true, now: beforeSettlement })
     expect(picked).toHaveLength(39)
     expect(new Set(picked.map((e) => e.eventKey)).size).toBe(39)
     for (const entry of picked) {
-      expect(entry.eventKey).toMatch(/^CRYPTO-BTC-(ABOVE|RANGE)-\d+-12-21-K-US$/)
+      expect(entry.eventKey).toMatch(/^CRYPTO-BTC-(ABOVE|RANGE)-\d+-12-22-K-US$/)
       expect(entry.active).toBe(true)
     }
     expect(picked.map((e) => e.eventKey)).toEqual(
-      CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith('-12-21-K-US')).map((e) => e.eventKey),
+      CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith('-12-22-K-US')).map((e) => e.eventKey),
     )
   })
 
   it('refuses the ladder once its settlement time has passed, or when its strikes are retired', () => {
     // Flags are still `active` at the settlement instant; the settlement time itself closes the pair.
-    expect(() => selectSessionPairs({ ladderDate: '2026-12-21' }, { live: true, now: new Date('2026-12-21T22:00:00Z') })).toThrow(
-      /closed at 2026-12-21T22:00:00Z — nothing left to arbitrage/,
+    expect(() => selectSessionPairs({ ladderDate: '2026-12-22' }, { live: true, now: new Date('2026-12-22T22:00:00Z') })).toThrow(
+      /closed at 2026-12-22T22:00:00Z — nothing left to arbitrage/,
     )
     // A day whose strikes were flagged off after settling has nothing to pick at any time.
-    expect(() => selectSessionPairs({ ladderDate: '2026-12-19' }, { live: false, now: new Date('2026-12-19T21:00:00Z') })).toThrow(
-      /No active BTC ladder pairs settle on 2026-12-19/,
+    expect(() => selectSessionPairs({ ladderDate: '2026-12-21' }, { live: false, now: new Date('2026-12-21T21:00:00Z') })).toThrow(
+      /No active BTC ladder pairs settle on 2026-12-21/,
     )
   })
 
@@ -500,8 +500,8 @@ describe('selectSessionPairs', () => {
   it('refuses unknown, retired and closed pairs', () => {
     expect(() => selectSessionPairs({ eventKeys: ['NO-SUCH-PAIR'] }, { live: false, now: beforeSettlement })).toThrow(/Unknown US pair/)
     expect(() => selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: false, now: beforeSettlement })).toThrow(/retired/)
-    expect(() => selectSessionPairs({ eventKeys: [pairA.eventKey] }, { live: false, now: new Date('2026-12-21T22:00:00Z') })).toThrow(
-      /closed at 2026-12-21T22:00:00Z/,
+    expect(() => selectSessionPairs({ eventKeys: [pairA.eventKey] }, { live: false, now: new Date('2026-12-22T22:00:00Z') })).toThrow(
+      /closed at 2026-12-22T22:00:00Z/,
     )
     expect(() => selectSessionPairs({}, { live: false, now: beforeSettlement })).toThrow(/--event <eventKey>/)
     expect(() => selectSessionPairs({ ladderDate: 'tomorrow' }, { live: false, now: beforeSettlement })).toThrow(/YYYY-MM-DD/)
@@ -519,7 +519,7 @@ describe('selectSessionPairs', () => {
 
 describe('microArbPairClosesAt', () => {
   it('uses the daily ladder settlement where the pair has one, else one live window after close', () => {
-    expect(microArbPairClosesAt(pairA)).toBe('2026-12-21T22:00:00Z')
+    expect(microArbPairClosesAt(pairA)).toBe('2026-12-22T22:00:00Z')
     const noExpiry = { ...SEA_PHI, expiresAt: undefined }
     expect(microArbPairClosesAt(noExpiry)).toBe(new Date(Date.parse(SEA_PHI.closeTime) + 4 * 3_600_000).toISOString())
   })
