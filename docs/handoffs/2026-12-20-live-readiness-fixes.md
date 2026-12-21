@@ -135,10 +135,12 @@ caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 4500 --clip 5 --preview
 
 # Live — ONE attempt in total across all 39 strikes (§11), $5 per leg, non-sports only.
+# --live is REQUIRED (2026-12-21): without the flag the runner starts in SHADOW mode even with
+# ARB_LIVE_ENABLED set — the first live session's launcher omitted it and had to be re-armed.
 # Typed route (needs a real terminal): as below. Unattended route, on the operator's go for that session (§12):
 #   ARB_LIVE_ENABLED=true ARB_LIVE_CONFIRM="LIVE $5 $(date +%F)" caffeinate -i npx tsx <same arguments> < /dev/null
 ARB_LIVE_ENABLED=true caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
-  --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1
+  --live --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1
 # At the prompt (it says "Arm 1 live attempt(s) IN TOTAL across 39 pair(s)") type exactly:  LIVE $5
 # Stop at any time: Ctrl+C, or `touch KILL` in the repo root. It also stops by itself at 2:00 PM PT.
 # `caffeinate -i` only prevents idle sleep: keep the lid open and the charger plugged in.
