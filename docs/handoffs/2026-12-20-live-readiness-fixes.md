@@ -260,3 +260,5 @@ ARB_LIVE_ENABLED=true ARB_LIVE_CONFIRM="LIVE $5 $(date +%F)" \
   --ladder 2026-12-21 --duration 4500 --clip 5 --max-attempts 1 < /dev/null
 ```
 ZCode starts it from a launcher that first waits for the window and refuses to start if the `KILL` file exists or another trader is still running; the whole wait and session run under `caffeinate -i`. Output: `logs/live/2026-12-21/trader.out`, milestones in `logs/live/2026-12-21/meta`, the trader's own records in `apps/executor/logs/micro-arb-live-*.jsonl` and `micro-arb-live-ledger.jsonl`. Stop it at any time with `touch KILL` in the repo root.
+
+**Scheduled.** At 11:20 AM PT the launcher was started under `caffeinate -i` (waits for 12:45:00, then runs the trader once); it refuses to start if the `KILL` file exists or another trader is still running. **No other session should arm a trader for the Dec 21 window.** A check is read at 12:47 PM (started, armed, feeds up) and again at 2:03 PM (how it ended), and every fill is reconciled against both venues afterwards.
