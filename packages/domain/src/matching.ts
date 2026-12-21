@@ -950,7 +950,11 @@ const PM_US_BTC_AUDIT_NOTES =
   'only). PM US fee profile: api_promo (0.02085 effective through Dec 31, 2026). Re-verified verbatim on both venues ' +
   '2026-12-20 for the Dec 20 and Dec 21 5pm EST ladders (every listed strike): identical wording; Kalshi markets carry ' +
   'custom_strike.round_digits=2, price_level_structure=linear_cent and settlement_timer_seconds=60; PM US markets carry ' +
-  'orderPriceMinTickSize=0.01 and outcomes ["Yes","No"]. Live fill 2026-12-20 showed PM US actually collecting the ' +
+  'orderPriceMinTickSize=0.01 and outcomes ["Yes","No"]. Re-verified strike by strike 2026-12-21 (both venues read live; ' +
+  'expected wording built from the strike number alone) after BTC fell to ~$45,000 and the Dec 21 ladder was widened to 39 ' +
+  'strikes (ABOVE 42,750-47,500; RANGE 42,750-47,250): wording identical on every strike, Kalshi floor/cap strike and ' +
+  'strike_type match, PM US assetPriceTerms (strike or rangeLower/rangeUpper, windowEnd 22:00Z) match the rule text. ' +
+  'Live fill 2026-12-20 showed PM US actually collecting the ' +
   'standard Θ=0.0695 at match — the micro-arb planner therefore prices api_standard, not this promo profile.'
 
 interface BtcDailyLadderSpec {
@@ -1447,10 +1451,12 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     kalshiEventSuffix: '26DEC2117',
     dateLabel: 'Dec 21, 2026',
     closeTime: '2026-12-21T22:00:00Z',
-    auditedAt: '2026-12-20T21:40:00Z',
-    auditor: 'zcode-executor (live API read 2026-12-20)',
-    aboveStrikes: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
-    rangeStarts: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
+    auditedAt: '2026-12-21T17:52:45Z',
+    auditor: 'zcode-executor (live API read 2026-12-20; widened around the price and re-audited strike by strike 2026-12-21)',
+    // Both venues list ~75-80 strikes (36,000-55,750). Loaded band = the strikes around the price on the
+    // morning of settlement (BTC ~$45,005 at 17:52Z); 17 strikes at 45,500+ had all been left behind overnight.
+    aboveStrikes: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
+    rangeStarts: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
   }),
 ]
 

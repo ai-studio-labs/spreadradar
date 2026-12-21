@@ -464,8 +464,8 @@ describe('selectSessionPairs', () => {
 
   it('picks every active strike of the ladder that settles on the given day', () => {
     const picked = selectSessionPairs({ ladderDate: '2026-12-21' }, { live: true, now: beforeSettlement })
-    expect(picked).toHaveLength(17)
-    expect(new Set(picked.map((e) => e.eventKey)).size).toBe(17)
+    expect(picked).toHaveLength(39)
+    expect(new Set(picked.map((e) => e.eventKey)).size).toBe(39)
     for (const entry of picked) {
       expect(entry.eventKey).toMatch(/^CRYPTO-BTC-(ABOVE|RANGE)-\d+-12-21-K-US$/)
       expect(entry.active).toBe(true)

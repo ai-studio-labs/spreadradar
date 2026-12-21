@@ -101,6 +101,8 @@ function mockDeps(kalshiYesAsk: number, pmUsBid: number, pmUsAsk: number, pmUsBi
     feeModels: defaultFeeModels(),
     pmIntlMarketCache: new Map(),
     pmUsEventCache: new Map(),
+    // No waiting on the production rate-limit pause: a cycle over the whole ladder must stay well under the test timeout.
+    pairStaggerMs: 0,
   }
 }
 

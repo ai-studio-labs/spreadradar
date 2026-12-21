@@ -133,13 +133,15 @@ export PATH=/Users/dana/.nvm/versions/node/v26.15.0/bin:$PATH
 caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 3900 --clip 5 --preview
 
-# Live — ONE attempt in total across all 17 strikes, $5 per leg, non-sports only. Requires a real terminal.
+# Live — ONE attempt in total across all 39 strikes (§11), $5 per leg, non-sports only. Requires a real terminal.
 ARB_LIVE_ENABLED=true caffeinate -i npx tsx apps/executor/src/micro-arb/runner.ts \
   --ladder 2026-12-21 --duration 3900 --clip 5 --max-attempts 1
-# At the prompt type exactly:  LIVE $5
+# At the prompt (it says "Arm 1 live attempt(s) IN TOTAL across 39 pair(s)") type exactly:  LIVE $5
 # Stop at any time: Ctrl+C, or `touch KILL` in the repo root. It also stops by itself at 2:00 PM PT.
 # `caffeinate -i` only prevents idle sleep: keep the lid open and the charger plugged in.
 # A line "⚠️ PRICE FEED DOWN" means an exchange's price feed dropped; nothing is traded until it is back.
+# Before starting live, make sure no no-order run is still going: `pgrep -fl micro-arb/runner.ts` should print nothing.
+# (The widened-ladder rehearsal of Dec 21 stops by itself at about 12:20 PM PT.)
 ```
 
 Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + `micro-arb-live-*.jsonl`, then both venue UIs.
@@ -161,7 +163,8 @@ Evidence after any live run: `apps/executor/logs/micro-arb-live-ledger.jsonl` + 
 9. **Public alerts price PM US at the promo fee.** The 1:52 PM alert said 4.10% / 5.16%; at the fee actually charged it is ≈ 3.5% / 4.5%. The promo ends 2026-12-31 regardless. As the product's own first customer the operator will meet this gap, so switch `defaultFeeModels()` to `api_standard` (code change + deploy — needs the operator's go).
 10. **Hands-off operation is half-built.** The whole ladder now runs in one process with one on-switch and one shared set of limits (§10). Still needed for unattended daily operation: self-start for the 1–2 PM PT window on a machine that stays on, and the operator's explicit decision to let the trader switch itself on. The cloud scanner's fast mode covers only 1:45–2:00 PM PT (`LIVE_WINDOW_PRE_START_MS`).
 11. **Sleep stops everything.** The Mac went to sleep at 4:27 PM PT on Dec 20 and took every run with it. `caffeinate -i` stops idle sleep only; a closed lid still sleeps. Unattended operation needs the machine kept awake for the window.
-12. **The day-ahead ladder is not listed in time to load it the evening before.** Kalshi returned `not_found` for the Dec 22 BTC events at 5:15 PM PT on Dec 20; the Dec 22 ladder must be audited and loaded on Dec 21 (code change + deploy).
+12. **The day-ahead ladder is not listed in time to load it the evening before.** Kalshi returned `not_found` for the Dec 22 BTC events at 5:15 PM PT on Dec 20; re-checked 9:41 AM PT on Dec 21: the Kalshi events exist but list 0 markets and PM US has no `btc-above-day-2026-12-22`. The Dec 22 ladder must be audited and loaded on Dec 21 after the settlement (code change + deploy).
+13. **The daily loadout must follow the price.** The Dec 21 strikes were chosen the evening before around $46,100; BTC fell to ~$45,005 overnight and all 17 were left behind (§11). Until the band is chosen by distance from the price, re-check every morning where the price sits against the loaded strikes, and widen + re-audit (+ deploy) when it has moved outside. The strike audit should move into `scripts/` taking the date and band as arguments, so each day's ladder is one command.
 
 ## 9. Afternoon follow-up (operator-approved): sports-pair retirement + scorecard refresh
 
@@ -211,3 +214,23 @@ Flags and notes only; audit records retained. No paper position depended on them
 - The run command is prefixed with `caffeinate -i`, which stops idle sleep only (lid open, charger in). Verified through it: both locks hold and the terminal check passes.
 
 **Fallback.** The single-strike runner is unchanged in history: `git show 8d4c998:apps/executor/src/micro-arb/runner.ts > apps/executor/src/micro-arb/runner-single.ts`, then run that with `--event <key>` if the whole-ladder trader misbehaves.
+
+## 11. Dec 21 morning: BTC moved overnight — today's ladder widened to 39 strikes (v0.78c)
+
+**Status check at 9:41 AM PT ("is everything still working?").** All yes. The overnight no-order run of the whole-ladder trader (5:49 PM Dec 20 → 9:59 AM PT Dec 21, stopped by hand once the check was done) evaluated 4,840,862 price updates with 0 errors and 0 tickets; its feeds dropped 17 times (sleep/wake and routine reconnects) and every one recovered by itself, with 2 `⚠️ PRICE FEED DOWN` periods. The cloud scanner ran ~900 overnight cycles at 20 pairs, 0 new signals, 0 errors. Accounts unchanged (Kalshi $10.47; PM US buying power $9.05) and no live ledger exists. The Mac did not sleep overnight.
+
+**Found.** BTC fell from ~$46,100 to ~$45,005 overnight. Every loaded Dec 21 strike (45,500–47,500, chosen the evening before) now sat above the price — the strikes actually being traded (`ABOVE-45000` 0.45/0.48, `RANGE-45000` 0.19/0.20, and 44,750–45,250 around them) were in nobody's list: not the trader's, not the cloud scanner's, so not the Telegram alerts' either. Both venues list the day's ladder far wider than we load: Kalshi 80 above strikes (36,000–55,750) + 80 range strikes (one of them a "$36,249.99 or below" bucket), PM US 75 above + 76 range markets.
+
+**Fix.** Dec 21 ladder widened to **39 strikes, about ±5% around the price**: ABOVE 42,750–47,500 (20) + RANGE 42,750–47,250 (19); `auditedAt 2026-12-21T17:52:45Z`.
+
+**Audit — redone from scratch as a saved file, strike by strike.** `/tmp/sr-audit-1221/audit.mjs` (read-only, keyless; scratch only, see open item 13). For each strike it reads the single Kalshi market (the call the cloud scanner makes) and the PM US event, and compares against expected text **built from the strike number alone**, never from an exchange's answer: Kalshi `status`/`result`, `strike_type` (`greater` / `between`), floor and cap strike, subtitle, the full `rules_primary` and `rules_secondary`, close time; PM US `outcomes`, active/closed/archived, tick size, category, question, end date, the full `description`, and the event's end date; plus a report of any field that differs between strikes. **PASS 39 of 39**, and with `--dist` the built package's 39 Dec 21 pairs are exactly the audited set (same tickers, slugs, close/expiry, audit flags). PM US's machine-readable `assetPriceTerms` (strike, or `rangeLower`/`rangeUpper`, `windowEnd` 22:00Z) agree with the rule text on every strike.
+
+Honest note on the audit itself: the first, unsaved audit of the morning and the first run of the saved script each had a typo **in the expected text** (a doubled ", 2026"; a missing thousands separator in a Kalshi subtitle) and reported false failures — the exchanges' wording was right each time. The script prints the actual value beside the expected one, so such a mistake shows in one line. Keep audits as files, and do not trust a pass from a script that was not read.
+
+**Also changed.** The scanner's 120 ms pause between pairs (`runUsTickCycle`) is now `deps.pairStaggerMs` (production default unchanged at 120). The ingest `us-core` test runs two whole cycles and was sleeping on that pause — about 2 s with 33 pollable pairs, 6.5 s with the wider ladder, over the 5 s test limit — so the test now passes 0.
+
+**Tests.** Domain: BTC pairs 38 → 60 (9 + 12 + 39), with the lowest new strike and the at-the-money range pinned. Executor: `--ladder 2026-12-21` picks 39. Build + typecheck clean, **282 tests** green (same count: assertions were added inside existing tests).
+
+**Effect on the cloud scanner (measured).** Yesterday's final-15-minute log: a 36-pair cycle took ≈2.7 s, giving 4 sweeps a minute (`us-burst 1/5 … 4/5`; the fifth never fits the 50 s budget). With 42 pollable pairs (39 + 3 Fed) a cycle is ≈3.2 s → 3–4 sweeps a minute, each now covering the strikes around the price; far inside the 58 s function limit. **Not deployed:** until the operator gives the go, the cloud scanner and the Telegram alerts still cover the old 17 strikes. The local trader runs on the built code and needs no deploy.
+
+**Rehearsal on the widened list.** No-order run started 10:00 AM PT (`logs/rehearsal/wide-39.out`, ends by itself ≈12:20 PM PT): 39 pairs loaded, both feeds connected to 39 markets, about 180 updates/s in the first 15 s.

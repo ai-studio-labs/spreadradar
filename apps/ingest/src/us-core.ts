@@ -28,6 +28,8 @@ export interface UsTickDeps {
   feeModels: ReturnType<typeof defaultFeeModels>
   pmIntlMarketCache: Map<string, { market: GammaMarket; fetchedAt: number }>
   pmUsEventCache: Map<string, { events: PmUsEvent[]; fetchedAt: number }>
+  /** Pause between successive pairs on one worker (default 120ms for the PM US rate limit); tests pass 0. */
+  pairStaggerMs?: number
 }
 
 const METADATA_CACHE_TTL_MS = 60 * 60 * 1000
@@ -55,6 +57,7 @@ export async function runUsTickCycle(
 ): Promise<UsTickCycleResult> {
   const activePairs = CURATED_US_PAIRS.filter((entry) => isUsPairPollable(entry, now))
   // PM US rate-limits (429) aggressive parallel bursts; keep concurrency at 2 with a small stagger.
+  const staggerMs = deps.pairStaggerMs ?? 120
   const records: UsTickRecord[] = new Array(activePairs.length)
   let nextIndex = 0
   const worker = async (): Promise<void> => {
@@ -62,7 +65,7 @@ export async function runUsTickCycle(
       const idx = nextIndex++
       const entry = activePairs[idx]!
       records[idx] = await tickUsPair(entry, deps)
-      if (nextIndex < activePairs.length) await new Promise((resolve) => setTimeout(resolve, 120))
+      if (nextIndex < activePairs.length) await new Promise((resolve) => setTimeout(resolve, staggerMs))
     }
   }
   await Promise.all([worker(), worker()])

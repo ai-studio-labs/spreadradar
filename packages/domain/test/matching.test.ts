@@ -175,7 +175,7 @@ describe('CURATED_US_PAIRS', () => {
 
   it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
     const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
-    expect(btc.length).toBe(38) // 9 settled Dec 19 + 12 for Dec 20 + 17 for Dec 21
+    expect(btc.length).toBe(60) // 9 settled Dec 19 + 12 for Dec 20 + 39 for Dec 21
     const above47k = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-19-K-US')!
     expect(above47k).toMatchObject({
       kalshiTicker: 'KXBTCD-26DEC1917-T46999.99',
@@ -216,6 +216,22 @@ describe('CURATED_US_PAIRS', () => {
       closeTime: '2026-12-21T22:00:00Z',
       active: true,
     })
+
+    // Widened on settlement day after BTC fell to ~$45,000: the strikes around the price are loaded too.
+    const lowestAbove = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-42750-12-21-K-US')!
+    expect(lowestAbove).toMatchObject({
+      kalshiTicker: 'KXBTCD-26DEC2117-T42749.99',
+      polymarketUsSlug: 'cpc-btc-above-day-2026-12-21-42750',
+    })
+    const atTheMoneyRange = btc.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-45000-12-21-K-US')!
+    expect(atTheMoneyRange).toMatchObject({
+      kalshiTicker: 'KXBTC-26DEC2117-B45125',
+      polymarketUsSlug: 'cpc-btc-range-day-2026-12-21-45000',
+      active: true,
+    })
+    const dec21 = btc.filter((e) => e.eventKey.endsWith('-12-21-K-US'))
+    expect(dec21).toHaveLength(39)
+    expect(dec21.every((e) => e.resolutionAudit.auditedAt === '2026-12-21T17:52:45Z')).toBe(true)
   })
 })
 
