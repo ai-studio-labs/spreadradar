@@ -2,6 +2,7 @@ import { App } from 'aws-cdk-lib'
 import { AilabsSiteStack } from './ailabs-stack.js'
 import { SpreadRadarStack } from './stack.js'
 import { SwapSiteStack } from './swap-stack.js'
+import { TraderStack } from './trader-stack.js'
 
 const app = new App()
 
@@ -27,4 +28,13 @@ new SwapSiteStack(app, 'SwapSite', {
     region: process.env.CDK_DEFAULT_REGION ?? 'us-east-1',
   },
   description: 'swap.ailabs.it.com — avax-router swap widget hosting (S3 + CloudFront)',
+})
+
+new TraderStack(app, 'TraderStack', {
+  env: {
+    account: process.env.CDK_DEFAULT_ACCOUNT,
+    region: process.env.CDK_DEFAULT_REGION ?? 'us-east-1',
+  },
+  description:
+    'Cloud micro-arb trader: daily BTC-window Fargate task on EventBridge Scheduler (schedule deploys disabled)',
 })

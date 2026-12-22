@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Start ONE cloud trader task right now in SHADOW mode (no live switches, no orders).
+# Validates the whole path — secrets injection, feeds, tripwire, receipt upload — without
+# risking a cent. Watches the CloudWatch log stream until it exits.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROFILE=personal
+REGION=us-east-1
+STACK=TraderStack
+
+out() {
+  aws cloudformation describe-stacks --profile "$PROFILE" --region "$REGION" --stack-name "$STACK" \
+    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+}
+
+CLUSTER=$(out TraderCluster)
+SUBNETS=$(out TraderPublicSubnets)
+SG=$(out TraderSecurityGroup)
+TASKDEF=$(aws ecs list-task-definitions --profile "$PROFILE" --region "$REGION" \
+  --family-prefix TraderStackTraderTask --sort DESC --max-results 1 \
+  --query 'taskDefinitionArns[0]' --output text)
+[ "$TASKDEF" != "None" ] && [ -n "$TASKDEF" ] || { echo "no task definition found — deploy TraderStack first"; exit 1; }
+
+echo "cluster=$CLUSTER"
+echo "taskdef=$TASKDEF"
+TASK_ARN=$(aws ecs run-task --profile "$PROFILE" --region "$REGION" \
+  --cluster "$CLUSTER" --task-definition "$TASKDEF" --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[${SUBNETS}],securityGroups=[${SG}],assignPublicIp=ENABLED}" \
+  --overrides '{"containerOverrides":[{"name":"trader","command":["npx","tsx","apps/executor/src/micro-arb/cloud-entry.ts","--shadow"]}]}' \
+  --query 'tasks[0].taskArn' --output text)
+echo "started shadow task: $TASK_ARN"
+
+TASK_ID=${TASK_ARN##*/}
+echo "== logs (Ctrl-C stops following; the task keeps running) =="
+exec aws logs tail "/spreadradar/trader" --profile "$PROFILE" --region "$REGION" \
+  --log-stream-names "daily/trader/$TASK_ID" --since 5m --follow --format short

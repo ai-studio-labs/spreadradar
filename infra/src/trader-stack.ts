@@ -1,0 +1,131 @@
+import { CfnOutput, Duration, RemovalPolicy, Stack, TimeZone, type StackProps } from 'aws-cdk-lib'
+import { Vpc, SubnetType, SecurityGroup } from 'aws-cdk-lib/aws-ec2'
+import { Cluster, ContainerImage, CpuArchitecture, FargateTaskDefinition, LogDrivers, OperatingSystemFamily, Secret as EcsSecret } from 'aws-cdk-lib/aws-ecs'
+import { Repository } from 'aws-cdk-lib/aws-ecr'
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs'
+import { Schedule, ScheduleExpression } from 'aws-cdk-lib/aws-scheduler'
+import { EcsRunFargateTask } from 'aws-cdk-lib/aws-scheduler-targets'
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager'
+import { BlockPublicAccess, Bucket, StorageClass } from 'aws-cdk-lib/aws-s3'
+import type { Construct } from 'constructs'
+
+// Secrets live in Secrets Manager, created/updated out-of-band (scripts/push-trader-secrets.sh)
+// so no value ever enters a template. Both are trader-dedicated: rotating them never touches
+// the scanner poller's Polymarket US key.
+const KALSHI_SECRET_NAME = 'spreadradar/trader-kalshi-api' // {keyId, privateKeyPem}
+const PM_US_SECRET_NAME = 'spreadradar/trader-pm-us-api' // {keyId, secretKey}
+
+/**
+ * The cloud micro-arb trader: the daily BTC 5pm-ET settlement window, run on Fargate instead of
+ * the operator's laptop. EventBridge Scheduler starts one task at 12:44 PM PT (America/Los_Angeles
+ * — DST-safe); the container self-exits after its --duration, so Fargate bills ~1.5 h/day.
+ *
+ * Arming model (operator decision 2026-12-21 #4): the schedule IS the standing go for the daily
+ * BTC window only. The container runs cloud-entry.ts, which tripwires the ladder, sets
+ * ARB_CLOUD_SCHEDULED=true, and keeps every other lock (non-sports, $5 clip, ≤3 attempts,
+ * $15 daily loss, auto-unwind). The schedule deploys DISABLED — enable with
+ * `scripts/trader-cloud-pause.sh enable` after the operator's go for cloud live.
+ *
+ * Networking: public-only VPC, no NAT gateway (free); the task needs outbound 443/WSS only and
+ * gets a public IP. Compute: ARM64 (Graviton) — the image has no native dependencies.
+ */
+export class TraderStack extends Stack {
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props)
+
+    const enabled = this.node.tryGetContext('traderScheduleEnabled') === '1'
+    // A schedule must never fire while a manual local live session is armed: deploys default to
+    // DISABLED; scripts/trader-cloud-pause.sh toggles the live switch.
+    const scheduleEnabled = enabled
+
+    const vpc = new Vpc(this, 'Vpc', {
+      natGateways: 0,
+      maxAzs: 2,
+      subnetConfiguration: [{ name: 'public', subnetType: SubnetType.PUBLIC }],
+    })
+    const cluster = new Cluster(this, 'Cluster', { vpc, clusterName: 'spreadradar-trader' })
+
+    const repo = new Repository(this, 'TraderRepo', {
+      repositoryName: 'spreadradar-trader',
+      lifecycleRules: [{ maxImageCount: 10 }],
+    })
+
+    // Receipts land here when the container exits (ledger + session jsonl). RETAIN like the lake.
+    const runs = new Bucket(this, 'TraderRuns', {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      versioned: true,
+      enforceSSL: true,
+      lifecycleRules: [{ transitions: [{ storageClass: StorageClass.INTELLIGENT_TIERING, transitionAfter: Duration.days(30) }] }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    })
+
+    const logGroup = new LogGroup(this, 'TraderLogs', {
+      logGroupName: '/spreadradar/trader',
+      retention: RetentionDays.ONE_WEEK,
+      removalPolicy: RemovalPolicy.DESTROY, // regenerable from the runs bucket
+    })
+
+    const kalshiSecret = Secret.fromSecretNameV2(this, 'TraderKalshiApi', KALSHI_SECRET_NAME)
+    const pmUsSecret = Secret.fromSecretNameV2(this, 'TraderPmUsApi', PM_US_SECRET_NAME)
+
+    const taskDef = new FargateTaskDefinition(this, 'TraderTask', {
+      cpu: 512,
+      memoryLimitMiB: 1024,
+      runtimePlatform: {
+        cpuArchitecture: CpuArchitecture.ARM64,
+        operatingSystemFamily: OperatingSystemFamily.LINUX,
+      },
+    })
+    runs.grantReadWrite(taskDef.taskRole)
+    kalshiSecret.grantRead(taskDef.obtainExecutionRole())
+    pmUsSecret.grantRead(taskDef.obtainExecutionRole())
+
+    taskDef.addContainer('trader', {
+      image: ContainerImage.fromEcrRepository(repo, 'latest'),
+      logging: LogDrivers.awsLogs({ logGroup, streamPrefix: 'daily' }),
+      environment: {
+        TRADER_RUNS_BUCKET: runs.bucketName,
+        TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
+      },
+      secrets: {
+        KALSHI_KEY_ID: EcsSecret.fromSecretsManager(kalshiSecret, 'keyId'),
+        KALSHI_PRIVATE_KEY_PEM: EcsSecret.fromSecretsManager(kalshiSecret, 'privateKeyPem'),
+        POLYMARKET_US_KEY_ID: EcsSecret.fromSecretsManager(pmUsSecret, 'keyId'),
+        POLYMARKET_US_SECRET_KEY: EcsSecret.fromSecretsManager(pmUsSecret, 'secretKey'),
+      },
+    })
+
+    const sg = new SecurityGroup(this, 'TraderSg', {
+      vpc,
+      allowAllOutbound: true,
+      description: 'trader: outbound-only (venue APIs + NTP); no inbound',
+    })
+
+    const schedule = new Schedule(this, 'DailyBtcWindow', {
+      scheduleName: 'spreadradar-trader-daily-btc-window',
+      schedule: ScheduleExpression.cron({
+        minute: '44',
+        hour: '12',
+        timeZone: TimeZone.of('America/Los_Angeles'),
+      }),
+      enabled: scheduleEnabled,
+      description:
+        'Arm the cloud micro-arb trader for the daily BTC 5pm ET settlement window ' +
+        '(operator decision 2026-12-21 #4; non-sports, $5 clip, caps + loss breaker enforced in-runner)',
+      target: new EcsRunFargateTask(cluster, {
+        taskDefinition: taskDef,
+        vpcSubnets: { subnetType: SubnetType.PUBLIC },
+        securityGroups: [sg],
+        assignPublicIp: true,
+      }),
+    })
+
+    new CfnOutput(this, 'TraderCluster', { value: cluster.clusterName })
+    new CfnOutput(this, 'TraderRepoUri', { value: repo.repositoryUri })
+    new CfnOutput(this, 'TraderRunsBucket', { value: runs.bucketName })
+    new CfnOutput(this, 'TraderSchedule', { value: schedule.scheduleName })
+    new CfnOutput(this, 'TraderScheduleEnabled', { value: String(scheduleEnabled) })
+    new CfnOutput(this, 'TraderPublicSubnets', { value: vpc.publicSubnets.map((s) => s.subnetId).join(',') })
+    new CfnOutput(this, 'TraderSecurityGroup', { value: sg.securityGroupId })
+  }
+}

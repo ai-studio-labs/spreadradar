@@ -52,11 +52,14 @@ import {
  *
  * `--live` submits real bounded IOC orders ONLY when ALL of these hold:
  *   1. `ARB_LIVE_ENABLED=true` in the environment.
- *   2. The operator's confirmation for this amount, in one of two forms:
+ *   2. The operator's confirmation for this amount, in one of three forms:
  *      - an interactive terminal, with `LIVE $<clip>` typed; or
  *      - no terminal attached (an unattended start), with `ARB_LIVE_CONFIRM='LIVE $<clip> <YYYY-MM-DD>'`
  *        at start — hands-off arming, operator decision 2026-12-21. The date makes it good for that
- *        amount on that local date only: it is given per start and never lives in a shell profile.
+ *        amount on that local date only: it is given per start and never lives in a shell profile; or
+ *      - `ARB_CLOUD_SCHEDULED=true` at start (cloud-entry.ts) — the standing daily-BTC-window approval
+ *        (operator decision 2026-12-21 #4). The schedule itself is the go; the day's phrase of record
+ *        is logged, and every other lock below still applies.
  *   3. Sufficient cash on BOTH venues (read at startup, re-read in the background every few
  *      seconds and after every attempt; an order still waits for a fresh reading if the latest
  *      one is older than ten seconds).
@@ -179,7 +182,12 @@ async function main(): Promise<void> {
   const pmCreds = pmUsCredentialsFromEnv()
   if (!pmCreds) throw new Error('Set POLYMARKET_US_KEY_ID and POLYMARKET_US_SECRET_KEY')
   const kalshiKeyId = process.env.KALSHI_KEY_ID
-  const kalshiPrivateKeyPem = process.env.KALSHI_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n')
+  // Tolerate a quoted value: dotenv-style files (and `docker --env-file`) may carry the PEM
+  // wrapped in quotes with literal `\n` escapes; Secrets Manager injection arrives bare.
+  const kalshiPrivateKeyPem = process.env.KALSHI_PRIVATE_KEY_PEM?.replace(/^(["'])([\s\S]*)\1$/, '$2').replace(
+    /\\n/g,
+    '\n',
+  )
   if (!kalshiKeyId || !kalshiPrivateKeyPem) throw new Error('Set KALSHI_KEY_ID and KALSHI_PRIVATE_KEY_PEM')
 
   const pmUs = new PolymarketUsClient({ credentials: pmCreds })
@@ -197,7 +205,7 @@ async function main(): Promise<void> {
 
   let liveState: MicroArbSessionState | undefined
   let liveLedger: LocalMicroArbLiveLedger | undefined
-  let armedHow: 'typed' | 'hands-off' | undefined
+  let armedHow: 'typed' | 'hands-off' | 'cloud-scheduled' | undefined
 
   if (args.live) {
     if (process.env.ARB_LIVE_ENABLED !== 'true') {
@@ -209,10 +217,11 @@ async function main(): Promise<void> {
       `Arm ${args.maxAttempts} live attempt(s) IN TOTAL across ${entries.length} pair(s) [${describePairs(entries)}] — ` +
       `$${args.clipUsd}/leg, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap.`
     const handsOff = !input.isTTY || !output.isTTY
+    const cloudScheduled = process.env.ARB_CLOUD_SCHEDULED === 'true'
     // Read once and removed at once, so nothing started later inherits the operator's go.
     const supplied = process.env.ARB_LIVE_CONFIRM
     delete process.env.ARB_LIVE_CONFIRM
-    if (handsOff && !isHandsOffLiveConfirmation(supplied, args.clipUsd)) {
+    if (handsOff && !cloudScheduled && !isHandsOffLiveConfirmation(supplied, args.clipUsd)) {
       console.error(
         "REFUSED: --live without an interactive terminal needs the operator's go at start: " +
           `ARB_LIVE_CONFIRM must read exactly "${handsOffLivePhrase(args.clipUsd)}". ZERO live orders enabled.`,
@@ -224,7 +233,15 @@ async function main(): Promise<void> {
       `LIVE pre-flight balances: Kalshi $${kBal.balanceDollars.toFixed(2)} · ` +
         `PM US buying power $${pmUsBuyingPowerUsd(pBal).toFixed(2)}`,
     )
-    if (handsOff) {
+    if (cloudScheduled) {
+      // Standing approval (decision #4): the daily BTC-window schedule is the go. Log the phrase of
+      // record so the session receipt names the exact human-language approval it ran under.
+      console.log(
+        `LIVE ARMED cloud-scheduled (standing approval: daily BTC window only) — ` +
+          `phrase of record "${handsOffLivePhrase(args.clipUsd)}" — ${armScope}`,
+      )
+      armedHow = 'cloud-scheduled'
+    } else if (handsOff) {
       console.log(`LIVE ARMED hands-off (confirmation carried at start) — ${armScope}`)
       armedHow = 'hands-off'
     } else {
@@ -359,7 +376,7 @@ async function main(): Promise<void> {
   const scope = `${entries.length} pair(s): ${describePairs(entries)}`
   console.log(
     args.live
-      ? `Micro-arb LIVE mode (ARMED${armedHow === 'hands-off' ? ' hands-off' : ''}: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
+      ? `Micro-arb LIVE mode (ARMED${armedHow ? ` ${armedHow}` : ''}: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
           `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
           `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
           `Feeds reconnect on their own; while one is down nothing is traded.\n` +
