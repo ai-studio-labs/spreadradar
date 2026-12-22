@@ -61,7 +61,12 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 - [ ] Receipts-site FAQ: add "What happened in the first live session?" → link the note
 - [ ] Anti-spam: max 1 thread today; no near-identical follow-ups (v0.68 data: first post 484 impressions, burst posts 0)
 
-## Parked (not promotion, but blockers)
+## Parked / channel verdicts (updated 2026-12-21 evening)
 
-- IndieHackers draft: still awaiting the operator's paste (their account).
+- ~~IndieHackers~~ **BLOCKED — do not pursue.** The submission flow requires Google login; a personal Google account would link the Calder persona to the operator's real identity (hard privacy rule). A persona Google account on `calder@ailabs.it.com` is possible in principle but Google commonly demands a phone number, which links the same way. Verdict: walk away, like Reddit.
+- **Recommended substitutes for the same maker/builder audience (no identity risk):**
+  1. **dev.to / Hashnode** — GitHub login works with the `calderbuilds` account; markdown-native; the build-in-public + receipts-over-claims story fits perfectly. First choice.
+  2. **Mirror.xyz** — wallet-based (fresh wallet = pseudonymous by design); crypto-native audience, ideal for the BTC-ladder/fee-honesty content. Cross-post notes articles.
+  3. **Substack on `calder@ailabs.it.com`** — email login, fits a receipts-weekly cadence if wanted (long game, optional).
+- Show HN remains blocked (account too new); X + notes-site cadence stay primary.
 - macro-scorecard.json is 404 — fix in the macro lane so a promoted link never 404s.
