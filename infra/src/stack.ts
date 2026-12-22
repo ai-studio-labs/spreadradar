@@ -64,6 +64,11 @@ export class SpreadRadarStack extends Stack {
     new BucketDeployment(this, 'PublicSiteContent', {
       sources: [Source.asset(path.join(HERE, '../public'))],
       destinationBucket: publicSite,
+      // Out-of-band keys live in this bucket (alerter log.json every cycle,
+      // executor scorecard.json on settlements). The default prune deleted
+      // scorecard.json on every site deploy — log.json only survived because
+      // the alerter rewrites it within a minute.
+      prune: false,
     })
 
     // HTTPS front for the receipts page. S3 website endpoints are HTTP-only and
