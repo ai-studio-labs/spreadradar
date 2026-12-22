@@ -466,7 +466,9 @@ describe('executeMicroArbAttempt', () => {
     })
   })
 
-  it('halts for manual intervention if a PM US order never leaves an in-flight state', async () => {
+  it('flattens the known-filled leg and halts when a PM US order never leaves an in-flight state', async () => {
+    // 2026-12-22 follow-up: the known leg is too dangerous to leave naked on an unattended
+    // session, so it unwinds through the normal path; the unknown leg is never traded against.
     const plan = makePlan(0.47, 0.48, 0.53, 0.54)
     const ledger = new MemoryMicroArbLiveLedger()
     const { clients } = mockClients({
@@ -485,12 +487,101 @@ describe('executeMicroArbAttempt', () => {
     expect(res.outcome).toBe('manual_intervention_required')
     expect(state.halted).toBe(true)
     expect(clients.polymarketUs.getOrder).toHaveBeenCalledTimes(PM_US_ORDER_STATE_POLLS + 1)
-    // Nothing is unwound against an order whose true state is unknown.
+    // Entry on both venues; the known Kalshi fill is flattened once (no unwind against the
+    // still-in-flight PM order — the unwind targets the KNOWN leg only).
     expect(clients.polymarketUs.placeOrder).toHaveBeenCalledTimes(1)
-    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(2)
+    expect(ledger.events.find((e) => e.kind === 'arb_unwind_start')).toMatchObject({ venue: 'kalshi' })
+    expect(ledger.events.find((e) => e.kind === 'arb_leg_result' && e.venue === 'polymarket_us')).toMatchObject({
+      status: 'unknown',
+    })
   })
 
-  it('reports a malformed Kalshi fill count as unknown instead of acting on NaN', async () => {
+  it('retries a 404 on the just-placed PM US order and resolves from the venue state (2026-12-22)', async () => {
+    // Live incident: order created 21:05:15.149Z, first GET 404'd 44ms later (read replica
+    // lag) and the thrown error killed the attempt. Now the read is retried inside the poll
+    // budget and the leg resolves from the venue — here: filled.
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', p.count, 0.48),
+      pmPlace: async () => ({ id: 'p-laggy', executions: [] }),
+    })
+    let reads = 0
+    vi.mocked(clients.polymarketUs.getOrder).mockImplementation(async (id) => {
+      reads += 1
+      if (reads <= 2) throw new Error('Polymarket US GET /v1/order/p-laggy failed: 404 {"code":5,"message":"Order not found"}')
+      return {
+        id,
+        marketSlug: 'aec-nba-lal-den-2026-12-19',
+        state: 'ORDER_STATE_FILLED',
+        cumQuantity: plan.contracts,
+        avgPx: { value: '0.4700', currency: 'USD' },
+        commissionNotionalTotalCollected: { value: '0.05', currency: 'USD' },
+      }
+    })
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
+
+    expect(reads).toBe(3)
+    expect(res.outcome).toBe('hedged')
+    expect(res.hedgedContracts).toBe(plan.contracts)
+    expect(state.halted).toBe(false)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+    expect(clients.polymarketUs.placeOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats a 404-then-expired just-placed PM US order as no_fill without halting (2026-12-22)', async () => {
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', 0, p.priceDollars),
+      pmPlace: async () => ({ id: 'p-expired', executions: [] }),
+    })
+    let reads = 0
+    vi.mocked(clients.polymarketUs.getOrder).mockImplementation(async (id) => {
+      reads += 1
+      if (reads === 1) throw new Error('404 Order not found')
+      return { id, marketSlug: 'aec-nba-lal-den-2026-12-19', state: 'ORDER_STATE_EXPIRED', cumQuantity: 0 }
+    })
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
+
+    expect(reads).toBe(2)
+    expect(res.outcome).toBe('no_fill')
+    expect(res.attemptPnlUsd).toBe(0)
+    expect(state.halted).toBe(false)
+  })
+
+  it('never lets an errored PM leg skip the Kalshi result, the unwind, or the halt (2026-12-22 regression)', async () => {
+    // The original incident shape: PM reads fail hard, Kalshi leg filled. The session must
+    // flatten the Kalshi fill, record BOTH leg results, and halt for manual reconciliation.
+    const plan = makePlan(0.47, 0.48, 0.53, 0.54)
+    const ledger = new MemoryMicroArbLiveLedger()
+    const { clients } = mockClients({
+      kalshiCreate: async (p) => placed('k-1', p.count, 0.48),
+      pmPlace: async () => ({ id: 'p-dead-reads', executions: [] }),
+    })
+    vi.mocked(clients.polymarketUs.getOrder).mockImplementation(async (id) => {
+      throw new Error(`Polymarket US GET /v1/order/${id} failed: 500 boom`)
+    })
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
+
+    expect(res.outcome).toBe('manual_intervention_required')
+    expect(res.reason).toContain('ambiguous order state on polymarket_us')
+    expect(state.halted).toBe(true)
+    expect(clients.polymarketUs.getOrder).toHaveBeenCalledTimes(PM_US_ORDER_STATE_POLLS + 1)
+    expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(2) // entry + flatten
+    expect(clients.polymarketUs.placeOrder).toHaveBeenCalledTimes(1) // never trades the unknown leg
+    expect(ledger.events.filter((e) => e.kind === 'arb_leg_result')).toHaveLength(2)
+    expect(ledger.events.find((e) => e.kind === 'arb_attempt_end')).toMatchObject({
+      outcome: 'manual_intervention_required',
+      halted: true,
+    })
+  })
+
+  it('reports a malformed Kalshi fill count as unknown, flattens the filled PM leg, and halts', async () => {
     const plan = makePlan(0.47, 0.48, 0.53, 0.54)
     const ledger = new MemoryMicroArbLiveLedger()
     const { clients } = mockClients({
@@ -501,9 +592,14 @@ describe('executeMicroArbAttempt', () => {
     const res = await executeMicroArbAttempt(clients, ledger, plan, state, fastConfig)
 
     expect(res.outcome).toBe('manual_intervention_required')
+    expect(res.reason).toContain('ambiguous order state on kalshi')
     expect(state.halted).toBe(true)
-    expect(state.realizedPnlUsd).toBe(0)
     expect(clients.kalshi.createOrder).toHaveBeenCalledTimes(1)
+    // The PM fill is real but the hedge is unknowable: it is flattened at the 1¢ floor, so
+    // the session realizes a bounded round-trip loss instead of an unbounded naked position.
+    expect(clients.polymarketUs.placeOrder).toHaveBeenCalledTimes(2)
+    expect(state.realizedPnlUsd).toBeLessThan(0)
+    expect(state.realizedPnlUsd).toBeGreaterThan(-plan.worstCaseSpendUsd)
   })
 
   it('books PM US NO buys to qtySold and YES buys to qtyBought when diffing timeouts', async () => {

@@ -457,12 +457,32 @@ export async function resolvePmUsLeg(
     }
     if (res.id) {
       // Without `synchronousExecution` the venue returns only an id, and an immediate read can
-      // still be PENDING_NEW (verified live 2026-12-20). An in-flight order is never assumed
-      // unfilled: poll to a terminal state, else report unknown so the session halts.
-      let fetched = await clients.polymarketUs.getOrder(res.id)
-      for (let poll = 0; poll < PM_US_ORDER_STATE_POLLS && !isTerminalPmUsOrderState(fetched.state); poll++) {
-        await sleep(PM_US_ORDER_POLL_MS)
-        fetched = await clients.polymarketUs.getOrder(res.id)
+      // still be PENDING_NEW (verified live 2026-12-20). Worse, the read path can lag the write
+      // path: 2026-12-22 order EG1MHZ3017DJ was created 21:05:15.149Z and the FIRST GET 404'd
+      // 44ms later — a thrown error that killed the whole attempt mid-flight. Read errors on a
+      // just-placed order (404 replica lag, 5xx, network) are therefore retried inside the SAME
+      // poll budget; this function never throws, and an order still unreadable after the budget
+      // is the 'unknown' halt path — never a crash that orphans the other leg.
+      let fetched: PmUsOrder | undefined
+      let readError: string | undefined
+      for (let poll = 0; poll <= PM_US_ORDER_STATE_POLLS; poll++) {
+        if (poll > 0) await sleep(PM_US_ORDER_POLL_MS)
+        try {
+          fetched = await clients.polymarketUs.getOrder(res.id)
+          readError = undefined
+          if (isTerminalPmUsOrderState(fetched.state)) break
+        } catch (err) {
+          fetched = undefined
+          readError = err instanceof Error ? err.message : String(err)
+        }
+      }
+      if (!fetched) {
+        return {
+          status: 'unknown',
+          orderId: res.id,
+          filledContracts: 0,
+          error: `PM US order ${res.id} unreadable after ${PM_US_ORDER_STATE_POLLS + 1} reads${readError ? `: ${readError}` : ''}`,
+        }
       }
       const cum = Number(fetched.cumQuantity ?? 0)
       if (!isTerminalPmUsOrderState(fetched.state) || !Number.isFinite(cum)) {
@@ -651,10 +671,24 @@ export async function executeMicroArbAttempt(
     clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey),
   ])
 
-  const [kLeg, pLeg] = await Promise.all([
+  // 2026-12-22: a thrown PM read rejected Promise.all here, discarding the Kalshi leg's
+  // in-flight resolution and skipping the leg records AND the unwind — the session halted
+  // with a possibly naked filled leg. allSettled + the unknown fallback below mean a leg
+  // error can never skip the other leg's result, the ledger appends, or the unwind.
+  const settledLeg = (r: PromiseSettledResult<LegFill>, venue: 'kalshi' | 'polymarket_us'): LegFill =>
+    r.status === 'fulfilled'
+      ? r.value
+      : {
+          status: 'unknown',
+          filledContracts: 0,
+          error: `${venue} leg resolution threw: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`,
+        }
+  const [kLegSettled, pLegSettled] = await Promise.allSettled([
     resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kSettled, minTsSec, sleep, reconcileDelayMs, kFee),
     resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee),
   ])
+  const kLeg = settledLeg(kLegSettled, 'kalshi')
+  const pLeg = settledLeg(pLegSettled, 'polymarket_us')
 
   for (const [venue, leg] of [['kalshi', kLeg], ['polymarket_us', pLeg]] as const) {
     await ledger.append({
@@ -671,30 +705,15 @@ export async function executeMicroArbAttempt(
     })
   }
 
-  if (kLeg.status === 'unknown' || pLeg.status === 'unknown') {
+  // Ambiguous leg: never trade against it, and never return early — the early return this
+  // replaced (pre-2026-12-22) skipped the unwind entirely, leaving a filled leg naked for
+  // however long it takes a human to notice. The known leg's fill flows through the normal
+  // unwind below; the session still halts for manual reconciliation either way.
+  const ambiguousVenue =
+    kLeg.status === 'unknown' ? ('kalshi' as const) : pLeg.status === 'unknown' ? ('polymarket_us' as const) : undefined
+  if (ambiguousVenue) {
     state.halted = true
-    state.haltReason = `ambiguous order state on ${kLeg.status === 'unknown' ? 'kalshi' : 'polymarket_us'} — reconcile manually before further trading`
-    await ledger.append({
-      kind: 'arb_attempt_end',
-      ts: now().toISOString(),
-      attemptId,
-      outcome: 'manual_intervention_required',
-      hedgedContracts: Math.min(kLeg.filledContracts, pLeg.filledContracts),
-      residualContracts: 0,
-      attemptPnlUsd: 0,
-      sessionRealizedPnlUsd: state.realizedPnlUsd,
-      attemptsUsed: state.attemptsUsed,
-      halted: true,
-      reason: state.haltReason,
-    })
-    return {
-      outcome: 'manual_intervention_required',
-      attemptId,
-      hedgedContracts: Math.min(kLeg.filledContracts, pLeg.filledContracts),
-      residualContracts: 0,
-      attemptPnlUsd: 0,
-      reason: state.haltReason,
-    }
+    state.haltReason = `ambiguous order state on ${ambiguousVenue} — reconcile manually before further trading`
   }
 
   const kFilled = kLeg.filledContracts
@@ -819,7 +838,10 @@ export async function executeMicroArbAttempt(
   attemptPnl = round4(attemptPnl)
   state.realizedPnlUsd = round4(state.realizedPnlUsd + attemptPnl)
 
-  if (residualAfterUnwind !== 0) {
+  if (ambiguousVenue) {
+    state.halted = true
+    state.haltReason = `ambiguous order state on ${ambiguousVenue} — reconcile manually before further trading${unwindError ? `; unwind error: ${unwindError}` : ''}`
+  } else if (residualAfterUnwind !== 0) {
     state.halted = true
     state.haltReason = `unwind incomplete (${residualAfterUnwind} YES-equivalent contracts still exposed)${unwindError ? `: ${unwindError}` : ''}`
   } else if (state.realizedPnlUsd <= -maxDailyLoss) {
@@ -828,7 +850,7 @@ export async function executeMicroArbAttempt(
   }
 
   const outcome =
-    residualAfterUnwind !== 0
+    ambiguousVenue !== undefined || residualAfterUnwind !== 0
       ? 'manual_intervention_required'
       : residualYes !== 0
         ? 'unwound'
