@@ -1,11 +1,41 @@
 # Promotion drafts — live-session story + honest-fee finding (2026-12-21)
 
 **For:** Calder (publish under the ailabs persona on your channels). **From:** executor session.
-**Why now:** The first live session was today, hours ago — fresh beats archival. Every number below is from the append-only ledger / session logs / PLAN v0.78e–f, operator-reviewed. Nothing here is posted yet; publishing stays in your lane.
+**Why now:** The first live attempt happened 2026-12-22 — Story 0 below supersedes the lead. Every number is from the append-only ledger / session receipts / PLAN v0.82–v0.82b, operator-reviewed. Nothing here is posted yet; publishing stays in your lane.
 
 ---
 
-## Story 1 (lead): "We armed a real-money arbitrage bot for 67 minutes. It traded nothing — on purpose."
+## Story 0 (NEW LEAD, 2026-12-22): "Our arbitrage bot fired its first live trade today. Here's the receipt — and the bug that came with it."
+
+**Angle:** every trading project on X shows wins or backtests. We show the first real order our live bot ever placed, the 44-millisecond bug that killed the session, and the same-day fix — all receipt-backed, $0 lost, reconciled to the cent.
+
+### Note draft
+
+Title: **The first live trade our arbitrage bot ever attempted — and the 44ms bug that stopped it**
+
+Today at 1:05:15 PM PT, our cloud trader — a scheduled Fargate task watching all 39 strikes of the daily Bitcoin ladder across Kalshi and Polymarket US — fired its first real-money attempt. After 20 minutes and 702,787 live order-book updates, it found a genuine dislocation: BTC above $47,000 priced at 97.2¢ for a risk-free dollar, 2.8% net of the fees the venues actually charge.
+
+The plan it computed was deliberately boring: 8 contracts, $5 per leg, and after 1¢ price-protection clamping the worst case still locked in +0.62% — a minimum profit even if everything went sideways. A durable ledger record was written before any order.
+
+The Polymarket US order was created at 1:05:15.149 PM. Forty-four milliseconds later, the trader's first read of that order returned 404 — "not found." The order existed; the exchange's read replicas simply hadn't caught up to its own write. Our fail-safe interpreted that correctly-but-wrongly: it halted the whole session on the spot, abandoning the second leg mid-flight.
+
+The order expired unfilled (the gap was closing; the books had shown 7% seconds earlier). Reconciliation against both exchanges, to the cent: Polymarket US buying power $9.05 — unchanged. Kalshi balance $10.47 — unchanged, zero orders in any state. No money moved anywhere.
+
+We fixed it the same day: a just-placed order's reads now retry inside the existing poll budget instead of killing the session; the two legs resolve independently so one leg's error can never orphan the other; and if one leg is ever unreadable while the other filled, the known fill is flattened automatically before the session halts — an unattended robot doesn't get to hold naked inventory waiting for a human. 298 automated tests, including three regression tests of exactly this failure. Deployed and verified before tomorrow's scheduled window.
+
+**Why publish the attempt that didn't fill?** Because this is what honest automated-trading infrastructure looks like: every gate receipts, every failure is bounded, and the bug you find with $5 clips is the bug that doesn't cost you $5,000. Receipts over claims: the full session receipt is public, the paper track record is 2-for-2, and the scanner's 100+ timestamped signals all disclose the fee the venue actually charges.
+
+### X thread draft (ONE thread, sequential replies)
+
+1. Today our arbitrage bot placed its first live order ever (Kalshi × Polymarket US, both CFTC-regulated). 2.8% net edge, worst-case-clamped to a guaranteed small profit. 44ms later a bug killed the session. Here's the full receipt 🧵
+2. The dislocation was real: 702,787 book updates in, BTC-above-$47k priced 97.2¢ for a risk-free dollar, net of the fee the venue ACTUALLY charges at match (we verified that rate with a real order last week — it's not the advertised promo).
+3. The plan: 8 contracts, $5/leg, pre-write ledger record, automatic unwind if one leg stranded. The Polymarket US order was created at 1:05:15.149. The first read 404'd 44ms later — the exchange's read replica lagging its own write. Fail-safe did its job too well: instant halt.
+4. Reconciled to the cent against both venues: $9.05 and $10.47, exactly unchanged. The IOC expired unfilled on a closing gap. Fixed same day: retry-not-die on fresh-order reads, independent leg resolution, auto-flatten of any stranded leg. 298 tests green, redeployed before tomorrow's window.
+5. Nobody shows you the trade that didn't fill. We do — the session receipt is public, the paper track record is 2-for-2, and every scanner signal discloses real fees. Receipts over claims: spreadradar.ailabs.it.com (full note: ailabs.it.com/notes/)
+
+---
+
+## Story 1 (2026-12-21, now secondary context): "We armed a real-money arbitrage bot for 67 minutes. It traded nothing — on purpose."
 
 **Angle:** everyone publishing arb content shows backtests or cherry-picked wins. We publish a live, armed, real-money session where the correct outcome was *no trade* — and the receipts to prove why.
 
@@ -55,9 +85,11 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ## Publishing checklist (Calder)
 
-- [ ] Convert Story 1 to the notes HTML template (monospace dark theme, JSON-LD Article schema, sitemap entry) — mirror subsecond-arbitrage-nba-order-books.html
+- [ ] **Story 0 first** — convert to the notes HTML template (monospace dark theme, JSON-LD Article schema, sitemap entry) — mirror subsecond-arbitrage-nba-order-books.html; post the X thread as ONE thread from @ailabsitx
+- [ ] Story 1 becomes follow-up context (link it inside Story 0's note as "the day before")
 - [ ] Post the X thread as one thread from @ailabsitx; reply to it (don't post bursts) for follow-ups
-- [ ] Story 2 can fold into Story 1's note as a section OR stand alone on a slow day — it ages well
+- [ ] Story 2 can fold into Story 0/1's note as a section OR stand alone on a slow day — it ages well
+- [ ] Ops note: the alerter posted ~12 near-identical BTC-strike settlement recaps in 3s on 2026-12-22 (per-strike gameKeys bypass the v0.68 per-game recap dedupe) — expect ~0 impressions on all but the first; a ladder-aware recap grouping is worth an alerter-lane fix
 - [ ] Receipts-site FAQ: add "What happened in the first live session?" → link the note
 - [ ] Anti-spam: max 1 thread today; no near-identical follow-ups (v0.68 data: first post 484 impressions, burst posts 0)
 
