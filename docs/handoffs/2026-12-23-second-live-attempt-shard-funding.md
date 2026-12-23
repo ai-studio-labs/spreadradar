@@ -36,12 +36,14 @@ Read-only probe (`scripts/kalshi-shards.ts`) mapped it:
 
 **Consequence until funded:** every Kalshi leg on KXBTCD will reject → attempts can no-fill (like today) or worse, fill PM-US-only and trigger a real (bounded) unwind loss. This must be fixed before the next window (tomorrow 12:44 PM PT).
 
-## Fix package (executor lane — pending operator go for the fund move)
+## Fix package (SHIPPED 2026-12-23 ~3:30 PM PT, commit `8504a24`, operator-authorized "Yioou are authorized")
 
-1. **Fund index 2:** new `KalshiClient` method + one-shot script for `POST /portfolio/intra_exchange_instance`. Proposed: move **$7** (funds 2+ attempts at the $5 clip worst-case with fees; leaves $3.47 on index 0). **Operator authorization required — this moves real funds** (within the same Kalshi account, no withdrawal). Open question: which index do the Jan-2027 FOMC (KXFEDDECISION) markets trade on — probe before the Fed lane goes live.
-2. **Preflight shard check:** the attempt's balance gate passed because it reads the *total* balance; it must check `balance_breakdown[plan.kalshi.exchange_index] ≥ kCost` (the market's `exchange_index` is already in the market payload).
-3. **v0.83 handed refinement (from the other session):** after poll-budget exhaustion where every read 404'd, fall back to position-delta reconciliation vs the pre-attempt baseline; if provably flat → `no_fill` + keep watching instead of halting. Implement conservatively: relax only when positions read cleanly AND delta is zero; otherwise stay on the halt path.
-4. Bundle 1–3 into one image rebuild + `deploy-trader.sh -c traderScheduleEnabled=1` before tomorrow's window (schedule re-verified ENABLED after).
+1. **Fund index 2 — DONE, verified:** `KalshiClient.transferToExchangeIndex` + one-shot `scripts/kalshi-fund-shard.ts`. The venue's error text named the endpoint imprecisely; the live path is `POST /portfolio/intra_exchange_instance_transfer` with body `{amount (CENTICENTS — hundredths of a cent), source/destination ("event_contract"|"margined" — enumerated by the venue's own validation error), source_exchange_shard, destination_exchange_shard}`. **$7.00 moved to exchange_index 2**; breakdown re-read confirms index 0: $3.4679 · index 2: $7.00 (total unchanged at $10.4679).
+2. **Preflight shard check — shipped:** the runner resolves each session ticker's `exchange_index` once at startup (market payload); the per-attempt gate now checks the **shard balance** (`kalshiShardBalance` config) and rejects with zero writes when the shard can't fund the worst case — no more passing on the account total while the order rejects. `arb_attempt_start` records `kalshiShardBalanceUsd` for the receipt.
+3. **Keep-watching refinement (v0.83 handed item) — shipped:** when every read of a just-placed PM US order fails through the poll budget, the leg falls back to position-total reconciliation vs the pre-attempt baseline (the same authoritative diff the placed-rejected path uses). Provably flat → `unfilled` with a loud `reconciled by positions` marker and the session keeps watching; unprovable (positions unreadable or nonzero delta) → `unknown` → flatten + halt, exactly as before. Preflight read failures now reject cleanly instead of throwing.
+4. **Tests:** 4 new/updated (unreadable+flat → unwind & keep watching; unreadable+unprovable → halt preserved; shard gate rejects with ZERO writes on $0 shard despite $50 total; shard gate passes when funded). **301 tests green**, build + typecheck clean; image `8504a24` deployed with the schedule kept ENABLED.
+
+**Still open:** which `exchange_index` the Jan-2027 FOMC (KXFEDDECISION) markets trade on — probe before the Fed lane arms. And the standing allocation feature Kalshi offers (target balance allocation auto-rebursed every ~10s) is a backlog candidate so shard funding self-maintains.
 
 ## Proof stage
 
