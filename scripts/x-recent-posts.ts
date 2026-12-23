@@ -74,8 +74,27 @@ const tweets = await get(
   `https://api.x.com/2/users/${user.id}/tweets?max_results=${limit}&tweet.fields=created_at`,
 )
 const rows = (tweets.data ?? []) as Array<{ id: string; created_at?: string; text?: string }>
+
+// Engagement per tweet — impressions may be gated on our tier; fetch what we can.
+let metrics = new Map<string, Record<string, number>>()
+try {
+  const ids = rows.map((t) => t.id).join(',')
+  const m = await get(
+    `https://api.x.com/2/tweets?ids=${ids}&tweet.fields=public_metrics`,
+  )
+  for (const t of (m.data ?? []) as Array<{ id: string; public_metrics?: Record<string, number> }>) {
+    if (t.public_metrics) metrics.set(t.id, t.public_metrics)
+  }
+} catch (e) {
+  console.log(`(public_metrics unavailable: ${e instanceof Error ? e.message.split(':').slice(-1)[0] : e})`)
+}
+
 console.log(`@${user.username} (${user.id}) — ${rows.length} most recent tweets:`)
 for (const t of rows) {
   const text = String(t.text ?? '').replace(/\s+/g, ' ').trim()
-  console.log(`${t.created_at ?? '?'}  ${t.id}  ${text.slice(0, 150)}`)
+  const pm = metrics.get(t.id)
+  const m = pm
+    ? ` ❤${pm.like_count ?? 0} ↩${pm.retweet_count ?? 0} 💬${pm.reply_count ?? 0} 🔖${pm.bookmark_count ?? 0} 👁${pm.impression_count ?? '?'}`
+    : ''
+  console.log(`${t.created_at ?? '?'}  ${t.id}  ${text.slice(0, 120)}${m}`)
 }
