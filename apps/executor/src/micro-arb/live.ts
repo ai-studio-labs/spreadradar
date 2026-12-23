@@ -14,6 +14,7 @@ import type {
   CreateOrderParams,
   KalshiFill,
   KalshiOrder,
+  KalshiShardBalance,
   PlacedOrder,
 } from '@spreadradar/kalshi-client'
 import type {
@@ -34,7 +35,7 @@ export const MICRO_ARB_MAX_DAILY_LOSS_USD = 15
 
 export interface MicroArbLiveClients {
   kalshi: {
-    getBalance(): Promise<{ balanceDollars: number }>
+    getBalance(): Promise<{ balanceDollars: number; balanceBreakdown?: KalshiShardBalance[] }>
     createOrder(params: CreateOrderParams): Promise<PlacedOrder>
     listOrders(params: { ticker?: string; status?: string }): Promise<KalshiOrder[]>
     listFills(params: { ticker?: string; orderId?: string; minTs?: number }): Promise<KalshiFill[]>
@@ -59,6 +60,8 @@ export type MicroArbLiveEvent =
       pmUsIdempotencyKey: string
       plan: MicroArbPlan
       kalshiBalanceUsd: number
+      /** Balance on the market's Kalshi exchange index when the runner resolved it. */
+      kalshiShardBalanceUsd?: number
       pmUsBuyingPowerUsd: number
       pmUsBaseline: { qtyBought: number; qtySold: number }
       /** Set when those balances came from a recent background reading rather than a fresh round trip. */
@@ -156,6 +159,8 @@ export interface MicroArbSessionState {
  */
 export interface MicroArbPreflight {
   kalshiBalanceDollars: number
+  /** Per-shard balances when Kalshi reports them — the attempt gate needs the market's shard. */
+  kalshiBalanceBreakdown?: KalshiShardBalance[]
   pmUsBuyingPowerUsd: number
   pmUsPositions: PmUsPositionsResponse
   readAtMs: number
@@ -174,6 +179,14 @@ export interface MicroArbLiveConfig {
   /** Recent background reading of both accounts; used instead of fresh round trips while young enough. */
   recentPreflight?: () => MicroArbPreflight | undefined
   preflightMaxAgeMs?: number
+  /**
+   * Balance available on the Kalshi exchange index ("shard") the given ticker trades on.
+   * Kalshi does not auto-fund shards — an order draws on its market's `exchange_index`,
+   * and rejects `insufficient_shard_balance` even when the account total is ample
+   * (live 2026-12-23). Return undefined when the ticker's shard is unknown so the gate
+   * falls back to the account total.
+   */
+  kalshiShardBalance?: (ticker: string) => number | undefined
 }
 
 export type MicroArbAttemptResult =
@@ -449,6 +462,33 @@ export async function resolvePmUsLeg(
     error,
   })
 
+  /**
+   * Reconcile an order we cannot read via the authoritative position totals (the same
+   * diff the placed-rejected path uses). Returns undefined when the reads themselves
+   * fail — callers decide whether that means 'unknown' (it always does today).
+   */
+  const reconcileViaPositions = async (errMsg: string): Promise<LegFill | undefined> => {
+    try {
+      if (reconcileDelayMs > 0) await sleep(reconcileDelayMs)
+      const [positions, openOrders] = await Promise.all([
+        clients.polymarketUs.getPortfolioPositions(),
+        clients.polymarketUs.getOpenOrders(),
+      ])
+      const resting = (openOrders.orders ?? []).filter((o) => o.marketSlug === order.marketSlug)
+      if (resting.length > 0) {
+        await clients.polymarketUs.cancelAllOrders([order.marketSlug])
+      }
+      const nowPos = pmUsPositionBaseline(positions, order.marketSlug)
+      // Diff the total this intent actually moves (BUY_SHORT raises qtySold — see pmUsIntentBucket).
+      const bucket = pmUsIntentBucket(order.intent)
+      const delta = nowPos[bucket] - baseline[bucket]
+      const filled = Math.min(order.quantity, Math.max(0, Math.round(delta * 100) / 100))
+      return summarize(filled, undefined, resting[0]?.id, `reconciled by positions: ${errMsg}`)
+    } catch {
+      return undefined
+    }
+  }
+
   if (placed.status === 'fulfilled') {
     const res = placed.value
     const fromExec = sumPmUsExecutions(res.executions, outcome)
@@ -477,11 +517,19 @@ export async function resolvePmUsLeg(
         }
       }
       if (!fetched) {
+        // v0.83 keep-watching refinement: a just-placed IOC whose reads all failed is
+        // usually an expired order behind a lagging read path, not a live unknown. If the
+        // position totals prove the account flat vs the pre-attempt baseline, report
+        // unfilled and let the session keep watching; anything unproven stays 'unknown'.
+        const reconciled = await reconcileViaPositions(
+          `order ${res.id} unreadable after ${PM_US_ORDER_STATE_POLLS + 1} reads${readError ? `: ${readError}` : ''}`,
+        )
+        if (reconciled) return reconciled
         return {
           status: 'unknown',
           orderId: res.id,
           filledContracts: 0,
-          error: `PM US order ${res.id} unreadable after ${PM_US_ORDER_STATE_POLLS + 1} reads${readError ? `: ${readError}` : ''}`,
+          error: `PM US order ${res.id} unreadable after ${PM_US_ORDER_STATE_POLLS + 1} reads${readError ? `: ${readError}` : ''}; position reconciliation could not prove the order flat`,
         }
       }
       const cum = Number(fetched.cumQuantity ?? 0)
@@ -511,28 +559,12 @@ export async function resolvePmUsLeg(
   }
 
   const errMsg = placed.reason instanceof Error ? placed.reason.message : String(placed.reason)
-  try {
-    if (reconcileDelayMs > 0) await sleep(reconcileDelayMs)
-    const [positions, openOrders] = await Promise.all([
-      clients.polymarketUs.getPortfolioPositions(),
-      clients.polymarketUs.getOpenOrders(),
-    ])
-    const resting = (openOrders.orders ?? []).filter((o) => o.marketSlug === order.marketSlug)
-    if (resting.length > 0) {
-      await clients.polymarketUs.cancelAllOrders([order.marketSlug])
-    }
-    const nowPos = pmUsPositionBaseline(positions, order.marketSlug)
-    // Diff the total this intent actually moves (BUY_SHORT raises qtySold — see pmUsIntentBucket).
-    const bucket = pmUsIntentBucket(order.intent)
-    const delta = nowPos[bucket] - baseline[bucket]
-    const filled = Math.min(order.quantity, Math.max(0, Math.round(delta * 100) / 100))
-    return summarize(filled, undefined, resting[0]?.id, errMsg)
-  } catch (reconcileErr) {
-    return {
-      status: 'unknown',
-      filledContracts: 0,
-      error: `${errMsg}; reconciliation failed: ${reconcileErr instanceof Error ? reconcileErr.message : String(reconcileErr)}`,
-    }
+  const reconciled = await reconcileViaPositions(errMsg)
+  if (reconciled) return reconciled
+  return {
+    status: 'unknown',
+    filledContracts: 0,
+    error: `${errMsg}; reconciliation failed (positions/open-orders unreadable)`,
   }
 }
 
@@ -616,19 +648,35 @@ export async function executeMicroArbAttempt(
     pmBuyingPower = cached.pmUsBuyingPowerUsd
     pmPositions = cached.pmUsPositions
   } else {
-    const [kalshiBal, pmBal, positions] = await Promise.all([
-      clients.kalshi.getBalance(),
-      clients.polymarketUs.getBalances(),
-      clients.polymarketUs.getPortfolioPositions(),
-    ])
-    kalshiBalanceDollars = kalshiBal.balanceDollars
+    let reads: Awaited<ReturnType<MicroArbLiveClients['kalshi']['getBalance']>>
+    let pmBal: PmUsBalancesResponse
+    let positions: PmUsPositionsResponse
+    try {
+      ;[reads, pmBal, positions] = await Promise.all([
+        clients.kalshi.getBalance(),
+        clients.polymarketUs.getBalances(),
+        clients.polymarketUs.getPortfolioPositions(),
+      ])
+    } catch (err) {
+      return reject(`account preflight read failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    kalshiBalanceDollars = reads.balanceDollars
     pmBuyingPower = pmUsBuyingPowerUsd(pmBal)
     pmPositions = positions
   }
   const kCost = plan.kalshi.worstCaseSpendUsd + plan.kalshi.worstCaseFeeUsd
   const pCost = plan.polymarketUs.worstCaseSpendUsd + plan.polymarketUs.worstCaseFeeUsd
-  if (kalshiBalanceDollars + 1e-9 < kCost) {
-    return reject(`insufficient Kalshi cash ($${kalshiBalanceDollars.toFixed(2)} < $${kCost.toFixed(2)})`)
+  // Kalshi draws the order on the market's exchange index ("shard"), not the account total —
+  // a shard with $0 rejects even when the total is ample (insufficient_shard_balance,
+  // live 2026-12-23). Gate on the shard balance whenever the caller resolved the index.
+  const kalshiShardBalance = config.kalshiShardBalance?.(plan.kalshi.order.ticker)
+  const kalshiAvailable = kalshiShardBalance ?? kalshiBalanceDollars
+  if (kalshiAvailable + 1e-9 < kCost) {
+    return reject(
+      kalshiShardBalance !== undefined
+        ? `insufficient Kalshi cash on the market's exchange index ($${kalshiAvailable.toFixed(2)} < $${kCost.toFixed(2)}) — fund the shard via transferToExchangeIndex`
+        : `insufficient Kalshi cash ($${kalshiAvailable.toFixed(2)} < $${kCost.toFixed(2)})`,
+    )
   }
   if (pmBuyingPower + 1e-9 < pCost) {
     return reject(`insufficient PM US buying power ($${pmBuyingPower.toFixed(2)} < $${pCost.toFixed(2)})`)
@@ -657,6 +705,7 @@ export async function executeMicroArbAttempt(
     pmUsIdempotencyKey,
     plan,
     kalshiBalanceUsd: kalshiBalanceDollars,
+    kalshiShardBalanceUsd: kalshiShardBalance,
     pmUsBuyingPowerUsd: pmBuyingPower,
     pmUsBaseline: baseline,
     preflightAgeMs: useCached ? preflightAgeMs : undefined,

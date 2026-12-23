@@ -206,6 +206,8 @@ async function main(): Promise<void> {
   let liveState: MicroArbSessionState | undefined
   let liveLedger: LocalMicroArbLiveLedger | undefined
   let armedHow: 'typed' | 'hands-off' | 'cloud-scheduled' | undefined
+  /** Kalshi ticker → exchange index ("shard"), resolved once at startup for live runs. */
+  const kalshiShardIndex = new Map<string, number>()
 
   if (args.live) {
     if (process.env.ARB_LIVE_ENABLED !== 'true') {
@@ -229,10 +231,30 @@ async function main(): Promise<void> {
       process.exit(1)
     }
     const [kBal, pBal] = await Promise.all([kalshi.getBalance(), pmUs.getBalances()])
+    const shardNote = kBal.balanceBreakdown?.length
+      ? ` [shards: ${kBal.balanceBreakdown.map((s) => `${s.exchangeIndex}:$${s.balanceDollars.toFixed(2)}`).join(' · ')}]`
+      : ''
     console.log(
-      `LIVE pre-flight balances: Kalshi $${kBal.balanceDollars.toFixed(2)} · ` +
+      `LIVE pre-flight balances: Kalshi $${kBal.balanceDollars.toFixed(2)}${shardNote} · ` +
         `PM US buying power $${pmUsBuyingPowerUsd(pBal).toFixed(2)}`,
     )
+    // Kalshi shards: an order draws on the market's exchange index, not the account total
+    // (insufficient_shard_balance, live 2026-12-23). Resolve each ticker's index once so the
+    // per-attempt gate can check the right shard; unknowns fall back to the total.
+    for (const entry of entries) {
+      const ticker = entry.kalshiTicker
+      if (!ticker) continue
+      try {
+        const m = (await kalshi.getMarket(ticker)) as { exchange_index?: number }
+        if (typeof m.exchange_index === 'number') kalshiShardIndex.set(ticker, m.exchange_index)
+      } catch {
+        // Unknown shard for this ticker — the gate falls back to the account total.
+      }
+    }
+    if (kalshiShardIndex.size > 0) {
+      const shards = [...new Set(kalshiShardIndex.values())].sort().join(', ')
+      console.log(`Kalshi exchange indexes resolved: ${kalshiShardIndex.size} market(s) on shard(s) ${shards}`)
+    }
     if (cloudScheduled) {
       // Standing approval (decision #4): the daily BTC-window schedule is the go. Log the phrase of
       // record so the session receipt names the exact human-language approval it ran under.
@@ -289,6 +311,7 @@ async function main(): Promise<void> {
       const buyingPower = pmUsBuyingPowerUsd(pBal)
       preflight = {
         kalshiBalanceDollars: kBal.balanceDollars,
+        kalshiBalanceBreakdown: kBal.balanceBreakdown,
         pmUsBuyingPowerUsd: buyingPower,
         pmUsPositions: pPositions,
         readAtMs: Date.now(),
@@ -329,6 +352,11 @@ async function main(): Promise<void> {
               pmUsFeeProfile: args.pmFeeProfile,
               recentPreflight: () => preflight,
               preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
+              kalshiShardBalance: (ticker) => {
+                const index = kalshiShardIndex.get(ticker)
+                if (index === undefined) return undefined
+                return preflight?.kalshiBalanceBreakdown?.find((b) => b.exchangeIndex === index)?.balanceDollars
+              },
             })
         : undefined,
     // An attempt changes both balances; re-read before the next pair may act.

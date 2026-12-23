@@ -71,6 +71,11 @@ export interface KalshiBalanceResponse {
   balance_dollars?: string
   available_balance?: number
   available_balance_dollars?: string
+  /** Per-exchange-index ("shard") balances. Kalshi routes markets to shards
+   * (`exchange_index` on the market object) and does NOT auto-fund API orders:
+   * an order rejects with `insufficient_shard_balance` unless its shard holds cash
+   * (discovered live 2026-12-23). Fund shards via transferToExchangeIndex. */
+  balance_breakdown?: Array<{ balance: string; exchange_index: number }>
 }
 
 export interface KalshiMarketPosition {

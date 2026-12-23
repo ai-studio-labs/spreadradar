@@ -38,8 +38,15 @@ export interface KalshiClientOptions {
   privateKeyPem?: string
 }
 
+export interface KalshiShardBalance {
+  exchangeIndex: number
+  balanceDollars: number
+}
+
 interface ParsedBalance {
   balanceDollars: number
+  /** Per-shard balances when the venue reports them (Kalshi exchange indexes). */
+  balanceBreakdown?: KalshiShardBalance[]
   raw: KalshiBalanceResponse
 }
 
@@ -113,7 +120,52 @@ export class KalshiClient {
     const raw = await this.request<KalshiBalanceResponse>('GET', `${this.baseUrl}/portfolio/balance`)
     const balanceDollars =
       raw.balance_dollars !== undefined ? Number(raw.balance_dollars) : (raw.balance ?? 0) / 100
-    return { balanceDollars, raw }
+    const balanceBreakdown = Array.isArray(raw.balance_breakdown)
+      ? raw.balance_breakdown.map((row) => ({
+          exchangeIndex: Number(row.exchange_index),
+          balanceDollars: Number(row.balance),
+        }))
+      : undefined
+    return { balanceDollars, balanceBreakdown, raw }
+  }
+
+  /**
+   * Move cash between exchange indexes ("shards") within this account. Required since
+   * Kalshi stopped auto-funding API orders: a market's `exchange_index` (on its payload)
+   * must hold balance or orders reject with `insufficient_shard_balance` (live 2026-12-23).
+   * Endpoint + schema verified live against the venue's validation errors:
+   * POST /portfolio/intra_exchange_instance_transfer
+   * { amount (CENTICENTS — hundredths of a cent), source/destination ("event_contract" |
+   *   "margined"), source_exchange_shard, destination_exchange_shard }.
+   */
+  async transferToExchangeIndex(params: {
+    exchangeIndex: number
+    amountDollars: number
+    sourceExchangeIndex?: number
+  }): Promise<{ exchangeIndex: number; amountDollars: number; raw: Record<string, unknown> }> {
+    const amountCenticents = Math.round(params.amountDollars * 10_000)
+    const sourceIndex = params.sourceExchangeIndex ?? 0
+    if (!Number.isInteger(params.exchangeIndex) || params.exchangeIndex < 0) {
+      throw new Error(`exchangeIndex must be a non-negative integer, got ${params.exchangeIndex}`)
+    }
+    if (!Number.isInteger(sourceIndex) || sourceIndex < 0) {
+      throw new Error(`sourceExchangeIndex must be a non-negative integer, got ${sourceIndex}`)
+    }
+    if (!Number.isFinite(amountCenticents) || amountCenticents <= 0) {
+      throw new Error(`amountDollars must be positive, got ${params.amountDollars}`)
+    }
+    const raw = await this.request<Record<string, unknown>>(
+      'POST',
+      `${this.baseUrl}/portfolio/intra_exchange_instance_transfer`,
+      {
+        amount: amountCenticents,
+        source: 'event_contract',
+        destination: 'event_contract',
+        source_exchange_shard: sourceIndex,
+        destination_exchange_shard: params.exchangeIndex,
+      },
+    )
+    return { exchangeIndex: params.exchangeIndex, amountDollars: amountCenticents / 10_000, raw }
   }
 
   async getPositions(): Promise<ParsedPosition[]> {
