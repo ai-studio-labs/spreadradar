@@ -85,6 +85,7 @@ export class TraderStack extends Stack {
       logging: LogDrivers.awsLogs({ logGroup, streamPrefix: 'daily' }),
       environment: {
         TRADER_RUNS_BUCKET: runs.bucketName,
+        TRADER_MAX_ATTEMPTS: '3', // approved envelope (decision #4 caps at <=3 with the $15 daily loss breaker)
         TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
       },
       secrets: {
