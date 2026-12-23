@@ -1472,6 +1472,19 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     // BTC ~$45,200 at audit (ABOVE-45000 0.47/0.51 on PM US). Same ±5% band as Dec 21.
     aboveStrikes: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500],
     rangeStarts: [42750, 43000, 43250, 43500, 43750, 44000, 44250, 44500, 44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250],
+    active: false,
+    retireReason: 'settled 2026-12-22 22:00Z; FIRST REAL ATTEMPT fired on the cloud schedule (12:45 armed, 13:05 PT attempt KXBTCD-26DEC2217-T46999.99 8ct NO_KALSHI@0.34 + YES_PMUS@0.62, worst-case +0.62% net at api_standard; neither IOC leg filled, PM US status poll 404 -> session halt by design; balances reconcile to the cent, receipts in TraderRuns S3)',
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-23',
+    kalshiEventSuffix: '26DEC2317',
+    dateLabel: 'Dec 23, 2026',
+    closeTime: '2026-12-23T22:00:00Z',
+    auditedAt: '2026-12-22T00:40:00Z',
+    auditor: 'kimi-scanner (scripts/audit-btc-ladder.ts run 2026-12-22; PASS 37/37, expected wording built from the strike alone)',
+    // BTC ~$47,011 at audit (rallied ~4% from the Dec 22 audit). ±5% band on the 250 grid.
+    aboveStrikes: [44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250],
+    rangeStarts: [44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000],
   }),
 ]
 
