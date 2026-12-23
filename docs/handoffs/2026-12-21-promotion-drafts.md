@@ -17,7 +17,7 @@ Today at 1:05:15 PM PT, our cloud trader — a scheduled Fargate task watching a
 
 The plan it computed was deliberately boring: 8 contracts, $5 per leg, and after 1¢ price-protection clamping the worst case still locked in +0.62% — a minimum profit even if everything went sideways. A durable ledger record was written before any order.
 
-The Polymarket US order was created at 1:05:15.149 PM. Forty-four milliseconds later, the trader's first read of that order returned 404 — "not found." The order existed; the exchange's read replicas simply hadn't caught up to its own write. Our fail-safe interpreted that correctly-but-wrongly: it halted the whole session on the spot, abandoning the second leg mid-flight.
+The Polymarket US order was created at 1:05:15.149 PM. Forty-four milliseconds later, the trader's first read of that order returned 404 — "not found." The venue had acknowledged the order — but the first read 404'd 44ms later. Whether that was the exchange's read path lagging its own write, or an unfilled IOC vanishing the instant it failed to match, we still can't say — and the robot isn't allowed to guess. Our fail-safe interpreted it the safe-but-wrong way: it halted the whole session on the spot, abandoning the second leg mid-flight.
 
 The order expired unfilled (the gap was closing; the books had shown 7% seconds earlier). Reconciliation against both exchanges, to the cent: Polymarket US buying power $9.05 — unchanged. Kalshi balance $10.47 — unchanged, zero orders in any state. No money moved anywhere.
 
@@ -29,7 +29,7 @@ We fixed it the same day: a just-placed order's reads now retry inside the exist
 
 1. Today our arbitrage bot placed its first live order ever (Kalshi × Polymarket US, both CFTC-regulated). 2.8% net edge, worst-case-clamped to a guaranteed small profit. 44ms later a bug killed the session. Here's the full receipt 🧵
 2. The dislocation was real: 702,787 book updates in, BTC-above-$47k priced 97.2¢ for a risk-free dollar, net of the fee the venue ACTUALLY charges at match (we verified that rate with a real order last week — it's not the advertised promo).
-3. The plan: 8 contracts, $5/leg, pre-write ledger record, automatic unwind if one leg stranded. The Polymarket US order was created at 1:05:15.149. The first read 404'd 44ms later — the exchange's read replica lagging its own write. Fail-safe did its job too well: instant halt.
+3. The plan: 8 contracts, $5/leg, pre-write ledger record, automatic unwind if one leg stranded. The Polymarket US order was created at 1:05:15.149. The first read 404'd 44ms later — read path lagging its own write, or an unfilled IOC vanishing instantly; the robot isn't allowed to guess. Fail-safe did its job too well: instant halt.
 4. Reconciled to the cent against both venues: $9.05 and $10.47, exactly unchanged. The IOC expired unfilled on a closing gap. Fixed same day: retry-not-die on fresh-order reads, independent leg resolution, auto-flatten of any stranded leg. 298 tests green, redeployed before tomorrow's window.
 5. Nobody shows you the trade that didn't fill. We do — the session receipt is public, the paper track record is 2-for-2, and every scanner signal discloses real fees. Receipts over claims: spreadradar.ailabs.it.com (full note: ailabs.it.com/notes/)
 
