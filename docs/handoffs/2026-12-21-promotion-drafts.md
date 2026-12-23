@@ -7,6 +7,8 @@
 
 ## Story 0 (NEW LEAD, 2026-12-22): "Our arbitrage bot fired its first live trade today. Here's the receipt — and the bug that came with it."
 
+> ✅ **PUBLISHED 2026-12-22 ~10:45 PM PT by the executor session on the operator's direct request ("I wish you could do it for me")** — note live at `https://ailabs.it.com/notes/first-live-arbitrage-attempt.html`; X thread posted from @ailabsitx, ids `2135627908156903863` → `2135627938498539609` (5 sequential replies). **Calder: do NOT repost Story 0** — reference/link it instead.
+
 **Angle:** every trading project on X shows wins or backtests. We show the first real order our live bot ever placed, the 44-millisecond bug that killed the session, and the same-day fix — all receipt-backed, $0 lost, reconciled to the cent.
 
 ### Note draft
