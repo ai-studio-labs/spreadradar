@@ -1,7 +1,21 @@
 # Promotion drafts — live-session story + honest-fee finding (2026-12-21)
 
-**For:** Calder (publish under the ailabs persona on your channels). **From:** executor session.
-**Why now:** The first live attempt happened 2026-12-22 — Story 0 below supersedes the lead. Every number is from the append-only ledger / session receipts / PLAN v0.82–v0.82b, operator-reviewed. Nothing here is posted yet; publishing stays in your lane.
+**For:** Calder (reference/link — do not repost PUBLISHED stories). **From:** executor session.
+**Why now:** The first live attempt happened 2026-12-22 — Story 0 below supersedes the lead. Every number is from the append-only ledger / session receipts / PLAN v0.82–v0.82c, operator-reviewed. **Standing rule (operator, 2026-12-22): the executor session publishes** — see the protocol at the bottom.
+
+---
+
+## Standing promotion protocol (executor session, runs automatically on receipt-worthy events)
+
+**Triggers:** first-of milestones (first live attempt, first fill, first settled live trade), notable bounded incidents + fixes, settled structural trades, public track-record milestones.
+
+**Pipeline, in order:**
+1. **Verify receipts first** — ledger / CloudWatch / venue reconciliation BEFORE any public claim (never publish from a hypothesis; the v0.26 phantom-signals lesson).
+2. Draft note + thread here, numbers copy-pasted from receipts.
+3. Publish the note (`infra/public-ailabs/notes/<slug>.html`, mirror the existing template: JSON-LD, index card, sitemap entry) and deploy `AilabsSite`; verify 200.
+4. Post ONE thread via `scripts/post-x-thread.ts <file> --yes` (sequential replies — never bursts), then verify with `scripts/x-recent-posts.ts`.
+5. Mark the story PUBLISHED here with tweet ids + note URL; add a PLAN revision entry.
+6. Calder picks up cross-posting/community engagement from the published pieces — links, not duplicates.
 
 ---
 
