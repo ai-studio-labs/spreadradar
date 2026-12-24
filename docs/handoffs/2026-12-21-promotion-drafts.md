@@ -124,7 +124,7 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 >
 > Repo has the scanner, the executor, the reconciliation scripts, and the receipt format. Happy to dig into the execution mechanics.
 
-**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. Avoid the holiday trough (Dec 24–25). **Recommended: fire the morning after the first live fill** (receipts make the story undeniable), else Monday 2026-12-29 7–9 AM PT with the current-state draft. Operator makes the call.
+**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. Avoid the holiday trough (Dec 24–25). **DECIDED 2026-12-23 (operator): wait for the first live fill** — fire the next weekday morning with the post-fill title/comment (executor fills the comment from the actual receipts; numbers never precede the fill). If no fill by Monday 2026-12-29, post the current-state draft that morning 7–9 AM PT. **Posting itself is manual** (HN has no API): the executor hands the operator a copy-paste package the evening before; operator submits + posts the first comment from the `danaszova` account.
 
 ---
 
