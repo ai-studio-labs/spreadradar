@@ -23,6 +23,7 @@ import {
   type MicroArbSessionState,
 } from './live.js'
 import { createFeedSupervisor, type FeedSupervisor } from './feed-supervisor.js'
+import { createTraderNotifier } from './notify.js'
 import {
   createMicroArbSession,
   handsOffLivePhrase,
@@ -339,6 +340,8 @@ async function main(): Promise<void> {
     },
     log: record,
     isKilled: killed,
+    // Live-attempt Telegram pings (decision #4): undefined without TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID.
+    notify: createTraderNotifier(process.env),
     // While a feed is down or reconnecting, the other venue's updates must not be traded against
     // its last book.
     feedsUp: () => pmFeed.connected && kalshiFeed.connected,

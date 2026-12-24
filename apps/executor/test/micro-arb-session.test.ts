@@ -11,6 +11,7 @@ import {
   type MicroArbSessionDeps,
 } from '../src/micro-arb/session.js'
 import type { MicroArbAttemptResult, MicroArbSessionState } from '../src/micro-arb/live.js'
+import type { TradeNotifyEvent } from '../src/micro-arb/notify.js'
 
 const pairA = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46500-12-23-K-US')!
 const pairB = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46500-12-23-K-US')!
@@ -572,5 +573,68 @@ describe('mid-session pair expiry (extended window)', () => {
     h.session.clearKalshiBooks()
     h.kalshi(pairA, 0.8, 0.81)
     expect(h.session.stats().tickets).toBeGreaterThan(0)
+  })
+})
+
+describe('live attempt Telegram notifier', () => {
+  it('pings attempt_start before the attempt and attempt_result after it resolves', async () => {
+    const events: TradeNotifyEvent[] = []
+    const h = harness({
+      live: true,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => hedged(0.05),
+      notify: (e) => events.push(e),
+    })
+    gapA(h)
+    await flush()
+    expect(events.map((e) => e.kind)).toEqual(['attempt_start', 'attempt_result'])
+    expect(events[0]).toMatchObject({
+      kind: 'attempt_start',
+      eventKey: pairA.eventKey,
+      ticket: 1,
+      clipUsdPerLeg: 5,
+      contracts: expect.any(Number),
+      detectionNetEdgePct: expect.any(Number),
+      worstCaseNetEdgePct: expect.any(Number),
+    })
+    expect(events[1]).toMatchObject({ kind: 'attempt_result', eventKey: pairA.eventKey, outcome: 'hedged', attemptPnlUsd: 0.05 })
+  })
+
+  it('pings halt when the attempt throws', async () => {
+    const events: TradeNotifyEvent[] = []
+    const h = harness({
+      live: true,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => {
+        throw new Error('replica lag')
+      },
+      notify: (e) => events.push(e),
+    })
+    gapA(h)
+    await flush()
+    expect(events.map((e) => e.kind)).toEqual(['attempt_start', 'halt'])
+    expect(events[1]).toMatchObject({ kind: 'halt', reason: 'replica lag' })
+  })
+
+  it('a throwing notifier never breaks the attempt or the feed', async () => {
+    const h = harness({
+      live: true,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async () => hedged(0.05),
+      notify: () => {
+        throw new Error('telegram down')
+      },
+    })
+    gapA(h)
+    await flush()
+    expect(h.lines.some((l) => l.includes('Live result: hedged'))).toBe(true)
+    expect(h.errors.some((l) => l.includes('trade notify failed'))).toBe(true)
+  })
+
+  it('stays silent in shadow mode', () => {
+    const events: TradeNotifyEvent[] = []
+    const h = harness({ notify: (e) => events.push(e) })
+    gapA(h)
+    expect(events).toHaveLength(0)
   })
 })

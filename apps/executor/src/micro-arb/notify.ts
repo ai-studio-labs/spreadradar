@@ -1,0 +1,92 @@
+/**
+ * Trade-attempt Telegram notifier for the live micro-arb session (decision #4's missing piece:
+ * "Telegram/X notification on any attempt"). Posts to the project's public free channel — the
+ * same venue as the scanner alerts — with the attempt class only (pair, edges, outcome class).
+ * Balances and order IDs stay in the append-only ledger; receipts are published after
+ * reconciliation, not mid-flight.
+ *
+ * Failure discipline: every send is fire-and-forget with its own catch — a Telegram outage must
+ * never delay, block, or fail a trade. `createTraderNotifier` returns undefined when the env is
+ * absent (local runs, tests) and the session then makes no calls at all.
+ */
+
+const REQUEST_TIMEOUT_MS = 8_000
+
+export type TradeNotifyEvent =
+  | {
+      kind: 'attempt_start'
+      eventKey: string
+      ticket: number
+      detectionNetEdgePct: number
+      worstCaseNetEdgePct: number
+      contracts: number
+      clipUsdPerLeg: number
+    }
+  | {
+      kind: 'attempt_result'
+      eventKey: string
+      ticket: number
+      outcome: string
+      hedgedContracts: number
+      residualContracts: number
+      attemptPnlUsd: number
+      reason?: string
+    }
+  | { kind: 'halt'; eventKey: string; ticket: number; reason: string }
+
+export function formatTradeNotify(event: TradeNotifyEvent): string {
+  switch (event.kind) {
+    case 'attempt_start':
+      return (
+        `🎯 <b>spreadradar · LIVE attempt</b> — ${event.eventKey}\n` +
+        `detection ${(event.detectionNetEdgePct * 100).toFixed(2)}% net · worst-case ${(event.worstCaseNetEdgePct * 100).toFixed(2)}% net · ` +
+        `${event.contracts}ct × $${event.clipUsdPerLeg}/leg · PM US std fee`
+      )
+    case 'attempt_result': {
+      const icon = event.outcome === 'hedged' ? '✅' : event.outcome === 'rejected' ? '⏭' : '⚠️'
+      return (
+        `${icon} <b>LIVE result</b> — ${event.eventKey}\n` +
+        `outcome ${event.outcome} · hedged ${event.hedgedContracts}ct · residual ${event.residualContracts}ct · ` +
+        `P&L $${event.attemptPnlUsd.toFixed(4)}${event.reason ? ` · ${event.reason}` : ''}`
+      )
+    }
+    case 'halt':
+      return `🛑 <b>spreadradar · trader HALTED</b> — ${event.eventKey}\n${event.reason}`
+  }
+}
+
+class TelegramClient {
+  constructor(
+    private readonly token: string,
+    private readonly baseUrl = 'https://api.telegram.org',
+  ) {}
+
+  async sendMessage(chatId: string, html: string): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/bot${this.token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    })
+    const body = (await response.json()) as { ok: boolean; description?: string }
+    if (!response.ok || !body.ok) {
+      throw new Error(`Telegram sendMessage failed: ${response.status} ${body.description ?? ''}`.trim())
+    }
+  }
+}
+
+/**
+ * Fire-and-forget notifier from the process env. Returns undefined when TELEGRAM_BOT_TOKEN or
+ * TELEGRAM_CHAT_ID is missing. Send failures log to stderr and never propagate.
+ */
+export function createTraderNotifier(env: NodeJS.ProcessEnv): ((event: TradeNotifyEvent) => void) | undefined {
+  const token = env.TELEGRAM_BOT_TOKEN
+  const chatId = env.TELEGRAM_CHAT_ID
+  if (!token || !chatId) return undefined
+  const client = new TelegramClient(token)
+  return (event) => {
+    void client.sendMessage(chatId, formatTradeNotify(event)).catch((err: unknown) => {
+      console.error(`trade notify failed (${event.kind}): ${err instanceof Error ? err.message : String(err)}`)
+    })
+  }
+}

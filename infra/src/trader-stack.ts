@@ -14,6 +14,10 @@ import type { Construct } from 'constructs'
 // the scanner poller's Polymarket US key.
 const KALSHI_SECRET_NAME = 'spreadradar/trader-kalshi-api' // {keyId, privateKeyPem}
 const PM_US_SECRET_NAME = 'spreadradar/trader-pm-us-api' // {keyId, secretKey}
+// Shared with the alerter Lambda (send-only): the trader gets read access to post
+// live-attempt notifications to the public free channel.
+const TELEGRAM_SECRET_NAME = 'spreadradar/telegram-bot-token' // plain string
+const TELEGRAM_FREE_CHANNEL = '@spreadradarmonster_free'
 
 /**
  * The cloud micro-arb trader: the daily BTC 5pm-ET settlement window, run on Fargate instead of
@@ -67,6 +71,7 @@ export class TraderStack extends Stack {
 
     const kalshiSecret = Secret.fromSecretNameV2(this, 'TraderKalshiApi', KALSHI_SECRET_NAME)
     const pmUsSecret = Secret.fromSecretNameV2(this, 'TraderPmUsApi', PM_US_SECRET_NAME)
+    const telegramSecret = Secret.fromSecretNameV2(this, 'TraderTelegramToken', TELEGRAM_SECRET_NAME)
 
     const taskDef = new FargateTaskDefinition(this, 'TraderTask', {
       cpu: 512,
@@ -79,6 +84,7 @@ export class TraderStack extends Stack {
     runs.grantReadWrite(taskDef.taskRole)
     kalshiSecret.grantRead(taskDef.obtainExecutionRole())
     pmUsSecret.grantRead(taskDef.obtainExecutionRole())
+    telegramSecret.grantRead(taskDef.obtainExecutionRole())
 
     taskDef.addContainer('trader', {
       image: ContainerImage.fromEcrRepository(repo, 'latest'),
@@ -91,9 +97,12 @@ export class TraderStack extends Stack {
         // 12:44 PM PT start + 16260s = 5:15 PM PT hard backstop; the runner self-stops at the
         // last pair's close (8pm ET hourly = 5:00 PM PT) before this fires.
         TRADER_DURATION_SEC: '16260',
+        // Live-attempt Telegram notifications (decision #4) — attempt class only, public channel.
+        TELEGRAM_CHAT_ID: TELEGRAM_FREE_CHANNEL,
         TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
       },
       secrets: {
+        TELEGRAM_BOT_TOKEN: EcsSecret.fromSecretsManager(telegramSecret),
         KALSHI_KEY_ID: EcsSecret.fromSecretsManager(kalshiSecret, 'keyId'),
         KALSHI_PRIVATE_KEY_PEM: EcsSecret.fromSecretsManager(kalshiSecret, 'privateKeyPem'),
         POLYMARKET_US_KEY_ID: EcsSecret.fromSecretsManager(pmUsSecret, 'keyId'),

@@ -8,6 +8,7 @@ import {
   type PmUsOrderPreviewResponse,
 } from '@spreadradar/polymarket-us-client'
 import { bestGrossMicroArbEdge, planMicroArb, type MicroArbPlan } from './plan.js'
+import type { TradeNotifyEvent } from './notify.js'
 import {
   MICRO_ARB_MAX_ATTEMPTS_PER_SESSION,
   type MicroArbAttemptResult,
@@ -162,6 +163,8 @@ export interface MicroArbSessionDeps {
   afterAttempt?: () => Promise<void>
   /** Polymarket US's NON-EXECUTING order check, asked for every shadow ticket when given. */
   previewOrder?: (order: PmUsOrderPreviewRequest) => Promise<PmUsOrderPreviewResponse>
+  /** Live-attempt Telegram notifier (attempt_start / attempt_result / halt). Never blocks trading. */
+  notify?: (event: TradeNotifyEvent) => void
 }
 
 export interface MicroArbSession {
@@ -292,6 +295,16 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         `residual=${res.residualContracts}ct · P&L=$${res.attemptPnlUsd.toFixed(4)}` +
         `${res.reason ? ` · ${res.reason}` : ''}`
 
+  // A notifier failure (sync throw from a custom impl) must never reach the feed handler.
+  const notifySafe = (event: TradeNotifyEvent): void => {
+    if (!deps.notify) return
+    try {
+      deps.notify(event)
+    } catch (err) {
+      emitError(`trade notify failed (${event.kind}): ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   const runLiveAttempt = (w: PairWatch, ticket: number, plan: MicroArbPlan): void => {
     const eventKey = w.entry.eventKey
     liveInFlight = true
@@ -300,6 +313,16 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         const res = await deps.execute!(plan, eventKey)
         emit(liveResultLine(res))
         deps.log({ kind: 'live_result', eventKey, ticket, result: res })
+        notifySafe({
+          kind: 'attempt_result',
+          eventKey,
+          ticket,
+          outcome: res.outcome,
+          hedgedContracts: res.outcome === 'rejected' ? 0 : res.hedgedContracts,
+          residualContracts: res.outcome === 'rejected' ? 0 : res.residualContracts,
+          attemptPnlUsd: res.outcome === 'rejected' ? 0 : res.attemptPnlUsd,
+          reason: res.reason,
+        })
         if (res.outcome === 'rejected') {
           // e.g. deposit not arrived yet — back off before re-checking balances.
           liveBackoffUntil = nowMs() + LIVE_REJECT_BACKOFF_MS
@@ -310,6 +333,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         liveState!.halted = true
         liveState!.haltReason = err instanceof Error ? err.message : String(err)
         stopRequested = true
+        notifySafe({ kind: 'halt', eventKey, ticket, reason: liveState!.haltReason })
         emitError(`   ✗ Live attempt threw — session halted: ${liveState!.haltReason}`)
         deps.log({ kind: 'live_error', eventKey, ticket, error: liveState!.haltReason })
       } finally {
@@ -427,6 +451,15 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
           `${fmtPlan(plan, config.pmFeeProfile)}\n`,
       )
       deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan })
+      notifySafe({
+        kind: 'attempt_start',
+        eventKey,
+        ticket,
+        detectionNetEdgePct: plan.detectionNetEdgePct,
+        worstCaseNetEdgePct: plan.worstCaseNetEdgePct,
+        contracts: plan.contracts,
+        clipUsdPerLeg: config.clipUsd,
+      })
       runLiveAttempt(w, ticket, plan)
       return
     }
