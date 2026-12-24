@@ -13,8 +13,14 @@ import {
 import type { MicroArbAttemptResult, MicroArbSessionState } from '../src/micro-arb/live.js'
 import type { TradeNotifyEvent } from '../src/micro-arb/notify.js'
 
-const pairA = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46500-12-23-K-US')!
-const pairB = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46500-12-23-K-US')!
+// The CURRENT active daily ladder — self-updating so these tests never need a daily repin
+// (lesson from the 2026-12-24 morning ritual: pinning pairA/pairB to a calendar date breaks
+// the suite the moment that ladder retires).
+const pairA = CURATED_US_PAIRS.find((e) => e.eventKey.startsWith('CRYPTO-BTC-ABOVE') && e.active)!
+const pairB = CURATED_US_PAIRS.find((e) => e.eventKey.startsWith('CRYPTO-BTC-RANGE') && e.active)!
+const LADDER_MM_DD = pairA.eventKey.match(/-(\d{2}-\d{2})-K-US$/)![1]!
+const LADDER_DATE = `2026-${LADDER_MM_DD}`
+const LADDER_CLOSE_MS = Date.parse(microArbPairClosesAt(pairA))
 const SEA_PHI = CURATED_US_PAIRS.find((e) => e.eventKey === 'NFL-SEA-PHI-2026-12-19-K-US')!
 
 function deferred<T>() {
@@ -44,7 +50,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}) {
   const { live = false, maxAttempts = 1, ...deps } = options
-  let now = options.startNowMs ?? Date.parse('2026-12-23T21:00:00.000Z')
+  let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
   const logs: Array<Record<string, unknown>> = []
@@ -466,25 +472,26 @@ describe('complementPreviewOrder', () => {
 })
 
 describe('selectSessionPairs', () => {
-  const beforeSettlement = new Date('2026-12-23T21:00:00Z')
+  const beforeSettlement = new Date(LADDER_CLOSE_MS - 3_600_000)
 
   it('picks every active strike of the ladder that settles on the given day', () => {
-    const picked = selectSessionPairs({ ladderDate: '2026-12-23' }, { live: true, now: beforeSettlement })
-    expect(picked).toHaveLength(37)
-    expect(new Set(picked.map((e) => e.eventKey)).size).toBe(37)
+    const picked = selectSessionPairs({ ladderDate: LADDER_DATE }, { live: true, now: beforeSettlement })
+    const expected = CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith(`-${LADDER_MM_DD}-K-US`))
+    expect(picked).toHaveLength(expected.length)
+    expect(new Set(picked.map((e) => e.eventKey)).size).toBe(expected.length)
+    const keyRe = new RegExp(`^CRYPTO-BTC-(ABOVE|RANGE)-\\d+-${LADDER_MM_DD}-K-US$`)
     for (const entry of picked) {
-      expect(entry.eventKey).toMatch(/^CRYPTO-BTC-(ABOVE|RANGE)-\d+-12-23-K-US$/)
+      expect(entry.eventKey).toMatch(keyRe)
       expect(entry.active).toBe(true)
     }
-    expect(picked.map((e) => e.eventKey)).toEqual(
-      CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith('-12-23-K-US')).map((e) => e.eventKey),
-    )
+    expect(picked.map((e) => e.eventKey)).toEqual(expected.map((e) => e.eventKey))
   })
 
   it('refuses the ladder once its settlement time has passed, or when its strikes are retired', () => {
     // Flags are still `active` at the settlement instant; the settlement time itself closes the pair.
-    expect(() => selectSessionPairs({ ladderDate: '2026-12-23' }, { live: true, now: new Date('2026-12-23T22:00:00Z') })).toThrow(
-      /closed at 2026-12-23T22:00:00Z — nothing left to arbitrage/,
+    const closesAt = microArbPairClosesAt(pairA)
+    expect(() => selectSessionPairs({ ladderDate: LADDER_DATE }, { live: true, now: new Date(LADDER_CLOSE_MS) })).toThrow(
+      new RegExp(`closed at ${closesAt} — nothing left to arbitrage`),
     )
     // A day whose strikes were flagged off after settling has nothing to pick at any time.
     expect(() => selectSessionPairs({ ladderDate: '2026-12-21' }, { live: false, now: new Date('2026-12-21T21:00:00Z') })).toThrow(
@@ -503,8 +510,8 @@ describe('selectSessionPairs', () => {
   it('refuses unknown, retired and closed pairs', () => {
     expect(() => selectSessionPairs({ eventKeys: ['NO-SUCH-PAIR'] }, { live: false, now: beforeSettlement })).toThrow(/Unknown US pair/)
     expect(() => selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: false, now: beforeSettlement })).toThrow(/retired/)
-    expect(() => selectSessionPairs({ eventKeys: [pairA.eventKey] }, { live: false, now: new Date('2026-12-23T22:00:00Z') })).toThrow(
-      /closed at 2026-12-23T22:00:00Z/,
+    expect(() => selectSessionPairs({ eventKeys: [pairA.eventKey] }, { live: false, now: new Date(LADDER_CLOSE_MS) })).toThrow(
+      new RegExp(`closed at ${microArbPairClosesAt(pairA)}`),
     )
     expect(() => selectSessionPairs({}, { live: false, now: beforeSettlement })).toThrow(/--event <eventKey>/)
     expect(() => selectSessionPairs({ ladderDate: 'tomorrow' }, { live: false, now: beforeSettlement })).toThrow(/YYYY-MM-DD/)
@@ -522,7 +529,7 @@ describe('selectSessionPairs', () => {
 
 describe('microArbPairClosesAt', () => {
   it('uses the daily ladder settlement where the pair has one, else one live window after close', () => {
-    expect(microArbPairClosesAt(pairA)).toBe('2026-12-23T22:00:00Z')
+    expect(microArbPairClosesAt(pairA)).toBe(pairA.expiresAt)
     const noExpiry = { ...SEA_PHI, expiresAt: undefined }
     expect(microArbPairClosesAt(noExpiry)).toBe(new Date(Date.parse(SEA_PHI.closeTime) + 4 * 3_600_000).toISOString())
   })
@@ -555,9 +562,9 @@ describe('hands-off arming', () => {
 
 describe('mid-session pair expiry (extended window)', () => {
   it('never evaluates a pair at or past its closesAt — an expired hourly/daily book cannot ticket', () => {
-    // One second after the 12-23 daily ladder close: books still stream (venues delist lazily),
+    // One second after the active ladder's close: books still stream (venues delist lazily),
     // but the pair is expired and must produce zero tickets in shadow mode.
-    const h = harness({ startNowMs: Date.parse('2026-12-23T22:00:01.000Z') })
+    const h = harness({ startNowMs: LADDER_CLOSE_MS + 1000 })
     h.kalshi(pairA, 0.5, 0.51)
     h.pmUs(pairA, 0.42, 0.44)
     h.session.clearKalshiBooks()
@@ -567,7 +574,7 @@ describe('mid-session pair expiry (extended window)', () => {
   })
 
   it('still evaluates a live pair when the clock is before its close', () => {
-    const h = harness({ startNowMs: Date.parse('2026-12-23T21:59:59.000Z') })
+    const h = harness({ startNowMs: LADDER_CLOSE_MS - 1000 })
     h.kalshi(pairA, 0.8, 0.81)
     h.pmUs(pairA, 0.85, 0.88)
     h.session.clearKalshiBooks()

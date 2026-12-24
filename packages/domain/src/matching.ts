@@ -2166,6 +2166,21 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     // BTC ~$47,011 at audit (rallied ~4% from the Dec 22 audit). ±5% band on the 250 grid.
     aboveStrikes: [44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250],
     rangeStarts: [44750, 45000, 45250, 45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000],
+    active: false,
+    retireReason:
+      'settled 2026-12-23 22:00Z; attempt #2 fired 13:11 PT (ABOVE-46750, PM US EGPAGT9017S5 EXPIRED cleanly; Kalshi leg rejected insufficient_shard_balance — exchange-index sharding discovered, index 2 funded $7 same day; 962,211 updates, kept watching the full window, reconciled to the cent)',
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-24',
+    kalshiEventSuffix: '26DEC2417',
+    dateLabel: 'Dec 24, 2026',
+    closeTime: '2026-12-24T22:00:00Z',
+    auditedAt: '2026-12-24T18:05:00Z',
+    auditor: 'executor-session (scripts/audit-btc-ladder.ts run 2026-12-24 10:04 AM PT; PASS 46/46, expected wording built from the strike alone)',
+    // BTC ~$48,390 at audit; two-sided books alive at the near-money strikes on both venues
+    // (PM US 48,250 at 0.59/0.60). Band = spot ±~3k on the 250 grid, like prior days.
+    aboveStrikes: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750, 51000, 51250],
+    rangeStarts: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750],
   }),
 ]
 

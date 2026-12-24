@@ -154,10 +154,11 @@ describe('CURATED_US_PAIRS', () => {
   })
 
   it('stops polling a daily BTC pair the moment it settles (no 56h grace on delisted markets)', () => {
-    const today = CURATED_US_PAIRS.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-23-K-US')!
-    expect(today.expiresAt).toBe('2026-12-23T22:00:00Z')
-    expect(isUsPairPollable(today, new Date('2026-12-23T21:59:59Z'))).toBe(true)
-    expect(isUsPairPollable(today, new Date('2026-12-23T22:00:00Z'))).toBe(false)
+    // The currently-active daily ladder: self-updating — never pinned to a calendar date.
+    const today = CURATED_US_PAIRS.find((e) => e.eventKey.startsWith('CRYPTO-BTC-ABOVE') && e.active)!
+    expect(today.expiresAt).toBe(today.closeTime)
+    expect(isUsPairPollable(today, new Date(Date.parse(today.expiresAt!) - 1000))).toBe(true)
+    expect(isUsPairPollable(today, new Date(Date.parse(today.expiresAt!)))).toBe(false)
   })
 
   it('keeps finished sports pairs retired (a live flag on a delisted PM US event is a 404 every poll)', () => {
@@ -175,7 +176,7 @@ describe('CURATED_US_PAIRS', () => {
 
   it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
     const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
-    expect(btc.length).toBe(136) // 9 Dec 19 + 12 Dec 20 + 39 Dec 21 + 39 Dec 22 + 37 Dec 23
+    expect(btc.length).toBe(182) // 9 Dec 19 + 12 Dec 20 + 39 Dec 21 + 39 Dec 22 + 37 Dec 23 + 46 Dec 24
     const above47k = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-19-K-US')!
     expect(above47k).toMatchObject({
       kalshiTicker: 'KXBTCD-26DEC1917-T46999.99',
@@ -194,19 +195,26 @@ describe('CURATED_US_PAIRS', () => {
     expect(range.kalshiTicker).toBe('KXBTC-26DEC1917-B46875')
     expect(range.polymarketUsSlug).toBe('cpc-btc-range-day-2026-12-19-46750')
 
-    // Daily rollover: the next settlement date is active with the same identifier scheme.
-    const above47kToday = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-23-K-US')!
-    expect(above47kToday).toMatchObject({
-      kalshiTicker: 'KXBTCD-26DEC2317-T46999.99',
-      polymarketUsSlug: 'cpc-btc-above-day-2026-12-23-47000',
-      polymarketUsEventSlug: 'btc-above-day-2026-12-23',
-      closeTime: '2026-12-23T22:00:00Z',
+    // Daily rollover: the CURRENT settlement date is active with the same identifier scheme
+    // (self-updating — resolves whichever daily ladder is active, no pinned date).
+    const current = btc.find((e) => e.eventKey.startsWith('CRYPTO-BTC-ABOVE') && e.active)!
+    const m = current.eventKey.match(/^CRYPTO-BTC-ABOVE-(\d+)-(\d{2}-\d{2})-K-US$/)!
+    const strikeNow = m[1]!
+    const dateIsoNow = `2026-${m[2]!}`
+    expect(current).toMatchObject({
+      kalshiTicker: `KXBTCD-${current.kalshiTicker.match(/^KXBTCD-(.+)-T/)![1]}-T${(Math.round(Number(strikeNow) * 100) - 1) / 100}`,
+      polymarketUsSlug: `cpc-btc-above-day-${dateIsoNow}-${strikeNow}`,
+      polymarketUsEventSlug: `btc-above-day-${dateIsoNow}`,
+      closeTime: `${dateIsoNow}T22:00:00Z`,
       active: true,
     })
-    expect(above47kToday.resolutionAudit.auditor).toContain('audit-btc-ladder')
-    const rangeToday = btc.find((e) => e.eventKey === 'CRYPTO-BTC-RANGE-46750-12-23-K-US')!
-    expect(rangeToday.kalshiTicker).toBe('KXBTC-26DEC2317-B46875')
-    expect(rangeToday.polymarketUsSlug).toBe('cpc-btc-range-day-2026-12-23-46750')
+    expect(current.resolutionAudit.auditor).toContain('audit-btc-ladder')
+    const currentRange = btc.find((e) => e.eventKey.startsWith('CRYPTO-BTC-RANGE') && e.active)!
+    const rm = currentRange.eventKey.match(/^CRYPTO-BTC-RANGE-(\d+)-(\d{2}-\d{2})-K-US$/)!
+    expect(currentRange.kalshiTicker).toBe(
+      `KXBTC-${current.kalshiTicker.match(/^KXBTCD-(.+)-T/)![1]}-B${(Math.round(Number(rm[1]!) * 100) + 12500) / 100}`,
+    )
+    expect(currentRange.polymarketUsSlug).toBe(`cpc-btc-range-day-${dateIsoNow}-${rm[1]!}`)
 
     // Loaded a day ahead so the next window needs no rush. (Dec 21 has since settled and retired.)
     const settled = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-46750-12-21-K-US')!
@@ -234,9 +242,10 @@ describe('CURATED_US_PAIRS', () => {
     const dec21 = btc.filter((e) => e.eventKey.endsWith('-12-21-K-US'))
     expect(dec21).toHaveLength(39)
     expect(dec21.every((e) => e.resolutionAudit.auditedAt === '2026-12-21T17:52:45Z')).toBe(true)
-    const dec23 = btc.filter((e) => e.eventKey.endsWith('-12-23-K-US'))
-    expect(dec23).toHaveLength(37)
-    expect(dec23.every((e) => e.active)).toBe(true)
+    // The CURRENT daily ladder: fully active, self-updating (no pinned date).
+    const currentDay = btc.filter((e) => e.active && e.eventKey.startsWith('CRYPTO-BTC-'))
+    expect(currentDay.length).toBeGreaterThan(20)
+    expect(currentDay.every((e) => e.resolutionAudit.audited)).toBe(true)
   })
 })
 
