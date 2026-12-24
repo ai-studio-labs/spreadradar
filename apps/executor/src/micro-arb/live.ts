@@ -30,7 +30,10 @@ import type { MicroArbPlan } from './plan.js'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(HERE, '../../../..')
 
-export const MICRO_ARB_MAX_ATTEMPTS_PER_SESSION = 3
+// Hard per-session attempt cap. Raised 3 → 6 (operator 2026-12-23) when the daily window was
+// extended through the 6/7/8 PM ET hourly settlements — four settlement events per session now.
+// The $15 daily-loss breaker below remains the real blast-radius control, unchanged.
+export const MICRO_ARB_MAX_ATTEMPTS_PER_SESSION = 6
 export const MICRO_ARB_MAX_DAILY_LOSS_USD = 15
 
 export interface MicroArbLiveClients {

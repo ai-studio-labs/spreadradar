@@ -85,7 +85,12 @@ export class TraderStack extends Stack {
       logging: LogDrivers.awsLogs({ logGroup, streamPrefix: 'daily' }),
       environment: {
         TRADER_RUNS_BUCKET: runs.bucketName,
-        TRADER_MAX_ATTEMPTS: '3', // approved envelope (decision #4 caps at <=3 with the $15 daily loss breaker)
+        // Operator 2026-12-23: window extended through the 6/7/8 PM ET hourly BTC settlements
+        // (4 settlement events/session) — attempts 3 → 6, $15 daily-loss breaker UNCHANGED.
+        TRADER_MAX_ATTEMPTS: '6',
+        // 12:44 PM PT start + 16260s = 5:15 PM PT hard backstop; the runner self-stops at the
+        // last pair's close (8pm ET hourly = 5:00 PM PT) before this fires.
+        TRADER_DURATION_SEC: '16260',
         TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
       },
       secrets: {

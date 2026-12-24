@@ -32,6 +32,8 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 interface HarnessOptions {
   live?: boolean
   maxAttempts?: number
+  /** Pin the session clock (ms epoch). Defaults to one hour before the 12-23 daily close. */
+  startNowMs?: number
   liveState?: MicroArbSessionState
   execute?: MicroArbSessionDeps['execute']
   afterAttempt?: MicroArbSessionDeps['afterAttempt']
@@ -41,7 +43,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}) {
   const { live = false, maxAttempts = 1, ...deps } = options
-  let now = Date.parse('2026-12-23T21:00:00.000Z')
+  let now = options.startNowMs ?? Date.parse('2026-12-23T21:00:00.000Z')
   const lines: string[] = []
   const errors: string[] = []
   const logs: Array<Record<string, unknown>> = []
@@ -430,9 +432,9 @@ describe('createMicroArbSession — live gating', () => {
         ...base,
         liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
         execute: async () => ({ outcome: 'rejected', reason: 'x' }),
-        config: { ...base.config, maxAttempts: 4 },
+        config: { ...base.config, maxAttempts: 7 },
       }),
-    ).toThrow(/maxAttempts must be an integer in 1\.\.3/)
+    ).toThrow(/maxAttempts must be an integer in 1\.\.6/)
     expect(() => createMicroArbSession({ ...base, pairs: [] })).toThrow(/at least one pair/)
   })
 })
@@ -547,5 +549,28 @@ describe('hands-off arming', () => {
 
   it("does not carry to the next day, so a go left in a launcher can't arm tomorrow", () => {
     expect(isHandsOffLiveConfirmation(handsOffLivePhrase(5, now), 5, new Date(2026, 11, 22, 12, 0, 0))).toBe(false)
+  })
+})
+
+describe('mid-session pair expiry (extended window)', () => {
+  it('never evaluates a pair at or past its closesAt — an expired hourly/daily book cannot ticket', () => {
+    // One second after the 12-23 daily ladder close: books still stream (venues delist lazily),
+    // but the pair is expired and must produce zero tickets in shadow mode.
+    const h = harness({ startNowMs: Date.parse('2026-12-23T22:00:01.000Z') })
+    h.kalshi(pairA, 0.5, 0.51)
+    h.pmUs(pairA, 0.42, 0.44)
+    h.session.clearKalshiBooks()
+    h.kalshi(pairA, 0.5, 0.51)
+    expect(h.session.stats().tickets).toBe(0)
+    expect(h.lines.filter((l) => l.includes('SHADOW ARB'))).toHaveLength(0)
+  })
+
+  it('still evaluates a live pair when the clock is before its close', () => {
+    const h = harness({ startNowMs: Date.parse('2026-12-23T21:59:59.000Z') })
+    h.kalshi(pairA, 0.8, 0.81)
+    h.pmUs(pairA, 0.85, 0.88)
+    h.session.clearKalshiBooks()
+    h.kalshi(pairA, 0.8, 0.81)
+    expect(h.session.stats().tickets).toBeGreaterThan(0)
   })
 })

@@ -251,3 +251,58 @@ describe('isLiveGameWindow', () => {
     expect(isLiveGameWindow(game, new Date('2026-12-15T05:15:01Z'))).toBe(false)
   })
 })
+
+describe('buildBtcHourlyUsPairs', () => {
+  it('builds ABOVE-only hourly pairs with UTC slug rollover and per-ladder self-retiry', async () => {
+    const { buildBtcHourlyUsPairs } = await import('../src/matching.js')
+    const spec = {
+      dateIso: '2026-12-24',
+      kalshiEventSuffix: '26DEC2418', // 6 PM EST
+      pmUsEventSlug: 'btc-above-hr-2026-12-24-2300z',
+      closeTime: '2026-12-24T23:00:00Z',
+      hourLabel: '6:00 PM ET',
+      dateLabel: 'Dec 24, 2026',
+      auditedAt: '2026-12-23T04:00:00Z',
+      auditor: 'executor-session',
+      aboveStrikes: [47000, 47100],
+    }
+    const pairs = buildBtcHourlyUsPairs(spec)
+    expect(pairs).toHaveLength(2)
+    const p = pairs[0]
+    expect(p.eventKey).toBe('CRYPTO-BTC-ABOVE-HR18-47000-12-24-K-US')
+    expect(p.kalshiTicker).toBe('KXBTCD-26DEC2418-T46999.99')
+    expect(p.polymarketUsSlug).toBe('cpc-btc-above-hr-2026-12-24-2300z-47000')
+    expect(p.polymarketUsEventSlug).toBe('btc-above-hr-2026-12-24-2300z')
+    expect(p.expiresAt).toBe('2026-12-24T23:00:00Z')
+    expect(p.closeTime).toBe('2026-12-24T23:00:00Z')
+    expect(p.active).toBe(true)
+    expect(p.resolutionAudit.audited).toBe(true)
+    // Every hourly eventKey must still match the ladder-date selection rule in session.ts
+    // (startsWith CRYPTO-BTC-, endsWith -MM-DD-K-US) so --ladder picks it up.
+    expect(p.eventKey.startsWith('CRYPTO-BTC-')).toBe(true)
+    expect(p.eventKey.endsWith('-12-24-K-US')).toBe(true)
+    // 7pm EST rolls the UTC date forward (00:00Z on the 25th).
+    const seven = buildBtcHourlyUsPairs({ ...spec, kalshiEventSuffix: '26DEC2419', pmUsEventSlug: 'btc-above-hr-2026-12-25-0000z', closeTime: '2026-12-25T00:00:00Z', hourLabel: '7:00 PM ET', aboveStrikes: [47000] })[0]
+    expect(seven.eventKey).toBe('CRYPTO-BTC-ABOVE-HR19-47000-12-24-K-US')
+    expect(seven.kalshiTicker).toBe('KXBTCD-26DEC2419-T46999.99')
+  })
+
+  it('marks retired ladders inactive with a retire reason', async () => {
+    const { buildBtcHourlyUsPairs } = await import('../src/matching.js')
+    const pairs = buildBtcHourlyUsPairs({
+      dateIso: '2026-12-23',
+      kalshiEventSuffix: '26DEC2322',
+      pmUsEventSlug: 'btc-above-hr-2026-12-24-0300z',
+      closeTime: '2026-12-24T03:00:00Z',
+      hourLabel: '10:00 PM ET',
+      dateLabel: 'Dec 23, 2026',
+      auditedAt: '2026-12-23T04:00:00Z',
+      auditor: 'executor-session',
+      aboveStrikes: [46900],
+      active: false,
+      retireReason: 'settled',
+    })
+    expect(pairs[0].active).toBe(false)
+    expect(pairs[0].notes).toContain('RETIRED: settled')
+  })
+})

@@ -457,7 +457,10 @@ async function main(): Promise<void> {
     const stop = (): void => resolve()
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    const closesAt = Math.min(...entries.map((e) => Date.parse(microArbPairClosesAt(e))))
+    // Stop when EVERY watched pair has closed — the extended window watches the daily ladder plus
+    // the 6/7/8 PM ET hourlies, and the session must outlive the earliest settlement (Math.min
+    // here would end the run at the 5pm ET daily close, one hour before the first hourly).
+    const closesAt = Math.max(...entries.map((e) => Date.parse(microArbPairClosesAt(e))))
     const timer = setInterval(() => {
       if (killed()) {
         console.log('\nKill switch tripped — stopping.')

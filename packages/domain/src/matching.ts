@@ -1637,6 +1637,81 @@ export function buildBtcDailyUsPairs(spec: BtcDailyLadderSpec): CuratedUsPairEnt
   return [...above, ...ranges]
 }
 
+const PM_US_BTC_HOURLY_AUDIT_NOTES =
+  'Settlement rules read verbatim on BOTH venues (2026-12-23, against the settled 10pm ET hourly pair): identical index ' +
+  '(CF Benchmarks Bitcoin Real-Time Index, BRTI), identical window (60 BRTI prices collected in the last minute before the ' +
+  'hour), identical statistic (simple average, rounded to nearest $0.01). Kalshi KXBTCD-26DEC2322-T36599.99 rules_primary: ' +
+  '"If the simple average of the sixty seconds of CF Benchmarks\' Bitcoin Real-Time Index (BRTI) before 10 PM EST is above ' +
+  '36599.99 at 10 PM EST on Dec 23, 2026, then the market resolves to Yes." PM US cpc-btc-above-hr-2026-12-24-0300z-46900 ' +
+  'description: "in the last minute before 10:00PM ET ... 60 BRTI prices are collected. The official and final value is the ' +
+  'simple average ... rounded to the nearest 2 decimal places. The market settles to Yes if the settlement value is greater ' +
+  'than or equal to $46,900. A settlement value exactly equal to $46,900 settles to Yes." Above-strike boundary carries the ' +
+  'daily-ladder equivalence: Kalshi "above X−0.01" ⟺ PM US "at or above $X (exactly equal settles Yes)". PM US hourly ' +
+  'strikes step $100 (cpc-btc-above-hr-{utcDate}-{HHMM}z-{strike}); Kalshi carries the same band as custom strikes. ' +
+  'Kalshi hourly events trade on exchange_index 2 (KXBTCD series — verified on the live payload). PM US fees: api_standard ' +
+  '(Θ=0.0695 charged at match; verified by live order 2026-12-20 — promo rebate is credit-later).'
+
+interface BtcHourlyLadderSpec {
+  /** ISO date of the EST settlement day, e.g. '2026-12-24' (all three hourlies share it). */
+  dateIso: string
+  /** Kalshi event suffix — EST hour embedded, e.g. '26DEC2418' = Dec 24, 6 PM EST. */
+  kalshiEventSuffix: string
+  /** PM US event slug, e.g. 'btc-above-hr-2026-12-24-2300z' (UTC date/time of the settlement hour). */
+  pmUsEventSlug: string
+  /** UTC settlement instant, e.g. '2026-12-24T23:00:00Z' (EST hour + 5, date rollover applied by the caller). */
+  closeTime: string
+  /** Hour label for human text, e.g. '6:00 PM ET'. */
+  hourLabel: string
+  /** Human date label, e.g. 'Dec 24, 2026'. */
+  dateLabel: string
+  auditedAt: string
+  /** Agent that read both venues' rules live; recorded on every generated audit. */
+  auditor: string
+  /** ABOVE strikes only (v1): hourly range pairs stay unaudited until the range wording is verified per-event. */
+  aboveStrikes: number[]
+  active?: boolean
+  retireReason?: string
+}
+
+/**
+ * Builds verbatim-audited Kalshi × PM US hourly BTC ladder pairs (ABOVE only) for one hourly
+ * settlement. Hourly events settle at 6/7/8 PM ET against the same BRTI 60-tick average as the
+ * daily ladder; each ladder self-retires at its own settlement instant, so a session can watch
+ * the daily + all three hourlies in one extended window.
+ */
+export function buildBtcHourlyUsPairs(spec: BtcHourlyLadderSpec): CuratedUsPairEntry[] {
+  const shortDate = spec.dateIso.slice(5) // '12-24'
+  const estHour = Number(spec.kalshiEventSuffix.slice(7)) // '26DEC2418' → 18
+  const active = spec.active ?? true
+  const retireNote = active ? '' : ` RETIRED: ${spec.retireReason ?? 'settled'}.`
+  return spec.aboveStrikes.map((strike): CuratedUsPairEntry => {
+    const kTicker = `KXBTCD-${spec.kalshiEventSuffix}-T${(Math.round(strike * 100) - 1) / 100}`
+    const pSlug = `cpc-${spec.pmUsEventSlug}-${strike}`
+    return {
+      legVenue: 'kalshi',
+      kalshiSide: 'YES',
+      polymarketUsLeague: 'crypto',
+      polymarketUsYesLabel: 'Yes',
+      eventKey: `CRYPTO-BTC-ABOVE-HR${estHour}-${strike}-${shortDate}-K-US`,
+      kalshiTicker: kTicker,
+      polymarketUsSlug: pSlug,
+      polymarketUsEventSlug: spec.pmUsEventSlug,
+      closeTime: spec.closeTime,
+      // Self-retiring at the hourly settlement — the session must never trade a settled hourly book.
+      expiresAt: spec.closeTime,
+      active,
+      resolutionSource: `CF Benchmarks BRTI 60s simple average before ${spec.hourLabel} on ${spec.dateLabel} (>= $${strike.toLocaleString('en-US')})`,
+      resolutionAudit: {
+        audited: true,
+        auditor: spec.auditor,
+        auditedAt: spec.auditedAt,
+        notes: `${PM_US_BTC_HOURLY_AUDIT_NOTES} Kalshi ${kTicker} ("above ${strike - 0.01}") ⟺ PM US ${pSlug} ("at or above $${strike.toLocaleString('en-US')}"), ${spec.hourLabel} settlement.`,
+      },
+      notes: `Non-sports hourly BTC ${spec.hourLabel} >=$${strike.toLocaleString('en-US')} pair (settles ${spec.closeTime}).${retireNote}`,
+    }
+  })
+}
+
 export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
   {
     eventKey: 'NFL-PIT-JAC-2026-12-14-K-US',

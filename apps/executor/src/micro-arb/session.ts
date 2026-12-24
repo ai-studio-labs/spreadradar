@@ -351,6 +351,10 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
 
   const evaluate = (w: PairWatch, trigger: Trigger, recvTs: string): void => {
     if (stopped || stopRequested || isKilled() || !feedsUp() || !w.kalshiTop || !w.pmQuote) return
+    // Mid-session expiry: an hourly ladder that has settled (or the daily at 5pm ET) must never be
+    // evaluated again inside an extended window — the venues may still stream stale books until
+    // delisting catches up. Selection-time checks in selectSessionPairs cover the start of the run.
+    if (nowMs() >= Date.parse(microArbPairClosesAt(w.entry))) return
     const pmQuote = w.pmQuote
     if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
     w.updates += 1
