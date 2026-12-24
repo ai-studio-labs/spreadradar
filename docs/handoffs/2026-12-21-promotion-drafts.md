@@ -53,6 +53,8 @@ We fixed it the same day: a just-placed order's reads now retry inside the exist
 
 ## Story 1 (2026-12-21, now secondary context): "We armed a real-money arbitrage bot for 67 minutes. It traded nothing — on purpose."
 
+> ✅ **PUBLISHED 2026-12-23 ~7:00 PM PT by the executor session** (SEO/content-cadence pass on the operator's "what can you do in the meantime — seo?") — note live at `https://ailabs.it.com/notes/armed-67-minutes-zero-trades.html` (index card added, sitemap entry, two-way cross-link with Story 0); X thread posted from @ailabsitx, ids `2135926400603590737` → `2135926431163314548`. **Calder: do NOT repost Story 1** — reference/link it.
+
 **Angle:** everyone publishing arb content shows backtests or cherry-picked wins. We publish a live, armed, real-money session where the correct outcome was *no trade* — and the receipts to prove why.
 
 ### Note draft (for ailabs.it.com/notes/)
@@ -146,4 +148,5 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
   2. **Mirror.xyz** — wallet-based (fresh wallet = pseudonymous by design); crypto-native audience, ideal for the BTC-ladder/fee-honesty content. Cross-post notes articles.
   3. **Substack on `calder@ailabs.it.com`** — email login, fits a receipts-weekly cadence if wanted (long game, optional).
 - Show HN **UNBLOCKED 2026-12-23** (account age passed the gate — Dec 9 + Dec 11 submissions went live; see Story 3 package above for title/first-comment/timing; comments still ghost) — but both prior submissions scored 1 (dead-hours timing); X + notes-site cadence stay primary.
+- **Reach study (executor session, 2026-12-23, from public_metrics on every account tweet):** raw bot scanner alerts sit at 0–3 impressions. The only two outliers — Dec 16 (1,273👁, NBA sports alert, quote_count 1) and Dec 13 (1,229👁, the "Polymarket isn't fee-free anymore" educational thread, quote+reply) — share a shape: **educational/contrarian hooks and sports keywords reach ~600× further than raw alerts, and both outliers were quoted by another account**. Calder: lead with educational angles; raw alerts are receipt furniture, not reach content.
 - macro-scorecard.json is 404 — fix in the macro lane so a promoted link never 404s.
