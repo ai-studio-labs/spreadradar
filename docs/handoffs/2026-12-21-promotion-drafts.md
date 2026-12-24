@@ -99,6 +99,35 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ---
 
+## Story 3 (Show HN package — drafted 2026-12-23, pending operator timing decision)
+
+**Account state (verified 2026-12-23 via HN API):** `danaszova` — karma 1, created ~2026-12-04. **The submission gate has LIFTED** (two stories went live: Dec 9 + Dec 11); **comments still ghost to [dead]** (4/4 dead). Both prior stories flatlined at score 1 — posted 9:37 PM ET and 10:28 PM ET (dead hours), no first-comment traction. Lesson: timing + immediate author comment are the levers we control.
+
+**Mechanics:** HN has no posting API — a human logs in and submits. Executor session prepares; operator (or Calder's browser) posts. If the author's first comment ghosts, email hn@ycombinator.com (mod contact never made yet from this account).
+
+**URL:** `https://github.com/ai-studio-labs/spreadradar` (public, 200; old `danaszova/spreadradar` path 301-redirects to it).
+
+**Title options (≤80 chars):**
+- Current state: `Show HN: SpreadRadar – auto-trading arbitrage across Kalshi and Polymarket US` (77)
+- After first fill (stronger): `Show HN: SpreadRadar – the scanner found a real spread and traded it itself` (76)
+
+**First comment (post immediately after submitting):**
+
+> I built SpreadRadar to answer one question: do Kalshi and Polymarket US — two CFTC-regulated exchanges trading the same events — actually diverge enough to arbitrage, and can a small bot do it with real money, automatically, with every step receipt-backed?
+>
+> Where it stands:
+> - The scanner watches every strike of the daily BTC ladder on both venues (~1M order-book updates per session) and alerts only on spreads that survive the fees the venues actually charge at match (we proved with a real test order that PM US collects the standard rate, not the advertised promo — that's one of our public receipts).
+> - The trader is a scheduled Fargate task that arms itself daily, fires simultaneous IOC orders when a spread survives the gates (depth, worst-case net, freshness), and receipts everything to an append-only ledger mirrored to S3.
+> - Two live attempts so far, order IDs in the receipts. Neither filled — the gaps last milliseconds — but each surfaced a real bug fixed same-day: a PM US read-after-write 404 that killed the session, and Kalshi's new exchange-index balance sharding that rejected our order (we now preflight the exact shard, not the account total).
+> - Both $10 accounts reconcile to the cent after every session. Non-sports only, $5 clips, hard daily-loss caps, automatic unwind of a stranded leg.
+> - Honest state: zero fills. A fill is the whole game now; the window arms daily at 12:44 PM PT.
+>
+> Repo has the scanner, the executor, the reconciliation scripts, and the receipt format. Happy to dig into the execution mechanics.
+
+**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. Avoid the holiday trough (Dec 24–25). **Recommended: fire the morning after the first live fill** (receipts make the story undeniable), else Monday 2026-12-29 7–9 AM PT with the current-state draft. Operator makes the call.
+
+---
+
 ## Publishing checklist (Calder)
 
 - [ ] **Story 0 first** — convert to the notes HTML template (monospace dark theme, JSON-LD Article schema, sitemap entry) — mirror subsecond-arbitrage-nba-order-books.html; post the X thread as ONE thread from @ailabsitx
@@ -116,5 +145,5 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
   1. **dev.to / Hashnode** — GitHub login works with the `calderbuilds` account; markdown-native; the build-in-public + receipts-over-claims story fits perfectly. First choice.
   2. **Mirror.xyz** — wallet-based (fresh wallet = pseudonymous by design); crypto-native audience, ideal for the BTC-ladder/fee-honesty content. Cross-post notes articles.
   3. **Substack on `calder@ailabs.it.com`** — email login, fits a receipts-weekly cadence if wanted (long game, optional).
-- Show HN remains blocked (account too new); X + notes-site cadence stay primary.
+- Show HN **UNBLOCKED 2026-12-23** (account age passed the gate — Dec 9 + Dec 11 submissions went live; see Story 3 package above for title/first-comment/timing; comments still ghost) — but both prior submissions scored 1 (dead-hours timing); X + notes-site cadence stay primary.
 - macro-scorecard.json is 404 — fix in the macro lane so a promoted link never 404s.
