@@ -176,7 +176,7 @@ describe('CURATED_US_PAIRS', () => {
 
   it('builds exact Kalshi ↔ PM US BTC daily ladder identifiers and verbatim audits', () => {
     const btc = CURATED_US_PAIRS.filter((e) => e.eventKey.startsWith('CRYPTO-BTC-'))
-    expect(btc.length).toBe(182) // 9 Dec 19 + 12 Dec 20 + 39 Dec 21 + 39 Dec 22 + 37 Dec 23 + 46 Dec 24
+    expect(btc.length).toBe(203) // 9 Dec 19 + 12 Dec 20 + 39 Dec 21 + 39 Dec 22 + 37 Dec 23 + 46 Dec 24 daily + 21 Dec 24 4pm hourly
     const above47k = btc.find((e) => e.eventKey === 'CRYPTO-BTC-ABOVE-47000-12-19-K-US')!
     expect(above47k).toMatchObject({
       kalshiTicker: 'KXBTCD-26DEC1917-T46999.99',

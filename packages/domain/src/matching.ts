@@ -2182,6 +2182,23 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     aboveStrikes: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750, 51000, 51250],
     rangeStarts: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750],
   }),
+  ...buildBtcHourlyUsPairs({
+    dateIso: '2026-12-24',
+    kalshiEventSuffix: '26DEC2416', // 4 PM ET — settles 21:00Z, inside the 12:44 PM PT window
+    pmUsEventSlug: 'btc-above-hr-2026-12-24-2100z',
+    closeTime: '2026-12-24T21:00:00Z',
+    hourLabel: '4:00 PM ET',
+    dateLabel: 'Dec 24, 2026',
+    auditedAt: '2026-12-24T20:26:00Z',
+    auditor:
+      'executor-session (scripts/audit-btc-hourly-ladder.ts run 2026-12-24 12:26 PM PT; PASS 21/21, band 47,300-49,300). ' +
+      'The 6/7/8 PM ET Kalshi events (2418/19/20) listed ~12:15 PT but their markets were still status initialized / ' +
+      'PM US closed at audit time — excluded; PM US never listed the 7/8 PM events by window open.',
+    aboveStrikes: [
+      47300, 47400, 47500, 47600, 47700, 47800, 47900, 48000, 48100, 48200, 48300, 48400, 48500, 48600, 48700, 48800,
+      48900, 49000, 49100, 49200, 49300,
+    ],
+  }),
 ]
 
 /**

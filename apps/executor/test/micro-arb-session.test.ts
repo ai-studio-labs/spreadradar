@@ -472,14 +472,16 @@ describe('complementPreviewOrder', () => {
 })
 
 describe('selectSessionPairs', () => {
-  const beforeSettlement = new Date(LADDER_CLOSE_MS - 3_600_000)
+  // Before EVERY picked pair's close: the active ladder set can include an hourly whose close
+  // precedes the daily's, so "1h before the daily" can already be past an hourly close.
+  const beforeSettlement = new Date(LADDER_CLOSE_MS - 3 * 3_600_000)
 
   it('picks every active strike of the ladder that settles on the given day', () => {
     const picked = selectSessionPairs({ ladderDate: LADDER_DATE }, { live: true, now: beforeSettlement })
     const expected = CURATED_US_PAIRS.filter((e) => e.active && e.eventKey.endsWith(`-${LADDER_MM_DD}-K-US`))
     expect(picked).toHaveLength(expected.length)
     expect(new Set(picked.map((e) => e.eventKey)).size).toBe(expected.length)
-    const keyRe = new RegExp(`^CRYPTO-BTC-(ABOVE|RANGE)-\\d+-${LADDER_MM_DD}-K-US$`)
+    const keyRe = new RegExp(`^CRYPTO-BTC-(ABOVE|RANGE)(-HR\\d+)?-\\d+-${LADDER_MM_DD}-K-US$`)
     for (const entry of picked) {
       expect(entry.eventKey).toMatch(keyRe)
       expect(entry.active).toBe(true)
