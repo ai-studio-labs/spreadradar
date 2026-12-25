@@ -24,6 +24,8 @@ export { detectGrindIntent } from './grind.js'
 export type { GrindOptions, TradeIntent } from './grind.js'
 export {
   assertArbitrable,
+  buildBtcDailyUsPairs,
+  buildBtcHourlyUsPairs,
   CURATED_PAIRS,
   CURATED_US_PAIRS,
   isLiveGameWindow,
@@ -39,6 +41,8 @@ export {
   scoreCandidates,
 } from './matching.js'
 export type {
+  BtcDailyLadderSpec,
+  BtcHourlyLadderSpec,
   CandidateMeta,
   CuratedPairEntry,
   CuratedUsPairEntry,

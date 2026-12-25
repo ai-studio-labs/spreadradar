@@ -34,6 +34,7 @@ import {
   type MicroArbSession,
   type MicroArbSessionStats,
 } from './session.js'
+import { loadAutoLadderFile } from './ladder-build.js'
 
 /**
  * Dual-WebSocket micro-arb runner (Kalshi × Polymarket US), one process for one or many pairs.
@@ -175,7 +176,26 @@ async function main(): Promise<void> {
     return
   }
 
-  const entries = selectSessionPairs(
+  // Pair source (v0.88): when the cloud entrypoint armed an auto-ladder (the static tripwire
+  // failed, or it topped up lazily-listed hourlies), that fresh, pre-validated file wins. Every
+  // entry re-passes the full live gating (non-sports, not-closed, YES-side Kalshi) inside
+  // loadAutoLadderFile; a stale/broken file falls back to the curated selection below.
+  let entries: CuratedUsPairEntry[] | undefined
+  let autoLadderNote: string | undefined
+  const autoFile = process.env.ARB_AUTO_LADDER_FILE
+  if (autoFile) {
+    try {
+      const loaded = await loadAutoLadderFile(autoFile, { live: args.live })
+      entries = loaded.entries
+      autoLadderNote = `${loaded.entries.length} pair(s), ${loaded.tripwire}, built ${loaded.builtAt}`
+    } catch (err) {
+      console.error(
+        `AUTO-LADDER: ${autoFile} unusable (${err instanceof Error ? err.message : String(err)}) — ` +
+          'falling back to curated ladder selection.',
+      )
+    }
+  }
+  entries ??= selectSessionPairs(
     { eventKeys: args.eventKeys, ladderDate: args.ladderDate },
     { live: args.live, now: new Date() },
   )
@@ -408,6 +428,7 @@ async function main(): Promise<void> {
   })
 
   const scope = `${entries.length} pair(s): ${describePairs(entries)}`
+  if (autoLadderNote) console.log(`AUTO-LADDER: running on ${autoLadderNote}`)
   console.log(
     args.live
       ? `Micro-arb LIVE mode (ARMED${armedHow ? ` ${armedHow}` : ''}: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
@@ -420,7 +441,7 @@ async function main(): Promise<void> {
           `Logging to ${logFile}\n` +
           `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
   )
-  record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID(), armed: armedHow })
+  record({ kind: 'start', eventKeys: entries.map((e) => e.eventKey), args, sessionId: randomUUID(), armed: armedHow, autoLadder: autoLadderNote })
 
   await refreshPreflight()
   kalshiFeed.start()

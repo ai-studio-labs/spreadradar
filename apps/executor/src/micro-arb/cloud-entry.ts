@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
 import { localDateIso, selectSessionPairs } from './session.js'
+import { autoBuildWindowLadder, mergeAutoLadderEntries } from './ladder-build.js'
 
 /**
  * Cloud entrypoint for the scheduled Fargate trader (TraderStack — infra/src/trader-stack.ts).
@@ -12,13 +13,20 @@ import { localDateIso, selectSessionPairs } from './session.js'
  * EventBridge Scheduler starts this container daily at 12:44 PM America/Los_Angeles. This wrapper:
  *   1. Tripwire: today's BTC ladder must be loaded and active (`selectSessionPairs` live:true
  *      throws on missing/retired/sports) and clear a minimum-strike count — a day-ahead ladder that
- *      was never loaded retires the run instead of trading a stale or empty book set.
+ *      was never loaded retires the run instead of trading a stale or empty book set. Since v0.88
+ *      a failed (or hourlies-only) tripwire falls forward to the auto-ladder builder
+ *      (ladder-build.ts): the same verbatim audit templates as the manual morning ritual, run
+ *      against both venues minutes before trading. The run still retires when NEITHER the curated
+ *      ladder nor a fresh auto-audit can arm it — automation widens where pairs come from, never
+ *      whether they were audited.
  *   2. Spawns the micro-arb runner. Live mode carries the standing-approval env
  *      (`ARB_CLOUD_SCHEDULED=true`, operator decision 2026-12-21 #4 — the schedule itself is the
- *      daily go for the BTC window only); shadow mode (`--shadow`) sends no live switches.
+ *      daily go for the BTC window only); shadow mode (`--shadow`) sends no live switches. When an
+ *      auto-ladder file was written, its path goes to the runner in `ARB_AUTO_LADDER_FILE`.
  *   3. Forwards SIGTERM (Fargate stop-task / kill switch) to the runner, which stops gracefully.
- *   4. On exit, mirrors the live ledger + session jsonl to the TRADER_RUNS_BUCKET so receipts
- *      survive the container: s3://<bucket>/runs/<ladderDate>/<startEpochMs>/.
+ *   4. On exit, mirrors the live ledger + session jsonl + auto-ladder receipt to the
+ *      TRADER_RUNS_BUCKET so receipts survive the container:
+ *      s3://<bucket>/runs/<ladderDate>/<startEpochMs>/.
  *
  * The container sets TZ=America/Los_Angeles, so "today" here is always PT like the local launcher.
  *
@@ -109,8 +117,10 @@ export async function planUploads(
   for (const name of names) {
     const matches =
       mode === 'live'
-        ? name === 'micro-arb-live-ledger.jsonl' || /^micro-arb-live-.*\.jsonl$/.test(name)
-        : /^micro-arb-shadow-.*\.jsonl$/.test(name)
+        ? name === 'micro-arb-live-ledger.jsonl' ||
+          /^micro-arb-live-.*\.jsonl$/.test(name) ||
+          /^auto-ladder-.*\.json$/.test(name)
+        : /^micro-arb-shadow-.*\.jsonl$/.test(name) || /^auto-ladder-.*\.json$/.test(name)
     if (!matches) continue
     const { mtimeMs } = await statFile(path.join(logDir, name))
     if (mtimeMs < sinceMs) continue
@@ -139,12 +149,69 @@ async function main(): Promise<void> {
     maxAttempts: Number(process.env.TRADER_MAX_ATTEMPTS ?? 1),
   }
 
-  // Tripwire before any credential is touched: a ladder that isn't loaded means a same-day
-  // ops miss (the audit ritual didn't run), and the correct outcome is no session at all.
-  const strikes = assertLadderLoaded(cfg.ladderDate)
-  console.log(`CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate}, ${strikes} strike(s) tripwire-passed.`)
+  // Tripwire before any credential is touched. v0.88: a failed tripwire (or a passing daily with
+  // hourlies still unlisted) falls forward to the auto-ladder builder — the manual ritual's audit
+  // templates run against both venues right now. The curated list stays primary; auto only adds
+  // what passes the same verbatim audit. The run still retires when neither can arm it.
+  let staticStrikes = 0
+  let tripwireErr: Error | undefined
+  try {
+    staticStrikes = assertLadderLoaded(cfg.ladderDate)
+  } catch (err) {
+    tripwireErr = err instanceof Error ? err : new Error(String(err))
+  }
+
+  const autoLadderEnabled = (process.env.TRADER_AUTO_LADDER ?? '1') !== '0'
+  let autoFile: string | undefined
+  if (autoLadderEnabled) {
+    try {
+      const built = await autoBuildWindowLadder({ log: (line) => console.log(`CLOUD ENTRY: auto-ladder ${line}`) })
+      if (built.ok) {
+        const staticEntries =
+          staticStrikes > 0
+            ? selectSessionPairs({ ladderDate: cfg.ladderDate }, { live: mode === 'live', now: new Date() })
+            : []
+        const merged = mergeAutoLadderEntries(staticEntries, built.entries)
+        await mkdir(LOG_DIR, { recursive: true })
+        const file = path.join(LOG_DIR, `auto-ladder-${cfg.ladderDate}.json`)
+        await writeFile(
+          file,
+          JSON.stringify(
+            {
+              builtAt: new Date().toISOString(),
+              tripwire: staticStrikes > 0 ? 'static-pass-plus-auto' : 'auto-built',
+              receipt: built.receipt,
+              entries: merged,
+            },
+            null,
+            2,
+          ),
+        )
+        autoFile = file
+        console.log(
+          `CLOUD ENTRY: auto-ladder armed ${merged.length} pair(s) ` +
+            `(${staticEntries.length} curated + ${merged.length - staticEntries.length} auto) → ${path.basename(file)}`,
+        )
+      } else {
+        console.log(`CLOUD ENTRY: auto-ladder build refused: ${built.reason ?? 'insufficient audited pairs'}`)
+      }
+    } catch (err) {
+      console.error(
+        `CLOUD ENTRY: auto-ladder threw (${err instanceof Error ? err.message : String(err)}) — falling back to the static tripwire`,
+      )
+    }
+  }
+  if (staticStrikes === 0 && !autoFile) throw tripwireErr ?? new Error('tripwire: no ladder and no auto-build')
+  console.log(
+    `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +
+      (staticStrikes > 0
+        ? `${staticStrikes} curated strike(s) tripwire-passed${autoFile ? ' + auto-ladder file (hourlies topped up)' : ''}`
+        : `static tripwire FAILED (${tripwireErr?.message}) — running on the auto-ladder file`) +
+      '.',
+  )
 
   const childEnv = { ...process.env }
+  if (autoFile) childEnv.ARB_AUTO_LADDER_FILE = autoFile
   if (mode === 'live') {
     // Standing approval (operator decision 2026-12-21 #4): the schedule IS the go, daily BTC
     // window only, with every other lock still enforced by the runner itself (caps, non-sports,

@@ -1,0 +1,609 @@
+import { readFile, stat } from 'node:fs/promises'
+import type { CuratedUsPairEntry } from '@spreadradar/domain'
+import { buildBtcDailyUsPairs, buildBtcHourlyUsPairs } from '@spreadradar/domain'
+import { localDateIso, selectSessionPairs } from './session.js'
+
+/**
+ * Auto-ladder builder (v0.88) — the automated form of the morning pair-loading ritual.
+ *
+ * Why this exists: the window's pair set used to come ONLY from the hand-curated
+ * CURATED_US_PAIRS list, refreshed each morning by an agent-run ritual. When that ritual
+ * slipped (2026-12-25: the 12:44 PM PT cloud run tripwired on an empty ladder and the whole
+ * window died in one second) the window was lost even though both venues were sitting there
+ * with fully-listed, perfectly auditable ladders. This module lets the cloud entrypoint build
+ * the window's pairs itself, minutes before trading, under the EXACT same doctrine as the
+ * manual ritual:
+ *
+ *   - expected settlement wording is built from the strike number ALONE and compared
+ *     verbatim against both venues' live API responses — the audit scripts' templates
+ *     (scripts/audit-btc-ladder.ts, scripts/audit-btc-hourly-ladder.ts) ported 1:1. A wording
+ *     drift or status mismatch is a dropped strike and a loud receipt line, never a trade;
+ *   - failing strikes are dropped and recorded (the manual ritual's "shrink the band until
+ *     PASS"), so a lazy edge strike can never sink an otherwise-good ladder;
+ *   - every built entry carries a substantive resolutionAudit naming this module as auditor,
+ *     and entries are shaped by the domain's own buildBtcDailyUsPairs/buildBtcHourlyUsPairs —
+ *     identical eventKey/ticker/slug conventions to the curated list;
+ *   - if too little passes the audit floor, the build is NOT ok and the cloud tripwire still
+ *     retires the run — automation widens WHERE pairs come from, never WHETHER they were
+ *     audited.
+ *
+ * Read-only against the venues: keyless GETs only, same endpoints as the audit scripts.
+ */
+
+const KALSHI_API = 'https://external-api.kalshi.com/trade-api/v2'
+const PM_US_GATEWAY = 'https://gateway.polymarket.us'
+const KRAKEN_TICKER_URL = 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD'
+
+/** Recorded on every built entry's resolutionAudit so receipts name the automated auditor. */
+export const AUTO_LADDER_AUDITOR =
+  'auto-ladder-builder (executor-session v0.88; verbatim templates ported 1:1 from scripts/audit-btc-ladder.ts + ' +
+  'scripts/audit-btc-hourly-ladder.ts; expected wording built from the strike alone; live keyless venue reads)'
+
+/** Same band shape as the manual ritual: daily ±$3k on the 250 grid; hourly ±$1k on the 100 grid
+ *  (the hourly band is the one that traded on 2026-12-24, 21 strikes — thin hourly books make
+ *  far strikes dead weight). Edges round UP so the band always spans slightly more than ±band. */
+export const DAILY_BAND_USD = 3000
+export const DAILY_GRID_USD = 250
+export const HOURLY_BAND_USD = 1000
+export const HOURLY_GRID_USD = 100
+
+/** EST settlement hours probed for the extended window (4 PM = the ladder that traded 2026-12-24;
+ *  6/7/8 PM = the rest of the approved window). */
+export const DEFAULT_HOURS = [16, 18, 19, 20] as const
+
+/** Floors: below this the run is not worth trading (cloud tripwire uses the same 25 default). */
+export const DEFAULT_MIN_ENTRIES = 25
+/** The daily ladder is the window's anchor — it must carry a real near-money core. */
+export const DEFAULT_MIN_DAILY_ABOVE = 10
+
+const HTTP_TIMEOUT_MS = 15_000
+
+function cents(n: number): string {
+  return String(Math.round(n * 100) / 100)
+}
+
+/** Round UP to the grid so the band includes the first strike at-or-beyond the edge. */
+function gridCeil(n: number, grid: number): number {
+  return Math.ceil(n / grid) * grid
+}
+
+export interface DailyNaming {
+  /** e.g. '26DEC2617' — the 17 = 5 PM EST settlement slot. */
+  kalshiSuffix: string
+  closeTime: string
+  dateLabel: string
+}
+
+export function dailyNaming(dateIso: string): DailyNaming {
+  const d = new Date(`${dateIso}T12:00:00Z`)
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
+  const day = d.getUTCDate()
+  const year = d.getUTCFullYear()
+  const yy = String(year).slice(2)
+  const mmm = mon.toUpperCase()
+  const dd = String(day).padStart(2, '0')
+  return {
+    kalshiSuffix: `${yy}${mmm}${dd}17`,
+    closeTime: `${dateIso}T22:00:00Z`,
+    dateLabel: `${mon} ${day}, ${year}`,
+  }
+}
+
+export interface HourlyNaming {
+  kalshiSuffix: string
+  closeTime: string
+  pmUsEventSlug: string
+  hourLabel: string
+  dateLabel: string
+  hour12: number
+  ampm: 'AM' | 'PM'
+}
+
+export function hourlyNaming(dateIso: string, hour: number): HourlyNaming {
+  const daily = dailyNaming(dateIso)
+  // EST is UTC-5 in December; the PM US slug embeds the UTC settlement instant, with date rollover.
+  const utcHour = hour + 5
+  const utcDate = new Date(`${dateIso}T12:00:00Z`)
+  utcDate.setUTCDate(utcDate.getUTCDate() + (utcHour >= 24 ? 1 : 0))
+  const closeTime = `${utcDate.toISOString().slice(0, 10)}T${String(utcHour % 24).padStart(2, '0')}:00:00Z`
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12
+  const ampm = hour < 12 ? ('AM' as const) : ('PM' as const)
+  return {
+    kalshiSuffix: `${daily.kalshiSuffix.slice(0, 7)}${String(hour).padStart(2, '0')}`,
+    closeTime,
+    pmUsEventSlug: `btc-above-hr-${closeTime.slice(0, 10)}-${String(utcHour % 24).padStart(2, '0')}00z`,
+    hourLabel: `${hour12}:00 ${ampm} EST`,
+    dateLabel: daily.dateLabel,
+    hour12,
+    ampm,
+  }
+}
+
+export function dailyBand(spot: number): { aboveStrikes: number[]; rangeStarts: number[] } {
+  const min = gridCeil(spot - DAILY_BAND_USD, DAILY_GRID_USD)
+  const max = gridCeil(spot + DAILY_BAND_USD, DAILY_GRID_USD)
+  const aboveStrikes: number[] = []
+  for (let s = min; s <= max; s += DAILY_GRID_USD) aboveStrikes.push(s)
+  const rangeStarts: number[] = []
+  for (let s = min; s <= max - DAILY_GRID_USD; s += DAILY_GRID_USD) rangeStarts.push(s)
+  return { aboveStrikes, rangeStarts }
+}
+
+export function hourlyBand(spot: number): number[] {
+  const min = gridCeil(spot - HOURLY_BAND_USD, HOURLY_GRID_USD)
+  const max = gridCeil(spot + HOURLY_BAND_USD, HOURLY_GRID_USD)
+  const strikes: number[] = []
+  for (let s = min; s <= max; s += HOURLY_GRID_USD) strikes.push(s)
+  return strikes
+}
+
+/** The venue reads a build needs. Injectable in tests; `liveLadderVenueFetch` is the real one. */
+export interface LadderVenueFetch {
+  spotUsd(): Promise<number>
+  /** The Kalshi market object, or null when the ticker 404s / the read fails. */
+  kalshiMarket(ticker: string): Promise<Record<string, unknown> | null>
+  /** Every market on a PM US event (empty when the event is unlisted or the gateway degrades). */
+  pmUsEventMarkets(eventSlug: string): Promise<Array<Record<string, unknown>>>
+}
+
+async function getJson(url: string): Promise<unknown> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })
+  if (!r.ok) throw new Error(`${r.status} for ${url}`)
+  return r.json()
+}
+
+/**
+ * The real keyless fetch. One instance carries a per-event PM US cache with the scripts' gentle
+ * retry (hammering the gateway per strike returns degraded empty shells) — so callers that want
+ * fresh answers across probe rounds build a NEW instance per round (hourlies activate lazily;
+ * a cached "not listed yet" must not survive into the next round).
+ */
+export function liveLadderVenueFetch(): LadderVenueFetch {
+  const pmCache = new Map<string, Promise<Array<Record<string, unknown>>>>()
+  return {
+    spotUsd: async () => {
+      const j = (await getJson(KRAKEN_TICKER_URL)) as {
+        result?: { XXBTZUSD?: { c?: [string, ...unknown[]] } }
+      }
+      const price = Number(j?.result?.XXBTZUSD?.c?.[0])
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error(`Kraken spot unreadable: ${JSON.stringify(j).slice(0, 160)}`)
+      }
+      return price
+    },
+    kalshiMarket: async (ticker) => {
+      try {
+        const j = (await getJson(`${KALSHI_API}/markets/${encodeURIComponent(ticker)}`)) as {
+          market?: Record<string, unknown>
+        }
+        return j.market ?? null
+      } catch {
+        return null
+      }
+    },
+    pmUsEventMarkets: (eventSlug) => {
+      let cached = pmCache.get(eventSlug)
+      if (!cached) {
+        cached = (async () => {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const j = (await getJson(`${PM_US_GATEWAY}/v1/events?slug=${encodeURIComponent(eventSlug)}`)) as {
+                events?: Array<{ markets?: Array<Record<string, unknown>> }>
+              }
+              const markets = j.events?.[0]?.markets ?? []
+              if (markets.length > 0) return markets
+            } catch {
+              // gateway hiccup — the scripts' backoff and retry
+            }
+            await new Promise((s) => setTimeout(s, 400 * (attempt + 1)))
+          }
+          return []
+        })()
+        pmCache.set(eventSlug, cached)
+      }
+      return cached
+    },
+  }
+}
+
+type VenueMarket = Record<string, unknown> | null
+
+function kalshiStatusFailure(tag: string, k: VenueMarket): string | null {
+  if (k && k.status !== 'active') {
+    return `${tag}: Kalshi status expected active | actual ${JSON.stringify(k.status)}`
+  }
+  return null
+}
+
+function closeTimeFailure(tag: string, k: VenueMarket, closeTime: string): string | null {
+  if (k && k.close_time !== closeTime) {
+    return `${tag}: Kalshi close_time expected ${closeTime} | actual ${JSON.stringify(k.close_time)}`
+  }
+  return null
+}
+
+function pmOutcomesFailure(tag: string, p: VenueMarket): string | null {
+  const outcomes = p?.outcomes
+  if (!(outcomes === '["Yes","No"]' || JSON.stringify(outcomes) === '["Yes","No"]')) {
+    return `${tag}: PM US outcomes expected ["Yes","No"] | actual ${JSON.stringify(outcomes)}`
+  }
+  return null
+}
+
+function pmOpenFailure(tag: string, p: VenueMarket): string | null {
+  if (!(p && p.active === true && p.closed === false)) {
+    return `${tag}: PM US expected active and not closed | actual ${JSON.stringify({ active: p?.active, closed: p?.closed })}`
+  }
+  return null
+}
+
+function pmTickFailure(tag: string, p: VenueMarket): string | null {
+  if (p && p.orderPriceMinTickSize !== 0.01) {
+    return `${tag}: PM US tick expected 0.01 | actual ${JSON.stringify(p.orderPriceMinTickSize)}`
+  }
+  return null
+}
+
+/**
+ * Verbatim port of audit-btc-ladder.ts checkAbove. Returns [] only when every check passes.
+ * `k`/`p` null (market missing) is itself the failure — never traded on a guess.
+ */
+export function checkDailyAbove(k: VenueMarket, p: VenueMarket, n: DailyNaming, dateIso: string, strike: number): string[] {
+  const tag = `ABOVE ${strike}`
+  if (!k) return [`${tag}: Kalshi market KXBTCD-${n.kalshiSuffix}-T${cents(strike - 0.01)} not found`]
+  if (!p) return [`${tag}: PM US market cpc-btc-above-day-${dateIso}-${strike} not found`]
+  const failures: string[] = []
+  for (const f of [kalshiStatusFailure(tag, k), closeTimeFailure(tag, k, n.closeTime)]) if (f) failures.push(f)
+  const kRules =
+    `If the simple average of the sixty seconds of CF Benchmarks' Bitcoin Real-Time Index (BRTI) ` +
+    `before 5 PM EST is above ${cents(strike - 0.01)} at 5 PM EST on ${n.dateLabel}, then the market resolves to Yes.`
+  if (k.rules_primary !== kRules) {
+    failures.push(`${tag}: Kalshi rules_primary expected "${kRules}" | actual ${JSON.stringify(k.rules_primary)}`)
+  }
+  if (!String(k.rules_secondary ?? '').includes('60 RTI prices')) {
+    failures.push(`${tag}: Kalshi rules_secondary mentions 60 RTI prices | actual ${JSON.stringify(String(k.rules_secondary ?? '').slice(0, 120))}`)
+  }
+  for (const f of [pmOutcomesFailure(tag, p), pmOpenFailure(tag, p)]) if (f) failures.push(f)
+  const desc = String(p.description ?? '')
+  if (!desc.includes(`at or above $${strike.toLocaleString('en-US')}`)) {
+    failures.push(`${tag}: PM US desc "at or above $${strike.toLocaleString('en-US')}" | actual ${desc.slice(0, 140)}`)
+  }
+  if (!desc.includes('60 BRTI prices')) failures.push(`${tag}: PM US desc mentions 60 BRTI prices | actual ${desc.slice(0, 140)}`)
+  if (!desc.includes('simple average')) failures.push(`${tag}: PM US desc mentions simple average | actual ${desc.slice(0, 140)}`)
+  for (const f of [pmTickFailure(tag, p)]) if (f) failures.push(f)
+  return failures
+}
+
+/**
+ * Verbatim port of audit-btc-ladder.ts checkRange. NOTE: the script's range audit is lighter than
+ * its above audit (no PM active/closed check, no BRTI wording checks) — ported as-is on purpose;
+ * the scripts are the audited source of truth and PASSed every loaded day.
+ */
+export function checkDailyRange(k: VenueMarket, p: VenueMarket, n: DailyNaming, dateIso: string, start: number): string[] {
+  const tag = `RANGE ${start}`
+  // Integer-cent math: 46000 + 249.99 drifts in floats; 4_600_000 + 24_999 does not.
+  const upper = String((Math.round(start * 100) + 24999) / 100)
+  const kTicker = `KXBTC-${n.kalshiSuffix}-B${cents((Math.round(start * 100) + 12500) / 100)}`
+  if (!k) return [`${tag}: Kalshi market ${kTicker} not found`]
+  if (!p) return [`${tag}: PM US market cpc-btc-range-day-${dateIso}-${start} not found`]
+  const failures: string[] = []
+  for (const f of [kalshiStatusFailure(tag, k), closeTimeFailure(tag, k, n.closeTime)]) if (f) failures.push(f)
+  const kRules =
+    `If the simple average of the sixty seconds of CF Benchmarks' Bitcoin Real-Time Index (BRTI) ` +
+    `before 5 PM EST is between ${start}-${upper} at 5 PM EST on ${n.dateLabel}, then the market resolves to Yes.`
+  if (k.rules_primary !== kRules) {
+    failures.push(`${tag}: Kalshi rules_primary expected "${kRules}" | actual ${JSON.stringify(k.rules_primary)}`)
+  }
+  for (const f of [pmOutcomesFailure(tag, p)]) if (f) failures.push(f)
+  const desc = String(p.description ?? '')
+  const upperComma = Number(upper).toLocaleString('en-US')
+  if (!desc.includes(`between $${start.toLocaleString('en-US')} and $${upperComma}, inclusive of both bounds`)) {
+    failures.push(
+      `${tag}: PM US desc range bounds $${start.toLocaleString('en-US')}–${upperComma} inclusive | actual ${desc.slice(0, 160)}`,
+    )
+  }
+  for (const f of [pmTickFailure(tag, p)]) if (f) failures.push(f)
+  return failures
+}
+
+/** Verbatim port of audit-btc-hourly-ladder.ts checkAbove (hourly settlement convention). */
+export function checkHourlyAbove(k: VenueMarket, p: VenueMarket, n: HourlyNaming, strike: number): string[] {
+  const tag = `ABOVE ${strike}`
+  if (!k) return [`${tag}: Kalshi market KXBTCD-${n.kalshiSuffix}-T${cents(strike - 0.01)} not found`]
+  if (!p) return [`${tag}: PM US market cpc-${n.pmUsEventSlug}-${strike} not found`]
+  const failures: string[] = []
+  for (const f of [kalshiStatusFailure(tag, k), closeTimeFailure(tag, k, n.closeTime)]) if (f) failures.push(f)
+  const kRules =
+    `If the simple average of the sixty seconds of CF Benchmarks' Bitcoin Real-Time Index (BRTI) ` +
+    `before ${n.hour12} ${n.ampm} EST is above ${cents(strike - 0.01)} at ${n.hour12} ${n.ampm} EST on ${n.dateLabel}, ` +
+    `then the market resolves to Yes.`
+  if (k.rules_primary !== kRules) {
+    failures.push(`${tag}: Kalshi rules_primary expected "${kRules}" | actual ${JSON.stringify(k.rules_primary)}`)
+  }
+  if (!String(k.rules_secondary ?? '').includes('60 RTI prices')) {
+    failures.push(`${tag}: Kalshi rules_secondary mentions 60 RTI prices | actual ${JSON.stringify(String(k.rules_secondary ?? '').slice(0, 120))}`)
+  }
+  for (const f of [pmOutcomesFailure(tag, p), pmOpenFailure(tag, p)]) if (f) failures.push(f)
+  const desc = String(p.description ?? '')
+  if (!desc.includes(`at or above $${strike.toLocaleString('en-US')}`)) {
+    failures.push(`${tag}: PM US desc "at or above $${strike.toLocaleString('en-US')}" | actual ${desc.slice(0, 140)}`)
+  }
+  if (!desc.includes('60 BRTI prices')) failures.push(`${tag}: PM US desc mentions 60 BRTI prices | actual ${desc.slice(0, 140)}`)
+  if (!desc.includes('simple average')) failures.push(`${tag}: PM US desc mentions simple average | actual ${desc.slice(0, 140)}`)
+  for (const f of [pmTickFailure(tag, p)]) if (f) failures.push(f)
+  return failures
+}
+
+export interface LadderBuildResult {
+  entries: CuratedUsPairEntry[]
+  /** Strikes where BOTH venues' markets existed (the audit scripts' "checked" semantics). */
+  checked: number
+  /** Per-strike failures — every dropped strike, with the reason. Empty = full PASS. */
+  failures: string[]
+  passedAboveStrikes: number[]
+  passedRangeStarts: number[]
+  closeTime: string
+}
+
+export async function buildDailyLadder(
+  dateIso: string,
+  spot: number,
+  fetch: LadderVenueFetch,
+  now: Date = new Date(),
+): Promise<LadderBuildResult> {
+  const n = dailyNaming(dateIso)
+  const band = dailyBand(spot)
+  const [pmAbove, pmRange] = await Promise.all([
+    fetch.pmUsEventMarkets(`btc-above-day-${dateIso}`),
+    fetch.pmUsEventMarkets(`btc-range-day-${dateIso}`),
+  ])
+  const passedAbove: number[] = []
+  const passedRange: number[] = []
+  const failures: string[] = []
+  let checked = 0
+  for (const strike of band.aboveStrikes) {
+    const k = await fetch.kalshiMarket(`KXBTCD-${n.kalshiSuffix}-T${cents(strike - 0.01)}`)
+    const p = (pmAbove.find((m) => m.slug === `cpc-btc-above-day-${dateIso}-${strike}`) as VenueMarket) ?? null
+    if (k && p) checked += 1
+    const f = checkDailyAbove(k, p, n, dateIso, strike)
+    if (f.length === 0) passedAbove.push(strike)
+    else failures.push(...f)
+  }
+  for (const start of band.rangeStarts) {
+    const kTicker = `KXBTC-${n.kalshiSuffix}-B${cents((Math.round(start * 100) + 12500) / 100)}`
+    const k = await fetch.kalshiMarket(kTicker)
+    const p = (pmRange.find((m) => m.slug === `cpc-btc-range-day-${dateIso}-${start}`) as VenueMarket) ?? null
+    if (k && p) checked += 1
+    const f = checkDailyRange(k, p, n, dateIso, start)
+    if (f.length === 0) passedRange.push(start)
+    else failures.push(...f)
+  }
+  if (passedAbove.length === 0 && passedRange.length === 0) {
+    return { entries: [], checked, failures, passedAboveStrikes: [], passedRangeStarts: [], closeTime: n.closeTime }
+  }
+  const entries = buildBtcDailyUsPairs({
+    dateIso,
+    kalshiEventSuffix: n.kalshiSuffix,
+    dateLabel: n.dateLabel,
+    closeTime: n.closeTime,
+    auditedAt: now.toISOString(),
+    auditor: AUTO_LADDER_AUDITOR,
+    aboveStrikes: passedAbove,
+    rangeStarts: passedRange,
+  })
+  return { entries, checked, failures, passedAboveStrikes: passedAbove, passedRangeStarts: passedRange, closeTime: n.closeTime }
+}
+
+export async function buildHourlyLadder(
+  dateIso: string,
+  hour: number,
+  spot: number,
+  fetch: LadderVenueFetch,
+  now: Date = new Date(),
+): Promise<LadderBuildResult> {
+  const n = hourlyNaming(dateIso, hour)
+  const pmMarkets = await fetch.pmUsEventMarkets(n.pmUsEventSlug)
+  const passed: number[] = []
+  const failures: string[] = []
+  let checked = 0
+  for (const strike of hourlyBand(spot)) {
+    const k = await fetch.kalshiMarket(`KXBTCD-${n.kalshiSuffix}-T${cents(strike - 0.01)}`)
+    const p = (pmMarkets.find((m) => m.slug === `cpc-${n.pmUsEventSlug}-${strike}`) as VenueMarket) ?? null
+    if (k && p) checked += 1
+    const f = checkHourlyAbove(k, p, n, strike)
+    if (f.length === 0) passed.push(strike)
+    else failures.push(...f)
+  }
+  if (passed.length === 0) {
+    return { entries: [], checked, failures, passedAboveStrikes: [], passedRangeStarts: [], closeTime: n.closeTime }
+  }
+  const entries = buildBtcHourlyUsPairs({
+    dateIso,
+    kalshiEventSuffix: n.kalshiSuffix,
+    pmUsEventSlug: n.pmUsEventSlug,
+    closeTime: n.closeTime,
+    hourLabel: n.hourLabel,
+    dateLabel: n.dateLabel,
+    auditedAt: now.toISOString(),
+    auditor: AUTO_LADDER_AUDITOR,
+    aboveStrikes: passed,
+  })
+  return { entries, checked, failures, passedAboveStrikes: passed, passedRangeStarts: [], closeTime: n.closeTime }
+}
+
+export interface LadderRoundReceipt {
+  round: number
+  kind: 'daily' | `hourly-${number}`
+  spotUsd: number
+  checked: number
+  armed: number
+  failures: string[]
+}
+
+export interface LadderBuildReceipt {
+  schemaVersion: 1
+  builtBy: 'auto-ladder-builder'
+  ladderDate: string
+  minEntries: number
+  minDailyAbove: number
+  rounds: LadderRoundReceipt[]
+  entries: string[]
+  ok: boolean
+  reason?: string
+}
+
+export interface AutoBuildResult {
+  ok: boolean
+  entries: CuratedUsPairEntry[]
+  receipt: LadderBuildReceipt
+  reason?: string
+}
+
+const DEFAULT_PROBE_ROUNDS = 3
+const DEFAULT_PROBE_INTERVAL_MS = 5 * 60_000
+
+/**
+ * Builds the full window ladder: daily anchor + the 4/6/7/8 PM ET hourlies. Hourly venues list
+ * lazily near the window, so the probe re-runs (a fresh live fetch per round — a cached "not
+ * listed yet" must not survive) until every hour is armed or the rounds run out. Worst-case added
+ * latency is (probeRounds-1) × probeIntervalMs — by design the window is 4.5h, so 10 minutes of
+ * probing is an acceptable price for never again losing a window to a missed morning ritual.
+ */
+export async function autoBuildWindowLadder(opts: {
+  now?: Date
+  ladderDate?: string
+  hours?: readonly number[]
+  probeRounds?: number
+  probeIntervalMs?: number
+  minEntries?: number
+  minDailyAbove?: number
+  /** Injected in tests; absent → a FRESH live fetch per round. */
+  fetch?: LadderVenueFetch
+  sleep?: (ms: number) => Promise<void>
+  log?: (line: string) => void
+} = {}): Promise<AutoBuildResult> {
+  const now = opts.now ?? new Date()
+  const ladderDate = opts.ladderDate ?? localDateIso(now)
+  const hours = opts.hours ?? DEFAULT_HOURS
+  const probeRounds = opts.probeRounds ?? DEFAULT_PROBE_ROUNDS
+  const probeIntervalMs = opts.probeIntervalMs ?? DEFAULT_PROBE_INTERVAL_MS
+  const minEntries = opts.minEntries ?? DEFAULT_MIN_ENTRIES
+  const minDailyAbove = opts.minDailyAbove ?? DEFAULT_MIN_DAILY_ABOVE
+  const log = opts.log ?? ((): void => {})
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  // When the caller injects one fetch it is reused across rounds (tests drive it); live runs get
+  // a fresh instance per round so PM "not listed yet" caches cannot go stale.
+  const fetchFor = (round: number): LadderVenueFetch => opts.fetch ?? liveLadderVenueFetch()
+
+  const receipt: LadderBuildReceipt = {
+    schemaVersion: 1,
+    builtBy: 'auto-ladder-builder',
+    ladderDate,
+    minEntries,
+    minDailyAbove,
+    rounds: [],
+    entries: [],
+    ok: false,
+  }
+  const fail = (reason: string): AutoBuildResult => {
+    receipt.reason = reason
+    return { ok: false, entries: [], receipt, reason }
+  }
+
+  let daily: LadderBuildResult | undefined
+  const hourlies = new Map<number, LadderBuildResult>()
+  for (let round = 0; round < probeRounds; round++) {
+    if (round > 0) await sleep(probeIntervalMs)
+    const fetch = fetchFor(round)
+    const spot = await fetch.spotUsd()
+    if (!daily || daily.passedAboveStrikes.length < minDailyAbove) {
+      daily = await buildDailyLadder(ladderDate, spot, fetch, now)
+      receipt.rounds.push({
+        round,
+        kind: 'daily',
+        spotUsd: spot,
+        checked: daily.checked,
+        armed: daily.entries.length,
+        failures: daily.failures,
+      })
+      log(
+        `round ${round}: daily ${daily.entries.length} pair(s) armed (${daily.passedAboveStrikes.length} above + ` +
+          `${daily.passedRangeStarts.length} range) at spot $${spot.toLocaleString('en-US')} — ${daily.failures.length} failure line(s)`,
+      )
+    }
+    for (const hour of hours) {
+      if (hourlies.has(hour)) continue
+      const h = await buildHourlyLadder(ladderDate, hour, spot, fetch, now)
+      receipt.rounds.push({ round, kind: `hourly-${hour}`, spotUsd: spot, checked: h.checked, armed: h.entries.length, failures: h.failures })
+      if (h.entries.length > 0) {
+        hourlies.set(hour, h)
+        log(`round ${round}: hourly ${hour}:00 ET armed ${h.entries.length} pair(s)`)
+      } else {
+        log(`round ${round}: hourly ${hour}:00 ET NOT armed — ${h.failures.length} failure line(s)`)
+      }
+    }
+    if (daily.passedAboveStrikes.length >= minDailyAbove && hours.every((h) => hourlies.has(h))) break
+  }
+
+  if (!daily) return fail('no probe round ran')
+  if (daily.passedAboveStrikes.length < minDailyAbove) {
+    return fail(`daily above-core ${daily.passedAboveStrikes.length} < floor ${minDailyAbove} — venues dark or wording drifted; refusing to trade`)
+  }
+  const entries = [...daily.entries, ...[...hourlies.values()].flatMap((h) => h.entries)]
+  if (entries.length < minEntries) {
+    return fail(`${entries.length} audited pair(s) < floor ${minEntries} — refusing to trade`)
+  }
+  receipt.entries = entries.map((e) => e.eventKey)
+  receipt.ok = true
+  log(`OK: ${entries.length} pair(s) armed (${daily.entries.length} daily + ${entries.length - daily.entries.length} hourly)`)
+  return { ok: true, entries, receipt }
+}
+
+/** Dedup merge for cloud-entry: static (hand-curated) entries win on eventKey collision. */
+export function mergeAutoLadderEntries(
+  staticEntries: CuratedUsPairEntry[],
+  autoEntries: CuratedUsPairEntry[],
+): CuratedUsPairEntry[] {
+  const seen = new Set(staticEntries.map((e) => e.eventKey))
+  return [...staticEntries, ...autoEntries.filter((e) => !seen.has(e.eventKey))]
+}
+
+/** Auto-built pair sets are only trustworthy minutes after the audit ran. */
+export const AUTO_LADDER_FILE_TTL_MS = 15 * 60_000
+
+/**
+ * Loads and re-validates an auto-ladder file for the runner. Freshness (mtime inside the TTL),
+ * JSON shape, and EVERY live gate (non-sports, not-closed, YES-side Kalshi) via selectSessionPairs
+ * against the file's own entries — a stale or degraded file throws and the caller falls back.
+ */
+export async function loadAutoLadderFile(
+  file: string,
+  opts: { live: boolean; now?: Date; statFile?: (p: string) => Promise<{ mtimeMs: number }>; read?: (p: string) => Promise<string> },
+): Promise<{ entries: CuratedUsPairEntry[]; builtAt: string; tripwire: string }> {
+  const now = opts.now ?? new Date()
+  const statFile = opts.statFile ?? ((p: string) => stat(p))
+  const read = opts.read ?? ((p: string) => readFile(p, 'utf8'))
+  const { mtimeMs } = await statFile(file)
+  if (now.getTime() - mtimeMs > AUTO_LADDER_FILE_TTL_MS) {
+    throw new Error(`auto-ladder file is stale (${Math.round((now.getTime() - mtimeMs) / 60_000)} min old)`)
+  }
+  const parsed = JSON.parse(await read(file)) as {
+    builtAt?: unknown
+    tripwire?: unknown
+    entries?: unknown
+  }
+  if (!Array.isArray(parsed.entries) || parsed.entries.length === 0) {
+    throw new Error('auto-ladder file has no entries')
+  }
+  for (const e of parsed.entries as Array<Record<string, unknown>>) {
+    if (typeof e?.eventKey !== 'string' || typeof e?.kalshiTicker !== 'string' || typeof e?.polymarketUsSlug !== 'string') {
+      throw new Error(`auto-ladder entry missing eventKey/kalshiTicker/polymarketUsSlug: ${JSON.stringify(e).slice(0, 120)}`)
+    }
+  }
+  const entries = parsed.entries as CuratedUsPairEntry[]
+  const validated = selectSessionPairs(
+    { eventKeys: entries.map((e) => e.eventKey) },
+    { live: opts.live, now, pairs: entries },
+  )
+  return { entries: validated, builtAt: String(parsed.builtAt ?? ''), tripwire: String(parsed.tripwire ?? 'auto-built') }
+}

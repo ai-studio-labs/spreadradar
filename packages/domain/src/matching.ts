@@ -1563,7 +1563,7 @@ const PM_US_BTC_AUDIT_NOTES =
   'Live fill 2026-12-20 showed PM US actually collecting the ' +
   'standard Θ=0.0695 at match — the micro-arb planner therefore prices api_standard, not this promo profile.'
 
-interface BtcDailyLadderSpec {
+export interface BtcDailyLadderSpec {
   /** ISO date, e.g. '2026-12-19'. */
   dateIso: string
   /** Kalshi 5pm EST event suffix, e.g. '26DEC1917'. */
@@ -1651,7 +1651,7 @@ const PM_US_BTC_HOURLY_AUDIT_NOTES =
   'Kalshi hourly events trade on exchange_index 2 (KXBTCD series — verified on the live payload). PM US fees: api_standard ' +
   '(Θ=0.0695 charged at match; verified by live order 2026-12-20 — promo rebate is credit-later).'
 
-interface BtcHourlyLadderSpec {
+export interface BtcHourlyLadderSpec {
   /** ISO date of the EST settlement day, e.g. '2026-12-24' (all three hourlies share it). */
   dateIso: string
   /** Kalshi event suffix — EST hour embedded, e.g. '26DEC2418' = Dec 24, 6 PM EST. */
