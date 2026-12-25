@@ -2181,6 +2181,9 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     // (PM US 48,250 at 0.59/0.60). Band = spot ±~3k on the 250 grid, like prior days.
     aboveStrikes: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750, 51000, 51250],
     rangeStarts: [45500, 45750, 46000, 46250, 46500, 46750, 47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750],
+    active: false,
+    retireReason:
+      'settled 2026-12-24 22:00Z; FIRST REAL FILLS day — the 4pm ET hourly did the trading, daily pairs expired mid-session as designed',
   }),
   ...buildBtcHourlyUsPairs({
     dateIso: '2026-12-24',
@@ -2197,6 +2200,30 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     aboveStrikes: [
       47300, 47400, 47500, 47600, 47700, 47800, 47900, 48000, 48100, 48200, 48300, 48400, 48500, 48600, 48700, 48800,
       48900, 49000, 49100, 49200, 49300,
+    ],
+    active: false,
+    retireReason:
+      'settled 2026-12-24 21:00Z; the traded ladder of the first-fills session — 6/6 attempts, 4 one-leg Kalshi fills auto-unwound ≤1s each (unwind #5 +$0.074), session P&L −$0.5038 reconciled to $0.0002, bestGrossSeen 28% (HR16-48600), PM US buying power $9.05 (all PM orders expired unfilled); receipts s3://traderstack-traderruns7ed4cac6-umgzrqmizxme/runs/2026-12-24/1798145102263/',
+  }),
+  ...buildBtcDailyUsPairs({
+    dateIso: '2026-12-26',
+    kalshiEventSuffix: '26DEC2617',
+    dateLabel: 'Dec 26, 2026',
+    closeTime: '2026-12-26T22:00:00Z',
+    auditedAt: '2026-12-25T21:45:00Z',
+    auditor:
+      'executor-session (scripts/audit-btc-ladder.ts run 2026-12-25 1:45 PM PT; PASS 49/49, expected wording built from the strike alone)',
+    // BTC ~$49,863 at audit (Kraken); Kalshi T49999.99 two-sided 0.54/0.55. Band = spot ±~3k on the
+    // 250 grid. Loaded a day ahead: the Dec 25 Christmas ritual found both venues dark for the Dec 25
+    // hourlies (Kalshi initialized, PM US closed) and the 12:44 PM PT cloud run tripwired correctly on
+    // no ladder — tomorrow's fire must not depend on a morning ritual happening on time.
+    aboveStrikes: [
+      47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750,
+      51000, 51250, 51500, 51750, 52000, 52250, 52500, 52750, 53000,
+    ],
+    rangeStarts: [
+      47000, 47250, 47500, 47750, 48000, 48250, 48500, 48750, 49000, 49250, 49500, 49750, 50000, 50250, 50500, 50750,
+      51000, 51250, 51500, 51750, 52000, 52250, 52500, 52750,
     ],
   }),
 ]
