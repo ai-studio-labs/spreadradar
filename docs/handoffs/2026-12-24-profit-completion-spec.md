@@ -43,3 +43,9 @@ Non-sports only, $5 clip, session attempt caps, $15 daily loss breaker, pre-writ
 ## Also while in live.ts
 
 Reconcile the 0.16¢ gap: ledger realizedP&L vs Kalshi cash delta after unwinds — likely unwind leg fee accounting (Kalshi taker fee on the unwind sell, venue-reported `average_fee_paid` should already flow in per v0.77 — check the unwind path books it).
+
+## Status
+
+- **Change 1 (fragile-first): IMPLEMENTED on branch `feat/profit-completion` (a52bdd1)** by the scanner/infra session — ready for executor-lane review/merge. Composes with the executor lane's v0.83 position-reconciliation refinement (flat-positions + unreadable order = confirmed no-fill → abort, no halt). 4 regression tests; 313 total green. The attempt_start receipt carries `legOrder`.
+- Change 2 (PM depth gate): planner has no book-depth input today — needs session.ts/plan.ts plumbing (executor lane).
+- Change 3 (maker-completion): executor lane, per this spec.
