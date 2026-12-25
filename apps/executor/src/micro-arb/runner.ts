@@ -353,6 +353,9 @@ async function main(): Promise<void> {
               maxAttemptsPerSession: args.maxAttempts,
               maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD,
               pmUsFeeProfile: args.pmFeeProfile,
+              // Fragile leg first: PM US misses far more often than Kalshi (0/6 vs 4/4 on
+              // 2026-12-24); a PM miss aborts before the Kalshi order exists — $0, no unwind.
+              legOrder: 'fragile_first',
               recentPreflight: () => preflight,
               preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
               kalshiShardBalance: (ticker) => {

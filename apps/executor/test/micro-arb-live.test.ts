@@ -838,3 +838,64 @@ describe('executeMicroArbAttempt — recent preflight', () => {
     expect(accountCalls(clients)).toBe(0)
   })
 })
+
+describe('fragile-first leg ordering (profit-completion spec 2026-12-24)', () => {
+  const ffConfig = { ...fastConfig, legOrder: 'fragile_first' as const }
+  const plan = () => makePlan(0.47, 0.48, 0.53, 0.54) // YES_KALSHI__NO_PMUS
+
+  it('clean PM miss aborts before the Kalshi order exists — $0, session keeps watching', async () => {
+    // pmPlace: venue accepts, zero executions, terminal CANCELED on the status read (default getOrder mock).
+    const { clients, calls } = mockClients({ pmPlace: async () => ({ id: 'p-miss-1', executions: [] }) })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan(), state, ffConfig)
+    expect(res.outcome).toBe('no_fill')
+    expect(res.attemptPnlUsd).toBe(0)
+    expect(state.halted).toBe(false) // a clean miss is not an emergency — the window keeps watching
+    expect(calls.filter((c) => c.startsWith('kalshi:'))).toHaveLength(0)
+    const kLeg = ledger.events.find((e) => e.kind === 'arb_leg_result' && e.venue === 'kalshi')
+    expect(kLeg).toMatchObject({ status: 'unfilled', error: expect.stringMatching(/fragile-first abort/) })
+    expect(ledger.events.find((e) => e.kind === 'arb_attempt_start')).toMatchObject({ legOrder: 'fragile_first' })
+  })
+
+  it('PM fill sends the Kalshi leg AFTER it — hedged pair completes in leg order', async () => {
+    const { clients, calls } = mockClients() // default mocks fill both legs
+    const res = await executeMicroArbAttempt(clients, new MemoryMicroArbLiveLedger(), plan(), freshState(), ffConfig)
+    expect(res.outcome).toBe('hedged')
+    const pmIdx = calls.findIndex((c) => c.startsWith('pmus:'))
+    const kIdx = calls.findIndex((c) => c.startsWith('kalshi:'))
+    expect(pmIdx).toBeGreaterThanOrEqual(0)
+    expect(kIdx).toBeGreaterThan(pmIdx)
+  })
+
+  it('unknown PM state (order AND positions unreadable) withholds the Kalshi leg and halts — never guesses', async () => {
+    let posCalls = 0
+    const { clients, calls } = mockClients({
+      pmPlace: async () => ({ id: 'p-unk-1', executions: [] }),
+      pmPositions: async () => {
+        posCalls += 1
+        if (posCalls === 1) return { positions: {} } // preflight read succeeds
+        throw new Error('positions 500') // reconciliation read fails -> true unknown
+      },
+    })
+    clients.polymarketUs.getOrder = vi.fn(async (): Promise<PmUsOrder> => {
+      throw new Error('404 Order not found')
+    })
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, new MemoryMicroArbLiveLedger(), plan(), state, ffConfig)
+    expect(state.halted).toBe(true)
+    expect(state.haltReason).toMatch(/ambiguous order state on polymarket_us/)
+    expect(res.outcome).not.toBe('hedged')
+    expect(calls.filter((c) => c.startsWith('kalshi:'))).toHaveLength(0)
+  })
+
+  it('PM fills then Kalshi placement rejects — the PM leg is unwound (stranded-side flip)', async () => {
+    const { clients } = mockClients({ kalshiCreate: async () => { throw new Error('insufficient_shard_balance') } })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(clients, ledger, plan(), freshState(), ffConfig)
+    expect(res.outcome).toBe('unwound')
+    expect(res.residualContracts).toBe(0)
+    const unwinds = ledger.events.filter((e) => e.kind === 'arb_unwind_start')
+    expect(unwinds.some((e) => e.venue === 'polymarket_us')).toBe(true)
+  })
+})

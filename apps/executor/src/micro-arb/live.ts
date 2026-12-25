@@ -69,6 +69,8 @@ export type MicroArbLiveEvent =
       pmUsBaseline: { qtyBought: number; qtySold: number }
       /** Set when those balances came from a recent background reading rather than a fresh round trip. */
       preflightAgeMs?: number
+      /** Leg sequencing for this attempt ('concurrent' unless the caller chose fragile-first). */
+      legOrder?: 'concurrent' | 'fragile_first'
     }
   | {
       kind: 'arb_leg_result'
@@ -190,6 +192,15 @@ export interface MicroArbLiveConfig {
    * falls back to the account total.
    */
   kalshiShardBalance?: (ticker: string) => number | undefined
+  /**
+   * Leg sequencing (profit-completion spec, 2026-12-24). 'concurrent' fires both IOCs at once
+   * (legacy). 'fragile_first' fires the PM US leg alone and sends the Kalshi leg only on a
+   * confirmed PM fill — a clean PM miss aborts before the Kalshi order exists, costing $0.00
+   * instead of a stranded-leg unwind (2026-12-24: PM 0/6 fills, Kalshi 4/4, −$0.50 of unwind
+   * slippage on otherwise-identical signals). A PM leg in an UNKNOWN state never aborts: the
+   * Kalshi leg is withheld and the session halts for reconciliation, same as the unknown doctrine.
+   */
+  legOrder?: 'concurrent' | 'fragile_first'
 }
 
 export type MicroArbAttemptResult =
@@ -712,16 +723,20 @@ export async function executeMicroArbAttempt(
     pmUsBuyingPowerUsd: pmBuyingPower,
     pmUsBaseline: baseline,
     preflightAgeMs: useCached ? preflightAgeMs : undefined,
+    legOrder: config.legOrder ?? 'concurrent',
   })
 
   const kParams: CreateOrderParams & { clientOrderId: string } = {
     ...plan.kalshi.order,
     clientOrderId: kalshiClientOrderId,
   }
-  const [kSettled, pSettled] = await Promise.allSettled([
-    clients.kalshi.createOrder(kParams),
-    clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey),
-  ])
+  const [kSettled, pSettled] =
+    (config.legOrder ?? 'concurrent') === 'fragile_first'
+      ? ([undefined, (await Promise.allSettled([clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey)]))[0]!] as const)
+      : await Promise.allSettled([
+          clients.kalshi.createOrder(kParams),
+          clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey),
+        ])
 
   // 2026-12-22: a thrown PM read rejected Promise.all here, discarding the Kalshi leg's
   // in-flight resolution and skipping the leg records AND the unwind — the session halted
@@ -735,26 +750,75 @@ export async function executeMicroArbAttempt(
           filledContracts: 0,
           error: `${venue} leg resolution threw: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`,
         }
-  const [kLegSettled, pLegSettled] = await Promise.allSettled([
-    resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kSettled, minTsSec, sleep, reconcileDelayMs, kFee),
-    resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee),
-  ])
-  const kLeg = settledLeg(kLegSettled, 'kalshi')
-  const pLeg = settledLeg(pLegSettled, 'polymarket_us')
-
-  for (const [venue, leg] of [['kalshi', kLeg], ['polymarket_us', pLeg]] as const) {
+  let kLeg: LegFill
+  let pLeg: LegFill
+  if (kSettled === undefined) {
+    // Fragile-first: the PM US leg already fired above (alone). A clean miss aborts BEFORE the
+    // Kalshi order exists — $0.00, no unwind. An unknown PM state withholds the Kalshi leg and
+    // halts for reconciliation (it may have filled; never guess). A PM fill proceeds to Kalshi
+    // and flows through the shared unwind/P&L tail below.
+    pLeg = settledLeg((await Promise.allSettled([resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee)]))[0]!, 'polymarket_us')
     await ledger.append({
       kind: 'arb_leg_result',
       ts: now().toISOString(),
       attemptId,
-      venue,
-      status: leg.status,
-      orderId: leg.orderId,
-      filledContracts: leg.filledContracts,
-      avgContractPrice: leg.avgContractPrice,
-      feeUsd: leg.feeUsd,
-      error: leg.error,
+      venue: 'polymarket_us',
+      status: pLeg.status,
+      orderId: pLeg.orderId,
+      filledContracts: pLeg.filledContracts,
+      avgContractPrice: pLeg.avgContractPrice,
+      feeUsd: pLeg.feeUsd,
+      error: pLeg.error,
     })
+    if (pLeg.status === 'unknown') {
+      kLeg = {
+        status: 'unfilled',
+        filledContracts: 0,
+        error: 'fragile-first: PM US order state unknown — Kalshi leg withheld for manual reconciliation',
+      }
+    } else if (pLeg.filledContracts <= 0) {
+      kLeg = {
+        status: 'unfilled',
+        filledContracts: 0,
+        error: 'fragile-first abort: PM US leg missed — Kalshi leg never sent',
+      }
+    } else {
+      const kOnly = await Promise.allSettled([clients.kalshi.createOrder(kParams)])
+      kLeg = settledLeg((await Promise.allSettled([resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kOnly[0]!, minTsSec, sleep, reconcileDelayMs, kFee)]))[0]!, 'kalshi')
+    }
+    await ledger.append({
+      kind: 'arb_leg_result',
+      ts: now().toISOString(),
+      attemptId,
+      venue: 'kalshi',
+      status: kLeg.status,
+      orderId: kLeg.orderId,
+      filledContracts: kLeg.filledContracts,
+      avgContractPrice: kLeg.avgContractPrice,
+      feeUsd: kLeg.feeUsd,
+      error: kLeg.error,
+    })
+  } else {
+    const [kLegSettled, pLegSettled] = await Promise.allSettled([
+      resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kSettled, minTsSec, sleep, reconcileDelayMs, kFee),
+      resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee),
+    ])
+    kLeg = settledLeg(kLegSettled, 'kalshi')
+    pLeg = settledLeg(pLegSettled, 'polymarket_us')
+    for (const [venue, leg] of [['kalshi', kLeg], ['polymarket_us', pLeg]] as const) {
+      await ledger.append({
+        kind: 'arb_leg_result',
+        ts: now().toISOString(),
+        attemptId,
+        venue,
+        status: leg.status,
+        orderId: leg.orderId,
+        filledContracts: leg.filledContracts,
+        avgContractPrice: leg.avgContractPrice,
+        feeUsd: leg.feeUsd,
+        error: leg.error,
+      })
+    }
   }
 
   // Ambiguous leg: never trade against it, and never return early — the early return this
