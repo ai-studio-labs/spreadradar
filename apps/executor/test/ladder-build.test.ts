@@ -380,8 +380,53 @@ describe('autoBuildWindowLadder', () => {
     })
     expect(result.ok).toBe(false)
     expect(result.entries).toHaveLength(0)
-    expect(result.reason).toMatch(/daily above-core/)
+    expect(result.reason).toMatch(/no anchor/)
     expect(result.receipt.ok).toBe(false)
+  })
+
+  it('anchors on two real hourlies when the daily is settled (operator 2026-12-25)', async () => {
+    const h18 = hourlyFixtures(DATE, 18, SPOT)
+    const h19 = hourlyFixtures(DATE, 19, SPOT)
+    const kalshi = new Map<string, Record<string, unknown>>([...h18.kalshi, ...h19.kalshi])
+    const pmEvents = new Map<string, Array<Record<string, unknown>>>([
+      [h18.n.pmUsEventSlug, h18.pm],
+      [h19.n.pmUsEventSlug, h19.pm],
+    ])
+    const fetch: LadderVenueFetch = {
+      spotUsd: async () => SPOT,
+      kalshiMarket: async (t) => kalshi.get(t) ?? null,
+      pmUsEventMarkets: async (slug) => pmEvents.get(slug) ?? [],
+    }
+    const result = await autoBuildWindowLadder({
+      now: new Date('2026-12-26T15:30:00-08:00'),
+      ladderDate: DATE,
+      fetch,
+      probeRounds: 1,
+      probeIntervalMs: 0,
+      sleep: noSleep,
+    })
+    expect(result.ok).toBe(true)
+    expect(result.entries).toHaveLength(42)
+    expect(result.receipt.anchor).toBe('hourly-2x')
+  })
+
+  it('still refuses with only one live hourly — a single thin hourly is not a window', async () => {
+    const h18 = hourlyFixtures(DATE, 18, SPOT)
+    const fetch: LadderVenueFetch = {
+      spotUsd: async () => SPOT,
+      kalshiMarket: async (t) => h18.kalshi.get(t) ?? null,
+      pmUsEventMarkets: async (slug) => (slug === h18.n.pmUsEventSlug ? h18.pm : []),
+    }
+    const result = await autoBuildWindowLadder({
+      now: new Date('2026-12-26T15:30:00-08:00'),
+      ladderDate: DATE,
+      fetch,
+      probeRounds: 1,
+      probeIntervalMs: 0,
+      sleep: noSleep,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toMatch(/no anchor/)
   })
 
   it('still arms the window when hourlies never list (daily-only day)', async () => {

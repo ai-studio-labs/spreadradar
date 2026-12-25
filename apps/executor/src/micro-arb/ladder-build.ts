@@ -25,7 +25,10 @@ import { localDateIso, selectSessionPairs } from './session.js'
  *     identical eventKey/ticker/slug conventions to the curated list;
  *   - if too little passes the audit floor, the build is NOT ok and the cloud tripwire still
  *     retires the run — automation widens WHERE pairs come from, never WHETHER they were
- *     audited.
+ *     audited. The anchor rule (operator-ratified 2026-12-25, "yes lets do it then"): EITHER a
+ *     daily near-money core (≥10 above strikes) OR at least TWO hourlies each carrying a real
+ *     core — one thin hourly alone never arms a window, and hourlies are explicitly inside the
+ *     approved BTC window, so a settled daily must not block them on late/manual starts.
  *
  * Read-only against the venues: keyless GETs only, same endpoints as the audit scripts.
  */
@@ -446,6 +449,8 @@ export interface LadderBuildReceipt {
   ladderDate: string
   minEntries: number
   minDailyAbove: number
+  /** Which anchor satisfied the floor: the daily core, or two real hourly cores. */
+  anchor?: 'daily' | 'hourly-2x'
   rounds: LadderRoundReceipt[]
   entries: string[]
   ok: boolean
@@ -546,16 +551,26 @@ export async function autoBuildWindowLadder(opts: {
   }
 
   if (!daily) return fail('no probe round ran')
-  if (daily.passedAboveStrikes.length < minDailyAbove) {
-    return fail(`daily above-core ${daily.passedAboveStrikes.length} < floor ${minDailyAbove} — venues dark or wording drifted; refusing to trade`)
+  const armedHourlies = [...hourlies.values()]
+  // Anchor rule (operator 2026-12-25): the daily core anchors a normal window; on late/manual
+  // starts the daily may already be settled, in which case ≥2 hourlies each carrying a real core
+  // anchor it instead. One thin hourly alone never arms a window.
+  const dailyCoreOk = daily.passedAboveStrikes.length >= minDailyAbove
+  const hourlyAnchors = armedHourlies.filter((h) => h.passedAboveStrikes.length >= minDailyAbove).length
+  if (!dailyCoreOk && hourlyAnchors < 2) {
+    return fail(
+      `no anchor: daily above-core ${daily.passedAboveStrikes.length} < ${minDailyAbove} and only ` +
+        `${hourlyAnchors} hourly ladder(s) with a ${minDailyAbove}+ core — refusing to trade`,
+    )
   }
-  const entries = [...daily.entries, ...[...hourlies.values()].flatMap((h) => h.entries)]
+  const entries = [...daily.entries, ...armedHourlies.flatMap((h) => h.entries)]
   if (entries.length < minEntries) {
     return fail(`${entries.length} audited pair(s) < floor ${minEntries} — refusing to trade`)
   }
+  receipt.anchor = dailyCoreOk ? 'daily' : 'hourly-2x'
   receipt.entries = entries.map((e) => e.eventKey)
   receipt.ok = true
-  log(`OK: ${entries.length} pair(s) armed (${daily.entries.length} daily + ${entries.length - daily.entries.length} hourly)`)
+  log(`OK: ${entries.length} pair(s) armed (anchor ${receipt.anchor})`)
   return { ok: true, entries, receipt }
 }
 
