@@ -66,6 +66,21 @@ New module `apps/executor/src/micro-arb/ladder-build.ts`:
   Dec 26 ladder armed **exactly the 49 pairs curated manually this morning — zero diff either
   direction** (`common: 49`) at spot $49,819.90. Hourlies correctly NOT armed (not listed yet,
   21 failure lines each). The automated audit reproduces the human ritual bit-for-bit.
+- **Cloud shadow run in the real container (2026-12-25 ~3:00 PM PT, image 70f548a):** the builder
+  probed 3 rounds at exact 5-minute intervals inside Fargate, hit the dark-venues floor
+  (`daily above-core 0 < floor 10` — the Dec 25 daily had settled at 22:00Z an hour before the
+  manual run), and the run refused cleanly, exit 1. It also caught live behavior no unit test
+  could: hourlies 18 and 19 (6/7pm ET) **activated mid-run** (19/21 strikes armed each, two band
+  edges not yet listed — drop-and-record working) and hourly 16 was correctly rejected as settled
+  (42 failure lines). Two defects found and fixed from it:
+  1. **Refusal receipts were CloudWatch-only** — the receipt upload lived behind the runner spawn,
+     so a refused run lost its audit trail. Fixed: the refusal receipt file is always written and
+     the S3 upload now runs on the refused path too (container exits 1 as before).
+  2. **Open decision (operator): hourly-only fallback.** Today the daily was already settled while
+     two hourlies were alive and audited — and the build refused anyway (daily anchor required).
+     The scheduled 12:44 PM PT run always finds the daily alive, so this only bites late/manual
+     starts; if you want "≥2 hourlies armed ⇒ trade without the daily anchor," say so and I'll
+     relax the floor with a test.
 
 ## Ops notes
 

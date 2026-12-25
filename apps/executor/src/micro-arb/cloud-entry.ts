@@ -17,8 +17,8 @@ import { autoBuildWindowLadder, mergeAutoLadderEntries } from './ladder-build.js
  *      a failed (or hourlies-only) tripwire falls forward to the auto-ladder builder
  *      (ladder-build.ts): the same verbatim audit templates as the manual morning ritual, run
  *      against both venues minutes before trading. The run still retires when NEITHER the curated
- *      ladder nor a fresh auto-audit can arm it — automation widens where pairs come from, never
- *      whether they were audited.
+ *      ladder nor a fresh auto-audit can arm it — and the refusal receipt (the failed audit,
+ *      round by round) uploads to S3 exactly like a traded session's ledger.
  *   2. Spawns the micro-arb runner. Live mode carries the standing-approval env
  *      (`ARB_CLOUD_SCHEDULED=true`, operator decision 2026-12-21 #4 — the schedule itself is the
  *      daily go for the BTC window only); shadow mode (`--shadow`) sends no live switches. When an
@@ -193,7 +193,24 @@ async function main(): Promise<void> {
             `(${staticEntries.length} curated + ${merged.length - staticEntries.length} auto) → ${path.basename(file)}`,
         )
       } else {
-        console.log(`CLOUD ENTRY: auto-ladder build refused: ${built.reason ?? 'insufficient audited pairs'}`)
+        // A refusal is receipt-worthy: persist the failed audit (rounds, pass/fail per ladder) so
+        // the runs bucket holds it even though no runner ever starts.
+        await mkdir(LOG_DIR, { recursive: true })
+        const file = path.join(LOG_DIR, `auto-ladder-${cfg.ladderDate}.json`)
+        await writeFile(
+          file,
+          JSON.stringify(
+            {
+              builtAt: new Date().toISOString(),
+              tripwire: 'refused',
+              receipt: built.receipt,
+              entries: [],
+            },
+            null,
+            2,
+          ),
+        )
+        console.log(`CLOUD ENTRY: auto-ladder build refused: ${built.reason ?? 'insufficient audited pairs'} (receipt → ${path.basename(file)})`)
       }
     } catch (err) {
       console.error(
@@ -201,48 +218,57 @@ async function main(): Promise<void> {
       )
     }
   }
-  if (staticStrikes === 0 && !autoFile) throw tripwireErr ?? new Error('tripwire: no ladder and no auto-build')
-  console.log(
-    `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +
-      (staticStrikes > 0
-        ? `${staticStrikes} curated strike(s) tripwire-passed${autoFile ? ' + auto-ladder file (hourlies topped up)' : ''}`
-        : `static tripwire FAILED (${tripwireErr?.message}) — running on the auto-ladder file`) +
-      '.',
-  )
-
-  const childEnv = { ...process.env }
-  if (autoFile) childEnv.ARB_AUTO_LADDER_FILE = autoFile
-  if (mode === 'live') {
-    // Standing approval (operator decision 2026-12-21 #4): the schedule IS the go, daily BTC
-    // window only, with every other lock still enforced by the runner itself (caps, non-sports,
-    // loss breaker, unwind, kill switch).
-    childEnv.ARB_LIVE_ENABLED = 'true'
-    childEnv.ARB_CLOUD_SCHEDULED = 'true'
-    delete childEnv.ARB_LIVE_CONFIRM
+  const refused = staticStrikes === 0 && !autoFile
+  if (refused) {
+    console.log(`CLOUD ENTRY: refusing run — ${tripwireErr?.message ?? 'no ladder, no auto-build'}`)
+  } else {
+    console.log(
+      `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +
+        (staticStrikes > 0
+          ? `${staticStrikes} curated strike(s) tripwire-passed${autoFile ? ' + auto-ladder file (hourlies topped up)' : ''}`
+          : `static tripwire FAILED (${tripwireErr?.message}) — running on the auto-ladder file`) +
+        '.',
+    )
   }
 
   const startedMs = Date.now()
-  const child = spawn('npx', ['tsx', RUNNER_REL, ...buildRunnerArgv(cfg)], {
-    cwd: REPO_ROOT,
-    env: childEnv,
-    stdio: 'inherit',
-  })
-  const forward = (sig: 'SIGTERM' | 'SIGINT'): void => {
-    if (child.exitCode === null && child.signalCode === null) child.kill(sig)
-  }
-  process.on('SIGTERM', () => forward('SIGTERM'))
-  process.on('SIGINT', () => forward('SIGINT'))
+  let code = 1
+  if (!refused) {
+    const childEnv = { ...process.env }
+    if (autoFile) childEnv.ARB_AUTO_LADDER_FILE = autoFile
+    if (mode === 'live') {
+      // Standing approval (operator decision 2026-12-21 #4): the schedule IS the go, daily BTC
+      // window only, with every other lock still enforced by the runner itself (caps, non-sports,
+      // loss breaker, unwind, kill switch).
+      childEnv.ARB_LIVE_ENABLED = 'true'
+      childEnv.ARB_CLOUD_SCHEDULED = 'true'
+      delete childEnv.ARB_LIVE_CONFIRM
+    }
 
-  const code = await new Promise<number>((resolve) => {
-    child.on('close', (c) => resolve(c ?? 1))
-    child.on('error', (err) => {
-      console.error('CLOUD ENTRY: runner failed to start:', err.message)
-      resolve(1)
+    const child = spawn('npx', ['tsx', RUNNER_REL, ...buildRunnerArgv(cfg)], {
+      cwd: REPO_ROOT,
+      env: childEnv,
+      stdio: 'inherit',
     })
-  })
-  console.log(`CLOUD ENTRY: runner exited ${code}.`)
+    const forward = (sig: 'SIGTERM' | 'SIGINT'): void => {
+      if (child.exitCode === null && child.signalCode === null) child.kill(sig)
+    }
+    process.on('SIGTERM', () => forward('SIGTERM'))
+    process.on('SIGINT', () => forward('SIGINT'))
 
-  // Receipts outlive the container. Upload failures never mask the runner's own exit code.
+    code = await new Promise<number>((resolve) => {
+      child.on('close', (c) => resolve(c ?? 1))
+      child.on('error', (err) => {
+        console.error('CLOUD ENTRY: runner failed to start:', err.message)
+        resolve(1)
+      })
+    })
+    console.log(`CLOUD ENTRY: runner exited ${code}.`)
+  }
+
+  // Receipts outlive the container — including a REFUSED run: the auto-ladder refusal receipt
+  // (every probe round, every pass/fail) uploads just like a session ledger. Upload failures
+  // never mask the runner's own exit code.
   const bucket = process.env.TRADER_RUNS_BUCKET
   if (bucket) {
     const keyPrefix = `runs/${cfg.ladderDate}/${startedMs}/`
