@@ -490,6 +490,13 @@ async function main(): Promise<void> {
   clearInterval(preflightTimer)
   kalshiFeed.stop()
   pmFeed.stop()
+  // v0.87: hard-exit fallback. Graceful ws close() waits for the peer's close frame, and quiet
+  // post-settlement venues can leave sockets open ~20 min (seen 2026-12-22 and 2026-12-24),
+  // which held cloud containers alive past session end and delayed the S3 receipt upload until
+  // venue delisting. If the event loop hasn't drained within 2s of the stops, exit with the
+  // recorded code. Unref'd: a clean drain still exits naturally, earlier.
+  const forceExit = setTimeout(() => process.exit(process.exitCode ?? 0), 2_000)
+  forceExit.unref()
   const final = session.stats()
   record({ kind: 'stop', stats: final, feedReconnects: { kalshi: kalshiFeed.reconnects, pmUs: pmFeed.reconnects } })
   console.log(`\n${'Pair'.padEnd(24)}${'updates'.padStart(10)}${'tickets'.padStart(9)}${'previews'.padStart(10)}${'best gross'.padStart(12)}`)
