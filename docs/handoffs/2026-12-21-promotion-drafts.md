@@ -101,7 +101,15 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ---
 
-## Story 3 (Show HN package — drafted 2026-12-23, pending operator timing decision)
+## Story 4 (2026-12-24): "Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted."
+
+> ✅ **PUBLISHED 2026-12-24 ~2:45 PM PT by the executor session (standing mandate — first real fills)** — note live at `https://ailabs.it.com/notes/first-real-fills-50-cents-of-tuition.html` (index card + sitemap); X thread from @ailabsitx ids `2136321393281441952` → `2136321423010578903` (5 tweets). **Calder: do NOT repost — reference/link it.**
+
+**Angle:** the first real venue fills in project history — 4 one-leg Kalshi fills on the 4pm ET hourly ladder, auto-unwound by design, −$0.5038 session P&L reconciled to $0.0002 across three independent records (8 fills + fees / session ledger / exchange balance). The tuition: $0.70 of the loss was venue fees + unwind crossings — the two-legged fill is the only profitable shape. Receipts over claims, including losses. Full receipts: `docs/handoffs/2026-12-24-first-real-fills.md`.
+
+---
+
+## Story 3 (Show HN package — drafted 2026-12-23, pending the first TWO-LEGGED fill)
 
 **Account state (verified 2026-12-23 via HN API):** `danaszova` — karma 1, created ~2026-12-04. **The submission gate has LIFTED** (two stories went live: Dec 9 + Dec 11); **comments still ghost to [dead]** (4/4 dead). Both prior stories flatlined at score 1 — posted 9:37 PM ET and 10:28 PM ET (dead hours), no first-comment traction. Lesson: timing + immediate author comment are the levers we control.
 

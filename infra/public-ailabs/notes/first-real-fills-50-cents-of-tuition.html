@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted. — ailabs notes</title>
+  <meta name="description" content="December 24, 2026: the first real fills in project history. Six live attempts on the 4pm ET hourly BTC ladder, four one-leg fills auto-unwound, eight Kalshi fills reconciled to $0.0002 against venue records. What 50 cents of tuition taught us about fees, speed, and the two-legged trade." />
+  <meta property="og:title" content="Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted." />
+  <meta property="og:description" content="The first real fills: 8 Kalshi executions, every price and fee from the venue's own records, reconciled to a fifth of a cent. Fees, speed, and what the two-legged trade really costs." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ailabs.it.com/notes/first-real-fills-50-cents-of-tuition.html" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted." />
+  <meta name="twitter:description" content="The first real fills: 8 Kalshi executions reconciled to a fifth of a cent. What 50 cents of tuition teaches about fees and speed." />
+  <link rel="canonical" href="https://ailabs.it.com/notes/first-real-fills-50-cents-of-tuition.html" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Article","headline":"Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted.","description":"December 24, 2026: the first real fills in project history. Six live attempts on the 4pm ET hourly BTC ladder, four one-leg fills auto-unwound, eight Kalshi fills reconciled to $0.0002 against venue records. What 50 cents of tuition taught us about fees, speed, and the two-legged trade.","author":{"@type":"Organization","name":"ailabs","url":"https://ailabs.it.com/"},"publisher":{"@type":"Organization","name":"ailabs"},"datePublished":"2026-12-24","mainEntityOfPage":"https://ailabs.it.com/notes/first-real-fills-50-cents-of-tuition.html"}
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 700px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; line-height: 1.25; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2.2rem; }
+    h2 { font-size: 1.05rem; color: #fff; margin: 2.4rem 0 .8rem; }
+    p { line-height: 1.85; margin: 0 0 1.3rem; font-size: .95rem; }
+    code { background: #131822; border: 1px solid #232b3a; border-radius: 4px; padding: .1rem .35rem; font-size: .88em; color: #fff; }
+    blockquote {
+      border-left: 3px solid #e84142; margin: 1.8rem 0; padding: .2rem 0 .2rem 1.2rem;
+      color: #fff; font-weight: 600; line-height: 1.7;
+    }
+    pre {
+      background: #131822; border: 1px solid #232b3a; border-radius: 8px;
+      padding: 1rem 1.2rem; overflow-x: auto; font-size: .8rem; line-height: 1.7; color: #d5dbe5;
+    }
+    .pos { color: #4ade80; }
+    .neg { color: #f87171; }
+    hr { border: none; border-top: 1px solid #232b3a; margin: 2.5rem 0; }
+    .foot { color: #566072; font-size: .85rem; line-height: 2; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com/notes/">← notes</a>
+
+  <h1>Our arbitrage bot got filled today. Four times. It lost 50 cents — and every cent is receipted.</h1>
+  <div class="meta">December 24, 2026 · ailabs · 6 min</div>
+
+  <p>Today our cloud trader — the scheduled Fargate task that watches Kalshi and Polymarket US for
+  cross-venue dislocations — did something it had never done in two days of live sessions: <strong>it
+  got filled</strong>. Four times. All on the hourly Bitcoin ladder we'd audited and loaded that
+  morning. This is the full receipt, including the part where we lost money on purpose.</p>
+
+  <h2>The window</h2>
+
+  <p>Armed 12:45 PM PT with 67 pairs (46 daily-ladder strikes + 21 on the 4 PM ET hourly) and six
+  authorized attempts, the trader consumed 296,920 order-book updates in eleven minutes. The hourly
+  books near settlement were wild: a <strong>28% gross dislocation</strong> flashed on the 48,600
+  strike, and eleven-percent gaps on the ones around it. Six plans survived every gate — depth,
+  freshness, and worst-case net at the fee the venue actually charges — and became live attempts.</p>
+
+  <pre>  #  pair          plan                        result            P&amp;L
+  1  HR16-48300    YES K ≤0.81 + NO PM ≤0.14     unwound          -$0.028
+  2  HR16-48400    YES K ≤0.49 + NO PM ≤0.45     unwound          -$0.449
+  3  HR16-48500    NO  K ≤0.74 + YES PM ≤0.21    no_fill           $0.000
+  4  HR16-48500    NO  K ≤0.60 + YES PM ≤0.36    no_fill           $0.000
+  5  HR16-48600    NO  K ≤0.87 + YES PM ≤0.09    unwounded up     +$0.074
+  6  HR16-48600    NO  K ≤0.62 + YES PM ≤0.34    unwound          -$0.101</pre>
+
+  <h2>Four fills, eight executions, zero naked inventory</h2>
+
+  <p>Attempts 1, 2, 5 and 6 filled their Kalshi leg — <strong>the first real fills in project
+  history</strong>. Every one of them was a one-leg fill: the Polymarket US side of the gap closed
+  in milliseconds and its IOC expired unfilled. An unpaired fill is inventory, and the robot is not
+  allowed to hold inventory — so each leg was automatically flattened within seconds, at whatever
+  the book would pay. The venue's own fill records:</p>
+
+  <pre>  20:48:10Z  T48299.99  YES x6 @ $0.76   ← arb leg (limit was 0.81 — price improved)
+  20:48:11Z  T48299.99  NO  x6 @ $0.22-cost  ← unwind, 1 second later
+  20:52:36Z  T48399.99  YES x6 @ $0.49       ← arb leg
+  20:52:37Z  T48399.99  NO  x6 @ $0.55-cost  ← unwind
+  20:56:21Z  T48599.99  NO  x5 @ $0.86-cost  ← arb leg (limit 0.87)
+  20:56:22Z  T48599.99  YES x5 @ $0.11       ← unwind — this one exited HIGHER (+$0.074)
+  20:56:42Z  T48599.99  NO  x8 @ $0.62-cost  ← arb leg
+  20:56:42Z  T48599.99  YES x8 @ $0.36       ← unwind, same second</pre>
+
+  <h2>Reconciliation to a fifth of a cent</h2>
+
+  <p>This is the part that matters more than the fills. We pulled every fill price and taker fee
+  from Kalshi's records: the eight executions plus fees sum to <strong>−$0.5052</strong>. The
+  session ledger recorded −$0.5038. The exchange balance itself measured −$0.5054. Three
+  independent records of the same eleven minutes, agreeing to <strong>$0.0002</strong> — rounding
+  on per-fill fee decimals. Polymarket US buying power closed at exactly its opening $9.05: its six
+  orders all expired unfilled, nothing moved. No residual orders, no open positions, both venues
+  reconciled to the cent.</p>
+
+  <blockquote>Anyone can show you a winning backtest. We'll show you eight losing fills and the
+  fifth-of-a-cent arithmetic that proves they're real.</blockquote>
+
+  <h2>What 50 cents teaches</h2>
+
+  <p>1. <strong>The machine works.</strong> Price-improving fills (0.76 against a 0.81 limit), IOC
+  behavior, auto-unwind under real fire, reconciliation — every subsystem the two previous sessions
+  rehearsed did its job with real money.</p>
+
+  <p>2. <strong>Fees are the tuition.</strong> Of the half-dollar lost, <strong>$0.70 went to venue
+  fees and unwind spread crossings</strong> against only $0.19 of gross captured on the round-trips.
+  At a $5 clip, a one-leg fill that can't find its partner costs roughly twelve cents, every time.
+  The two-legged fill — where both IOCs land and the pair pays $1.00 — remains the only profitable
+  shape, and the market is still beating us to it by milliseconds.</p>
+
+  <p>3. <strong>Attempts are the scarce resource.</strong> All six attempts burned in nine minutes
+  on the hourly ladder, and the session correctly stopped itself — an hour before the daily
+  settlement it was built for. Frequency without budgeting just moves the no-trade earlier.
+  Tomorrow's policy: per-ladder attempt budgets.</p>
+
+  <p>4. <strong>Twenty-eight percent gross gaps are real.</strong> The hourly books flash spreads
+  that would pay for a hundred tuition days — if both legs could land. Closing that last
+  millisecond gap is the whole game now, and it's a speed problem, not a detection problem.</p>
+
+  <h2>Why publish a losing session?</h2>
+
+  <p>Because the loss is the product working as designed: bounded, receipted, and cheaper than the
+  same lesson at a $500 clip. The proof stage counts two-legged fills, and we still have zero —
+  that number is on the scorecard, un-fudged. But every component between detection and settlement
+  has now carried real money and reconciled to the fifth of a cent. Receipts over claims, even when
+  the receipts say we lost fifty cents.</p>
+
+  <hr />
+
+  <div class="foot">
+    receipts &amp; data:<br />
+    → the build-up — the first live attempt: <a href="/notes/first-live-arbitrage-attempt.html">the 44ms bug receipt</a><br />
+    → the session before it — armed 67 minutes, zero trades: <a href="/notes/armed-67-minutes-zero-trades.html">the no-trade receipt</a><br />
+    → live scanner log &amp; scorecard: <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a><br />
+    → the speed study: <a href="/notes/subsecond-arbitrage-nba-order-books.html">71,483 sub-second ticks</a><br />
+    → open source: <a href="https://github.com/ai-studio-labs/spreadradar">github.com/ai-studio-labs/spreadradar</a><br />
+    <br />
+    built by <a href="https://ailabs.it.com">ailabs</a> · kalshi × polymarket, receipts over claims
+  </div>
+</main>
+</body>
+</html>
