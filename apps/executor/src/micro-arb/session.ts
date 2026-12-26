@@ -142,6 +142,12 @@ export interface MicroArbSessionConfig {
   cooldownMs: number
   live: boolean
   maxAttempts: number
+  /**
+   * Profit-completion change 2 (2026-12-24 spec): PM US displayed depth at the quoted price
+   * must cover this multiple of the clip before a plan may ticket — mirage quotes for 1–2 lots
+   * die at the gate, not at the order endpoint. Undefined/0 = gate off. Runner default: 1.5.
+   */
+  pmDepthFactor?: number
 }
 
 export interface MicroArbSessionDeps {
@@ -195,6 +201,8 @@ export interface MicroArbSessionStats {
   previews: number
   bestEdgeSeen: number
   pmShortCapacityUsd: number
+  /** Plans eaten by the PM US depth gate (change 2) — the mirage-quote body count. */
+  depthRejects: number
   liveState?: MicroArbSessionState
   pairs: Array<{
     eventKey: string
@@ -202,6 +210,7 @@ export interface MicroArbSessionStats {
     tickets: number
     previews: number
     bestEdgeSeen: number
+    depthRejects: number
   }>
 }
 
@@ -215,6 +224,8 @@ interface PairWatch {
   tickets: number
   previews: number
   bestEdgeSeen: number
+  /** Plans rejected by the PM US depth gate (change 2) since the session started. */
+  depthRejects: number
   lastTicketAt: number
   previewInFlight: boolean
 }
@@ -273,6 +284,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     tickets: 0,
     previews: 0,
     bestEdgeSeen: 0,
+    depthRejects: 0,
     lastTicketAt: 0,
     previewInFlight: false,
   }))
@@ -282,6 +294,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let updates = 0
   let tickets = 0
   let previews = 0
+  let depthRejects = 0
   let pmShortCapacityUsd = 0
   let liveInFlight = false
   let liveBackoffUntil = 0
@@ -434,6 +447,29 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     )
     if (!plan) return
 
+    // Change 2 — PM US depth gate (profit-completion spec 2026-12-24): the displayed depth at
+    // the quoted price, on the side this plan would hit, must cover pmDepthFactor × the clip.
+    // BUY_LONG lifts the YES ask; BUY_SHORT (buy NO) executes against the YES bid. Mirage quotes
+    // for 1–2 lots die here — logged and counted — before a ticket exists, let alone an order.
+    if (config.pmDepthFactor !== undefined && config.pmDepthFactor > 0) {
+      const needed = Math.ceil(plan.contracts * config.pmDepthFactor)
+      const depth = plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG' ? pmQuote.askSize : pmQuote.bidSize
+      if ((depth ?? 0) < needed) {
+        depthRejects += 1
+        w.depthRejects += 1
+        deps.log({
+          kind: 'pm_depth_reject',
+          eventKey: w.entry.eventKey,
+          needed,
+          displayedDepth: depth ?? 0,
+          contracts: plan.contracts,
+          intent: plan.polymarketUs.order.intent,
+          detectionNetEdgePct: plan.detectionNetEdgePct,
+        })
+        return
+      }
+    }
+
     const now = nowMs()
     // One ticket per pair per cooldown; previews and live attempts are each one at a time.
     if (now - w.lastTicketAt < config.cooldownMs || w.previewInFlight || liveInFlight || now < liveBackoffUntil) {
@@ -511,6 +547,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       previews,
       bestEdgeSeen: watches.reduce((best, w) => Math.max(best, w.bestEdgeSeen), 0),
       pmShortCapacityUsd,
+      depthRejects,
       liveState,
       pairs: watches.map((w) => ({
         eventKey: w.entry.eventKey,
@@ -518,6 +555,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         tickets: w.tickets,
         previews: w.previews,
         bestEdgeSeen: w.bestEdgeSeen,
+        depthRejects: w.depthRejects,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

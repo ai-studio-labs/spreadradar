@@ -16,9 +16,11 @@ import { MICRO_ARB_DEFAULT_CLIP_USD } from './plan.js'
 import {
   executeMicroArbAttempt,
   LocalMicroArbLiveLedger,
+  MAKER_COMPLETION_DEFAULTS,
   MICRO_ARB_MAX_DAILY_LOSS_USD,
   MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
   pmUsBuyingPowerUsd,
+  type MakerCompletionConfig,
   type MicroArbPreflight,
   type MicroArbSessionState,
 } from './live.js'
@@ -88,6 +90,8 @@ interface RunnerArgs {
   live: boolean
   maxAttempts: number
   pmFeeProfile: PolymarketUsFeeProfile
+  /** PM US depth gate multiple (change 2): displayed depth at the quote must cover this × the clip. */
+  pmDepthFactor: number
 }
 
 function parseArgs(argv: string[]): RunnerArgs {
@@ -101,6 +105,7 @@ function parseArgs(argv: string[]): RunnerArgs {
     live: false,
     maxAttempts: 1,
     pmFeeProfile: 'api_standard',
+    pmDepthFactor: Number(process.env.TRADER_PM_DEPTH_FACTOR ?? 1.5),
   }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
@@ -129,6 +134,9 @@ function parseArgs(argv: string[]): RunnerArgs {
     } else if (flag === '--pm-fee-profile' && val) {
       args.pmFeeProfile = val as PolymarketUsFeeProfile
       i++
+    } else if (flag === '--pm-depth-factor' && val) {
+      args.pmDepthFactor = Number(val)
+      i++
     } else if (flag === '--preview') {
       args.preview = true
     } else if (flag === '--live') {
@@ -145,6 +153,9 @@ function parseArgs(argv: string[]): RunnerArgs {
   }
   if (!MICRO_ARB_PM_FEE_PROFILES.includes(args.pmFeeProfile)) {
     throw new Error(`--pm-fee-profile must be one of ${MICRO_ARB_PM_FEE_PROFILES.join(', ')}`)
+  }
+  if (!(args.pmDepthFactor >= 0)) {
+    throw new Error('--pm-depth-factor must be >= 0 (0 disables the gate)')
   }
   return args
 }
@@ -175,6 +186,30 @@ async function main(): Promise<void> {
     console.log('Kill switch active (KILL file or ARB_KILL=1) — exiting without connecting.')
     return
   }
+
+  // Change 3 (maker-completion / the shout trade): env-gated, OFF by default until a full
+  // shadow window proves it (rollout step 2 of the profit-completion spec). When on, plans whose
+  // detection gross edge AND worst-case net edge clear the thresholds take the Kalshi-first
+  // resting-PM path instead of fragile-first IOCs.
+  const makerCompletion: MakerCompletionConfig | undefined =
+    process.env.TRADER_MAKER_COMPLETION === '1'
+      ? (() => {
+          const cfg: MakerCompletionConfig = {
+            minGrossEdgePct: Number(process.env.TRADER_MAKER_MIN_GROSS ?? MAKER_COMPLETION_DEFAULTS.minGrossEdgePct),
+            minWorstCaseNetEdgePct: Number(
+              process.env.TRADER_MAKER_MIN_WORST ?? MAKER_COMPLETION_DEFAULTS.minWorstCaseNetEdgePct,
+            ),
+            ttlMs: Math.round(Number(process.env.TRADER_MAKER_TTL_SEC ?? MAKER_COMPLETION_DEFAULTS.ttlMs / 1000)) * 1000,
+            minMarginPct: Number(process.env.TRADER_MAKER_MIN_MARGIN ?? MAKER_COMPLETION_DEFAULTS.minMarginPct),
+          }
+          for (const [key, value] of Object.entries(cfg)) {
+            if (!Number.isFinite(value)) throw new Error(`TRADER_MAKER_* env for ${key} is not a number`)
+          }
+          if (cfg.ttlMs < 5_000 || cfg.ttlMs > 120_000) throw new Error('TRADER_MAKER_TTL_SEC must be in 5..120')
+          if (cfg.minMarginPct <= 0 || cfg.minMarginPct > 0.05) throw new Error('TRADER_MAKER_MIN_MARGIN must be in (0, 0.05]')
+          return cfg
+        })()
+      : undefined
 
   // Pair source (v0.88): when the cloud entrypoint armed an auto-ladder (the static tripwire
   // failed, or it topped up lazily-listed hourlies), that fresh, pre-validated file wins. Every
@@ -357,6 +392,7 @@ async function main(): Promise<void> {
       cooldownMs: args.cooldownMs,
       live: args.live,
       maxAttempts: args.maxAttempts,
+      pmDepthFactor: args.pmDepthFactor,
     },
     log: record,
     isKilled: killed,
@@ -375,7 +411,10 @@ async function main(): Promise<void> {
               pmUsFeeProfile: args.pmFeeProfile,
               // Fragile leg first: PM US misses far more often than Kalshi (0/6 vs 4/4 on
               // 2026-12-24); a PM miss aborts before the Kalshi order exists — $0, no unwind.
+              // Wide gaps (makerCompletion enabled) instead take Kalshi first and REST the PM
+              // completing quote — the shout trade; see live.ts change 3.
               legOrder: 'fragile_first',
+              makerCompletion,
               recentPreflight: () => preflight,
               preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
               kalshiShardBalance: (ticker) => {
@@ -432,12 +471,19 @@ async function main(): Promise<void> {
   console.log(
     args.live
       ? `Micro-arb LIVE mode (ARMED${armedHow ? ` ${armedHow}` : ''}: max ${args.maxAttempts} attempt(s) in total, $${MICRO_ARB_MAX_DAILY_LOSS_USD} daily loss cap) — ` +
-          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
+          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ` +
+          `PM depth ≥ ${args.pmDepthFactor}× clip` +
+          (makerCompletion
+            ? ` · MAKER-COMPLETION on (gross ≥ ${(makerCompletion.minGrossEdgePct * 100).toFixed(1)}%, ` +
+              `worst ≥ ${(makerCompletion.minWorstCaseNetEdgePct * 100).toFixed(1)}%, TTL ${makerCompletion.ttlMs / 1000}s)`
+            : '') +
+          ` · ${args.durationSec}s\n` +
           `Logging to ${logFile} + micro-arb-live-ledger.jsonl\n` +
           `Feeds reconnect on their own; while one is down nothing is traded.\n` +
           `Kill switch: touch KILL (or ARB_KILL=1).`
       : `Micro-arb SHADOW mode (${args.preview ? 'WITH non-executing PM US previews' : 'local math only'}) — ` +
-          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ${args.durationSec}s\n` +
+          `${scope} · clip $${args.clipUsd}/leg · ${args.priceProtectionCents}¢ protection · PM US fee ${args.pmFeeProfile} · ` +
+          `PM depth ≥ ${args.pmDepthFactor}× clip · ${args.durationSec}s\n` +
           `Logging to ${logFile}\n` +
           `Kill switch: touch KILL (or ARB_KILL=1). ZERO live orders can be placed by this runner.`,
   )
@@ -458,6 +504,7 @@ async function main(): Promise<void> {
     const lines = [
       `[stats] updates=${s.updates} tickets=${s.tickets} previews=${s.previews} ` +
         `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
+        `depthRejects=${s.depthRejects} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState
           ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`

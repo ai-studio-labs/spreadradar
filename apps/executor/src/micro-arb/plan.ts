@@ -60,6 +60,8 @@ export interface MicroArbPlan {
   contracts: number
   detectionCost: number
   detectionNetEdgePct: number
+  /** Raw (pre-fee) edge at detection: 1 − (Kalshi ask + PM US ask) on the planned legs. */
+  detectionGrossEdgePct: number
   worstCaseCostPerPair: number
   worstCaseNetEdgePct: number
   worstCaseSpendUsd: number
@@ -234,6 +236,7 @@ export function planMicroArb(
         contracts,
         detectionCost: round4(detCost),
         detectionNetEdgePct: c.detectionNetEdgePct,
+        detectionGrossEdgePct: round4(1 - grossCost),
         worstCaseCostPerPair: worstCostPerPair,
         worstCaseNetEdgePct: worstEdge,
         worstCaseSpendUsd: spend,

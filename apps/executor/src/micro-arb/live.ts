@@ -70,7 +70,20 @@ export type MicroArbLiveEvent =
       /** Set when those balances came from a recent background reading rather than a fresh round trip. */
       preflightAgeMs?: number
       /** Leg sequencing for this attempt ('concurrent' unless the caller chose fragile-first). */
-      legOrder?: 'concurrent' | 'fragile_first'
+      legOrder?: 'concurrent' | 'fragile_first' | 'maker_completion'
+    }
+  | {
+      kind: 'arb_maker_rest_start'
+      ts: string
+      attemptId: string
+      restId: string
+      /** Number of Kalshi contracts the rest must complete against. */
+      kalshiFilledContracts: number
+      /** Outcome-side price cap that completes the arb with margin (receipt math). */
+      priceCapPerContract: number
+      ttlMs: number
+      order: PmUsOrderPreviewRequest
+      reason: string
     }
   | {
       kind: 'arb_leg_result'
@@ -199,9 +212,37 @@ export interface MicroArbLiveConfig {
    * instead of a stranded-leg unwind (2026-12-24: PM 0/6 fills, Kalshi 4/4, −$0.50 of unwind
    * slippage on otherwise-identical signals). A PM leg in an UNKNOWN state never aborts: the
    * Kalshi leg is withheld and the session halts for reconciliation, same as the unknown doctrine.
+   * 'maker_completion' (change 3) is chosen per-plan when the gap is wide and the config is set:
+   * Kalshi taker first, then REST the PM US leg at the price that completes the arb until TTL.
    */
-  legOrder?: 'concurrent' | 'fragile_first'
+  legOrder?: 'concurrent' | 'fragile_first' | 'maker_completion'
+  /**
+   * Change 3 — maker-completion mode (profit-completion spec 2026-12-24, "the shout trade").
+   * Present = enabled; only plans whose detection gross edge AND worst-case net edge clear the
+   * thresholds take this path. Kalshi is the deep reliable book (taker); PM US's phantom quotes
+   * can't be raced with IOCs (0/6 on 2026-12-24), so the completing quote RESTS on PM US —
+   * makers pay zero fees (verified 2026-12-20) — and the market comes to it within the TTL.
+   */
+  makerCompletion?: MakerCompletionConfig
 }
+
+export interface MakerCompletionConfig {
+  /** Wide-gap qualifier: raw detection edge (1 − both asks, pre-fee) must be at least this. */
+  minGrossEdgePct: number
+  /** ... and the plan's worst-case net edge at least this. */
+  minWorstCaseNetEdgePct: number
+  /** How long the PM US quote rests before cancel-on-expiry. */
+  ttlMs: number
+  /** Minimum worst-case margin locked into the rested completing price. */
+  minMarginPct: number
+}
+
+export const MAKER_COMPLETION_DEFAULTS = {
+  minGrossEdgePct: 0.04,
+  minWorstCaseNetEdgePct: 0.015,
+  ttlMs: 25_000,
+  minMarginPct: 0.005,
+} as const
 
 export type MicroArbAttemptResult =
   | { outcome: 'rejected'; reason: string }
@@ -337,6 +378,148 @@ export function buildUnwindOrder(
       manualOrderIndicator: 'MANUAL_ORDER_INDICATOR_AUTOMATIC',
     },
   }
+}
+
+/**
+ * Change 3 (maker-completion): the PM US rest order at the price that completes the arb.
+ * `kLeg` is the RESOLVED Kalshi leg. The outcome-side price cap is the most a PM US contract
+ * can cost while the pair still settles $1.00 with ≥ minMarginPct worst-case margin after
+ * Kalshi's actual fill price and fee; it rounds DOWN to the tick so the margin always holds.
+ * The rest never prices above the plan's own IOC limit — we never pay more than the taker plan
+ * would have. Null when no tick in [1¢, 99¢] completes (caller unwinds the Kalshi leg instead).
+ */
+export function buildMakerRestOrder(
+  plan: MicroArbPlan,
+  kLeg: LegFill,
+  config: MakerCompletionConfig,
+): { order: PmUsOrderPreviewRequest; pricePerContract: number; priceCapPerContract: number } | null {
+  const n = kLeg.filledContracts
+  if (!Number.isInteger(n) || n < 1) return null
+  const kAvg = kLeg.avgContractPrice ?? plan.kalshi.contractLimitPrice
+  const kFeePer = (kLeg.feeUsd ?? 0) / n
+  const cap = Math.floor((1 - kAvg - kFeePer - config.minMarginPct) * 100) / 100
+  if (cap < 0.01) return null
+  const pEff = Math.min(cap, plan.polymarketUs.contractLimitPrice)
+  if (pEff < 0.01) return null
+  // PM US `price.value` is ALWAYS the YES-side price; both branches land on the 1¢ grid.
+  const yesPrice = plan.polymarketUs.outcome === 'YES' ? pEff : Math.round((1 - pEff) * 100) / 100
+  if (yesPrice < 0.01 || yesPrice > 0.99) return null
+  return {
+    order: {
+      ...plan.polymarketUs.order,
+      price: { value: yesPrice.toFixed(4), currency: 'USD' },
+      quantity: n,
+      tif: 'TIME_IN_FORCE_GOOD_TILL_CANCEL',
+    },
+    pricePerContract: pEff,
+    priceCapPerContract: cap,
+  }
+}
+
+const MAKER_POLL_MS = 500
+
+/**
+ * Change 3 (maker-completion): poll the rested PM US order until it fills (cumQuantity reaches
+ * the Kalshi fill count), the TTL expires (cancel-on-expiry, then two final reads to catch a
+ * fill racing the cancel), or the kill switch trips (cancel + unknown → the caller's shared tail
+ * unwinds the Kalshi residual and halts). Read errors NEVER cut the rest short — a lagging read
+ * path must not cancel a live quote; only the deadline and the kill switch do. Maker fees are
+ * zero (verified 2026-12-20), so the venue's commission is the fee; when the venue reports none
+ * the fee books as 0 with the note on the record, never the taker model.
+ */
+export async function resolvePmUsMakerLeg(
+  clients: MicroArbLiveClients,
+  order: PmUsOrderPreviewRequest,
+  outcome: OutcomeSide,
+  targetContracts: number,
+  placed: PromiseSettledResult<PmUsOrderResponse>,
+  ttlMs: number,
+  sleep: (ms: number) => Promise<void>,
+  isKilled: () => boolean,
+  nowMs: () => number,
+): Promise<LegFill> {
+  const contractFromYes = (yesPx: number): number => (outcome === 'YES' ? yesPx : 1 - yesPx)
+  if (placed.status === 'rejected') {
+    return {
+      status: 'unknown',
+      filledContracts: 0,
+      error: `maker rest placement rejected: ${placed.reason instanceof Error ? placed.reason.message : String(placed.reason)} — Kalshi leg may be naked, halt for reconciliation`,
+    }
+  }
+  const res = placed.value
+  if (!res.id) {
+    return { status: 'unknown', filledContracts: 0, error: 'maker rest placement returned no order id' }
+  }
+  // Maker fees are zero (verified 2026-12-20): the venue's commission on the polled order is the
+  // fee; when no commission is reported the fee books as 0 with the note on the record — never
+  // the taker fee model.
+  let lastFee: number | undefined
+  const summarize = (filled: number, orderId: string, error?: string): LegFill => {
+    const leg: LegFill = { status: filledStatus(filled, targetContracts), orderId, filledContracts: filled, error }
+    leg.feeUsd = lastFee !== undefined ? lastFee : 0
+    if (lastFee === undefined) {
+      leg.error = `${error ? `${error}; ` : ''}maker fee: venue reported no commission — booked $0 (PM US makers pay 0, verified 2026-12-20)`
+    }
+    return leg
+  }
+  const readCum = async (): Promise<{ cum: number; avgYes?: number; state?: string; fee?: number } | undefined> => {
+    try {
+      const fetched = await clients.polymarketUs.getOrder(res.id!)
+      const fee = Number(fetched.commissionNotionalTotalCollected?.value)
+      if (Number.isFinite(fee)) lastFee = fee
+      return { cum: Math.max(0, Number(fetched.cumQuantity ?? 0)), avgYes: Number(fetched.avgPx?.value), state: fetched.state }
+    } catch {
+      return undefined
+    }
+  }
+  const cancel = async (): Promise<void> => {
+    try {
+      await clients.polymarketUs.cancelAllOrders([order.marketSlug])
+    } catch {
+      // Cancel failures are logged by the caller's tail; the final reads below still bound the fill.
+    }
+  }
+
+  const deadline = nowMs() + ttlMs
+  let lastRead: { cum: number; avgYes?: number; state?: string } | undefined
+  let readErrors = 0
+  for (;;) {
+    if (isKilled()) {
+      await cancel()
+      return summarize(lastRead?.cum ?? 0, res.id, 'kill switch during maker rest — cancelled, unwind the Kalshi residual')
+    }
+    const r = await readCum()
+    if (r === undefined) {
+      readErrors += 1
+    } else {
+      lastRead = r
+      if (r.cum >= targetContracts) {
+        const leg = summarize(
+          r.cum,
+          res.id,
+          r.state && !isTerminalPmUsOrderState(r.state) ? `rest filled while ${r.state}` : undefined,
+        )
+        if (r.avgYes !== undefined && Number.isFinite(r.avgYes)) {
+          leg.avgContractPrice = contractFromYes(r.avgYes)
+        }
+        return leg
+      }
+    }
+    if (nowMs() >= deadline) break
+    await sleep(MAKER_POLL_MS)
+  }
+  await cancel()
+  // Two final reads to catch a fill racing the cancel.
+  for (let i = 0; i < 2; i++) {
+    await sleep(250)
+    const r = await readCum()
+    if (r !== undefined) lastRead = r
+  }
+  const cum = lastRead?.cum ?? 0
+  const avg = lastRead?.avgYes !== undefined && Number.isFinite(lastRead.avgYes) ? contractFromYes(lastRead.avgYes) : undefined
+  const leg = summarize(cum, res.id, cum > 0 ? 'maker rest partially filled before TTL — remainder cancelled' : 'maker rest expired unfilled — cancelled')
+  leg.avgContractPrice = avg
+  return leg
 }
 
 function sumPmUsExecutions(
@@ -709,6 +892,13 @@ export async function executeMicroArbAttempt(
   const baseline = pmUsPositionBaseline(pmPositions, pmSlug)
   const minTsSec = Math.floor(now().getTime() / 1000) - 5
 
+  // Change 3 — maker-completion mode selection (per-plan): only WIDE gaps rest the PM US quote.
+  const makerCfg = config.makerCompletion
+  const useMaker =
+    makerCfg !== undefined &&
+    plan.detectionGrossEdgePct >= makerCfg.minGrossEdgePct &&
+    plan.worstCaseNetEdgePct >= makerCfg.minWorstCaseNetEdgePct
+
   // Durable intent BEFORE any network write can create an order.
   await ledger.append({
     kind: 'arb_attempt_start',
@@ -723,20 +913,28 @@ export async function executeMicroArbAttempt(
     pmUsBuyingPowerUsd: pmBuyingPower,
     pmUsBaseline: baseline,
     preflightAgeMs: useCached ? preflightAgeMs : undefined,
-    legOrder: config.legOrder ?? 'concurrent',
+    legOrder: useMaker ? 'maker_completion' : (config.legOrder ?? 'concurrent'),
   })
+
+  const appendLegResult = async (venue: 'kalshi' | 'polymarket_us', leg: LegFill): Promise<void> => {
+    await ledger.append({
+      kind: 'arb_leg_result',
+      ts: now().toISOString(),
+      attemptId,
+      venue,
+      status: leg.status,
+      orderId: leg.orderId,
+      filledContracts: leg.filledContracts,
+      avgContractPrice: leg.avgContractPrice,
+      feeUsd: leg.feeUsd,
+      error: leg.error,
+    })
+  }
 
   const kParams: CreateOrderParams & { clientOrderId: string } = {
     ...plan.kalshi.order,
     clientOrderId: kalshiClientOrderId,
   }
-  const [kSettled, pSettled] =
-    (config.legOrder ?? 'concurrent') === 'fragile_first'
-      ? ([undefined, (await Promise.allSettled([clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey)]))[0]!] as const)
-      : await Promise.allSettled([
-          clients.kalshi.createOrder(kParams),
-          clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey),
-        ])
 
   // 2026-12-22: a thrown PM read rejected Promise.all here, discarding the Kalshi leg's
   // in-flight resolution and skipping the leg records AND the unwind — the session halted
@@ -752,24 +950,75 @@ export async function executeMicroArbAttempt(
         }
   let kLeg: LegFill
   let pLeg: LegFill
-  if (kSettled === undefined) {
-    // Fragile-first: the PM US leg already fired above (alone). A clean miss aborts BEFORE the
+  if (useMaker && makerCfg) {
+    // Change 3 — the shout trade. Kalshi taker FIRST (the deep, reliable book), then REST the PM
+    // US completing quote until its TTL. A Kalshi miss costs $0 (no rest exists); every other
+    // failure shape (rest rejected / expired / partial / kill) resolves into the SAME shared tail
+    // as the IOC paths — residual unwind, P&L, attempt_end — so the money path stays singular.
+    const kOnly = await Promise.allSettled([clients.kalshi.createOrder(kParams)])
+    kLeg = settledLeg(
+      (await Promise.allSettled([resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kOnly[0]!, minTsSec, sleep, reconcileDelayMs, kFee)]))[0]!,
+      'kalshi',
+    )
+    await appendLegResult('kalshi', kLeg)
+    if (kLeg.status === 'unknown') {
+      pLeg = {
+        status: 'unfilled',
+        filledContracts: 0,
+        error: 'maker-completion: Kalshi leg unknown — PM rest withheld, halt for reconciliation',
+      }
+    } else if (kLeg.filledContracts <= 0) {
+      pLeg = {
+        status: 'unfilled',
+        filledContracts: 0,
+        error: 'maker-completion: Kalshi leg missed — PM rest never placed ($0)',
+      }
+    } else {
+      const rest = buildMakerRestOrder(plan, kLeg, makerCfg)
+      if (!rest) {
+        pLeg = {
+          status: 'unfilled',
+          filledContracts: 0,
+          error: 'maker-completion: no tick completes the arb with margin — PM rest impossible; unwinding the Kalshi leg',
+        }
+      } else {
+        const restId = randomUUID()
+        await ledger.append({
+          kind: 'arb_maker_rest_start',
+          ts: now().toISOString(),
+          attemptId,
+          restId,
+          kalshiFilledContracts: kLeg.filledContracts,
+          priceCapPerContract: rest.priceCapPerContract,
+          ttlMs: makerCfg.ttlMs,
+          order: rest.order,
+          reason:
+            `wide gap (gross ${(plan.detectionGrossEdgePct * 100).toFixed(2)}%, worst-case net ${(plan.worstCaseNetEdgePct * 100).toFixed(2)}%) — ` +
+            `resting PM US ${rest.order.intent} at YES ${rest.order.price.value} to complete ${kLeg.filledContracts} pair(s) within ${makerCfg.ttlMs}ms`,
+        })
+        const placed = await Promise.allSettled([clients.polymarketUs.placeOrder(rest.order, `srm-${restId}`)])
+        pLeg = await resolvePmUsMakerLeg(
+          clients,
+          rest.order,
+          plan.polymarketUs.outcome,
+          kLeg.filledContracts,
+          placed[0]!,
+          makerCfg.ttlMs,
+          sleep,
+          isKilled,
+          () => now().getTime(),
+        )
+      }
+    }
+    await appendLegResult('polymarket_us', pLeg)
+  } else if ((config.legOrder ?? 'concurrent') === 'fragile_first') {
+    // Fragile-first: the PM US leg fires alone. A clean miss aborts BEFORE the
     // Kalshi order exists — $0.00, no unwind. An unknown PM state withholds the Kalshi leg and
     // halts for reconciliation (it may have filled; never guess). A PM fill proceeds to Kalshi
     // and flows through the shared unwind/P&L tail below.
+    const pSettled = (await Promise.allSettled([clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey)]))[0]!
     pLeg = settledLeg((await Promise.allSettled([resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee)]))[0]!, 'polymarket_us')
-    await ledger.append({
-      kind: 'arb_leg_result',
-      ts: now().toISOString(),
-      attemptId,
-      venue: 'polymarket_us',
-      status: pLeg.status,
-      orderId: pLeg.orderId,
-      filledContracts: pLeg.filledContracts,
-      avgContractPrice: pLeg.avgContractPrice,
-      feeUsd: pLeg.feeUsd,
-      error: pLeg.error,
-    })
+    await appendLegResult('polymarket_us', pLeg)
     if (pLeg.status === 'unknown') {
       kLeg = {
         status: 'unfilled',
@@ -786,39 +1035,20 @@ export async function executeMicroArbAttempt(
       const kOnly = await Promise.allSettled([clients.kalshi.createOrder(kParams)])
       kLeg = settledLeg((await Promise.allSettled([resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kOnly[0]!, minTsSec, sleep, reconcileDelayMs, kFee)]))[0]!, 'kalshi')
     }
-    await ledger.append({
-      kind: 'arb_leg_result',
-      ts: now().toISOString(),
-      attemptId,
-      venue: 'kalshi',
-      status: kLeg.status,
-      orderId: kLeg.orderId,
-      filledContracts: kLeg.filledContracts,
-      avgContractPrice: kLeg.avgContractPrice,
-      feeUsd: kLeg.feeUsd,
-      error: kLeg.error,
-    })
+    await appendLegResult('kalshi', kLeg)
   } else {
+    const [kSettled, pSettled] = await Promise.allSettled([
+      clients.kalshi.createOrder(kParams),
+      clients.polymarketUs.placeOrder(plan.polymarketUs.order, pmUsIdempotencyKey),
+    ])
     const [kLegSettled, pLegSettled] = await Promise.allSettled([
       resolveKalshiLeg(clients, kParams, plan.kalshi.outcome, kSettled, minTsSec, sleep, reconcileDelayMs, kFee),
       resolvePmUsLeg(clients, plan.polymarketUs.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee),
     ])
     kLeg = settledLeg(kLegSettled, 'kalshi')
     pLeg = settledLeg(pLegSettled, 'polymarket_us')
-    for (const [venue, leg] of [['kalshi', kLeg], ['polymarket_us', pLeg]] as const) {
-      await ledger.append({
-        kind: 'arb_leg_result',
-        ts: now().toISOString(),
-        attemptId,
-        venue,
-        status: leg.status,
-        orderId: leg.orderId,
-        filledContracts: leg.filledContracts,
-        avgContractPrice: leg.avgContractPrice,
-        feeUsd: leg.feeUsd,
-        error: leg.error,
-      })
-    }
+    await appendLegResult('kalshi', kLeg)
+    await appendLegResult('polymarket_us', pLeg)
   }
 
   // Ambiguous leg: never trade against it, and never return early — the early return this
