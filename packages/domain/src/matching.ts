@@ -2226,6 +2226,25 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
       51000, 51250, 51500, 51750, 52000, 52250, 52500, 52750,
     ],
   }),
+  ...buildBtcHourlyUsPairs({
+    dateIso: '2026-12-26',
+    kalshiEventSuffix: '26DEC2616', // 4 PM ET — settles 21:00Z, inside the 12:44 PM PT window
+    pmUsEventSlug: 'btc-above-hr-2026-12-26-2100z',
+    closeTime: '2026-12-26T21:00:00Z',
+    hourLabel: '4:00 PM ET',
+    dateLabel: 'Dec 26, 2026',
+    auditedAt: '2026-12-26T17:56:00Z',
+    auditor:
+      'executor-session (scripts/audit-btc-hourly-ladder.ts run 2026-12-26 9:56 AM PT; PASS 41/41, band 47,400-51,400). ' +
+      'The 6/7/8 PM ET hourlies (2618/19/20) were still dormant at audit — Kalshi status initialized, PM US closed/not ' +
+      'listed (the documented lazy-activation pattern) — so they stay out of the curated list today; the v0.88 ' +
+      'auto-ladder probes them at window open (3 rounds × 5 min) and arms any that activate.',
+    aboveStrikes: [
+      47400, 47500, 47600, 47700, 47800, 47900, 48000, 48100, 48200, 48300, 48400, 48500, 48600, 48700, 48800, 48900,
+      49000, 49100, 49200, 49300, 49400, 49500, 49600, 49700, 49800, 49900, 50000, 50100, 50200, 50300, 50400, 50500,
+      50600, 50700, 50800, 50900, 51000, 51100, 51200, 51300, 51400,
+    ],
+  }),
 ]
 
 /**
