@@ -6,6 +6,9 @@ import {
   autoBuildWindowLadder,
   buildDailyLadder,
   buildHourlyLadder,
+  fetchDayRealizedPnl,
+  hourlyWindowsForDate,
+  upcomingHourlyWindows,
   checkDailyAbove,
   checkDailyRange,
   checkHourlyAbove,
@@ -400,6 +403,7 @@ describe('autoBuildWindowLadder', () => {
     const result = await autoBuildWindowLadder({
       now: new Date('2026-12-26T15:30:00-08:00'),
       ladderDate: DATE,
+      hours: [18, 19],
       fetch,
       probeRounds: 1,
       probeIntervalMs: 0,
@@ -538,5 +542,75 @@ describe('planUploads includes the auto-ladder receipt', () => {
     expect(live.map((p) => p.key).sort()).toEqual(['k/auto-ladder-2026-12-26.json', 'k/micro-arb-live-1.jsonl', 'k/micro-arb-live-ledger.jsonl'])
     const shadow = await planUploads('/logs', 0, 'k/', 'shadow', async () => ['auto-ladder-x.json', 'micro-arb-shadow-1.jsonl'], statFile)
     expect(shadow.map((p) => p.key).sort()).toEqual(['k/auto-ladder-x.json', 'k/micro-arb-shadow-1.jsonl'])
+  })
+})
+
+describe('v0.90 — continuous operation', () => {
+  const noSleep = () => Promise.resolve()
+
+  it('upcomingHourlyWindows discovers the live neighborhood, incl. tomorrow-date rollover', () => {
+    // 2026-12-26 8:44 PM PT = 2026-12-27T04:44Z. Horizon 5h → closes 04:46Z..09:44Z:
+    // Dec-26 hours 22(03:00Z ✗ past), 23(04:00Z ✗) — nothing from today; tomorrow's hours
+    // 0(05:00Z), 1(06:00Z), 2(07:00Z), 3(08:00Z), 4(09:00Z) all inside.
+    const now = new Date('2026-12-26T20:44:00-08:00')
+    const windows = upcomingHourlyWindows(now, 5)
+    expect(windows.every((w) => w.dateIso === '2026-12-27')).toBe(true)
+    expect(windows.map((w) => w.hour)).toEqual([0, 1, 2, 3, 4])
+    expect(windows[0]!.closeTime).toBe('2026-12-27T05:00:00Z')
+  })
+
+  it('upcomingHourlyWindows at 12:44 PM PT finds the flagship block (16/18/19/20)', () => {
+    const now = new Date('2026-12-26T12:44:00-08:00')
+    const windows = upcomingHourlyWindows(now, 5)
+    expect(windows.map((w) => w.hour)).toEqual([16, 18, 19, 20])
+    expect(windows.every((w) => w.dateIso === '2026-12-26')).toBe(true)
+  })
+
+  it('hourlyWindowsForDate covers 23 slots (daily hour excluded) with UTC rollover', () => {
+    const windows = hourlyWindowsForDate('2026-12-26')
+    expect(windows).toHaveLength(23)
+    expect(windows.map((w) => w.hour)).not.toContain(17)
+    expect(windows.find((w) => w.hour === 20)!.closeTime).toBe('2026-12-27T01:00:00Z')
+  })
+
+  it('allowSingleHourly anchors one real hourly (hourly tasks); without it the anchor refuses', async () => {
+    const h19 = hourlyFixtures(DATE, 19, SPOT)
+    const fetch: LadderVenueFetch = {
+      spotUsd: async () => SPOT,
+      kalshiMarket: async (t) => h19.kalshi.get(t) ?? null,
+      pmUsEventMarkets: async (slug) => (slug === h19.n.pmUsEventSlug ? h19.pm : []),
+    }
+    const base = {
+      now: new Date('2026-12-26T15:30:00-08:00'),
+      ladderDate: DATE,
+      hours: [19] as const,
+      fetch,
+      probeRounds: 1,
+      probeIntervalMs: 0,
+      sleep: noSleep,
+    }
+    const refused = await autoBuildWindowLadder(base)
+    expect(refused.ok).toBe(false)
+    expect(refused.reason).toMatch(/needs 2/)
+    const allowed = await autoBuildWindowLadder({ ...base, allowSingleHourly: true })
+    expect(allowed.ok).toBe(true)
+    expect(allowed.entries).toHaveLength(21)
+    expect(allowed.receipt.anchor).toBe('hourly-1x')
+  })
+
+  it('fetchDayRealizedPnl sums attemptPnlUsd across the day’s ledgers and skips garbage', async () => {
+    const s3 = { send: async () => ({}) }
+    const listObjects = async () => [{ Key: 'runs/2026-12-26/a/micro-arb-live-ledger.jsonl' }, { Key: 'runs/2026-12-26/b/micro-arb-live-ledger.jsonl' }, { Key: 'runs/2026-12-26/b/auto-ladder-x.json' }]
+    const bodies: Record<string, string> = {
+      'runs/2026-12-26/a/micro-arb-live-ledger.jsonl': [
+        JSON.stringify({ kind: 'arb_attempt_end', attemptPnlUsd: -0.05 }),
+        JSON.stringify({ kind: 'arb_attempt_start' }),
+        'not-json',
+      ].join('\n'),
+      'runs/2026-12-26/b/micro-arb-live-ledger.jsonl': JSON.stringify({ kind: 'arb_attempt_end', attemptPnlUsd: 1.23456 }),
+    }
+    const readObject = async (key: string) => bodies[key] ?? '** UNREADABLE **'
+    const total = await fetchDayRealizedPnl('bucket', '2026-12-26', s3, listObjects, readObject)
+    expect(total).toBeCloseTo(1.1846, 4)
   })
 })

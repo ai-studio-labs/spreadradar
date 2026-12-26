@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises'
+import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
 import { buildBtcDailyUsPairs, buildBtcHourlyUsPairs } from '@spreadradar/domain'
 import { localDateIso, selectSessionPairs } from './session.js'
@@ -138,6 +139,51 @@ export function hourlyBand(spot: number): number[] {
   const strikes: number[] = []
   for (let s = min; s <= max; s += HOURLY_GRID_USD) strikes.push(s)
   return strikes
+}
+
+export interface HourlyWindow {
+  /** Ladder date (EST settlement day) this hourly belongs to. */
+  dateIso: string
+  /** EST settlement hour (0-23). */
+  hour: number
+  closeTime: string
+}
+
+/** Kalshi's BTC daily occupies the 5 PM EST settlement slot (suffix …17, close 22:00Z) — the
+ *  hourly audits would pass it as a "17:00 hourly" and arm a duplicate book under hourly
+ *  eventKeys. It is always probed via buildDailyLadder instead; discovery skips the slot. */
+export const DAILY_SLOT_HOUR = 17
+
+/** All 23 hourly settlement slots of a ladder date (the daily slot excluded), UTC rollover included. */
+export function hourlyWindowsForDate(dateIso: string): HourlyWindow[] {
+  const windows: HourlyWindow[] = []
+  for (let hour = 0; hour < 24; hour++) {
+    if (hour === DAILY_SLOT_HOUR) continue
+    windows.push({ dateIso, hour, closeTime: hourlyNaming(dateIso, hour).closeTime })
+  }
+  return windows
+}
+
+/**
+ * Continuous-mode discovery (v0.90): the hourly ladders that can matter from `now` — closing
+ * within the horizon but not already expired. Scans PT-today AND PT-tomorrow (post-midnight-PT
+ * slots belong to tomorrow's dateIso). Kalshi decides which suffixes exist: windows for slots
+ * the venue hasn't listed fail their audit in the probe rounds and are recorded, never traded.
+ * Verified 2026-12-26: suffixes run past the 4–8 PM ET block (21/22/23 = 9/10/11 PM ET exist,
+ * PM US lists the matching events) — so this must not assume the flagship's four hours.
+ */
+export function upcomingHourlyWindows(now: Date = new Date(), horizonHours = 5): HourlyWindow[] {
+  const dateIso = localDateIso(now)
+  const next = new Date(`${dateIso}T12:00:00Z`)
+  next.setUTCDate(next.getUTCDate() + 1)
+  const minClose = now.getTime() + 2 * 60_000
+  const maxClose = now.getTime() + horizonHours * 3_600_000
+  return [...hourlyWindowsForDate(dateIso), ...hourlyWindowsForDate(next.toISOString().slice(0, 10))]
+    .filter((w) => {
+      const t = Date.parse(w.closeTime)
+      return t > minClose && t <= maxClose
+    })
+    .sort((a, b) => Date.parse(a.closeTime) - Date.parse(b.closeTime))
 }
 
 /** The venue reads a build needs. Injectable in tests; `liveLadderVenueFetch` is the real one. */
@@ -437,6 +483,8 @@ export async function buildHourlyLadder(
 export interface LadderRoundReceipt {
   round: number
   kind: 'daily' | `hourly-${number}`
+  /** Set when the hourly belongs to a different ladder date than the receipt (UTC rollover). */
+  dateIso?: string
   spotUsd: number
   checked: number
   armed: number
@@ -449,8 +497,8 @@ export interface LadderBuildReceipt {
   ladderDate: string
   minEntries: number
   minDailyAbove: number
-  /** Which anchor satisfied the floor: the daily core, or two real hourly cores. */
-  anchor?: 'daily' | 'hourly-2x'
+  /** Which anchor satisfied the floor: the daily core, or 1–2 real hourly cores. */
+  anchor?: 'daily' | 'hourly-1x' | 'hourly-2x'
   rounds: LadderRoundReceipt[]
   entries: string[]
   ok: boolean
@@ -477,7 +525,12 @@ const DEFAULT_PROBE_INTERVAL_MS = 5 * 60_000
 export async function autoBuildWindowLadder(opts: {
   now?: Date
   ladderDate?: string
+  /** Legacy explicit hours (paired with ladderDate) — tests and the flagship. */
   hours?: readonly number[]
+  /** Continuous mode: explicit windows override discovery. */
+  windows?: readonly HourlyWindow[]
+  /** Continuous mode (hourly tasks): ONE real hourly anchors a window, not two. */
+  allowSingleHourly?: boolean
   probeRounds?: number
   probeIntervalMs?: number
   minEntries?: number
@@ -489,11 +542,20 @@ export async function autoBuildWindowLadder(opts: {
 } = {}): Promise<AutoBuildResult> {
   const now = opts.now ?? new Date()
   const ladderDate = opts.ladderDate ?? localDateIso(now)
-  const hours = opts.hours ?? DEFAULT_HOURS
+  // Probe set: explicit hours (legacy), explicit windows, or discovery over the live
+  // neighborhood. Each window carries its own dateIso — post-midnight-PT slots belong to
+  // tomorrow's ladder date.
+  const windows: HourlyWindow[] =
+    opts.windows !== undefined
+      ? [...opts.windows]
+      : opts.hours !== undefined
+        ? opts.hours.map((hour) => ({ dateIso: ladderDate, hour, closeTime: hourlyNaming(ladderDate, hour).closeTime }))
+        : upcomingHourlyWindows(now)
   const probeRounds = opts.probeRounds ?? DEFAULT_PROBE_ROUNDS
   const probeIntervalMs = opts.probeIntervalMs ?? DEFAULT_PROBE_INTERVAL_MS
   const minEntries = opts.minEntries ?? DEFAULT_MIN_ENTRIES
   const minDailyAbove = opts.minDailyAbove ?? DEFAULT_MIN_DAILY_ABOVE
+  const anchorHourlies = opts.allowSingleHourly ? 1 : 2
   const log = opts.log ?? ((): void => {})
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   // When the caller injects one fetch it is reused across rounds (tests drive it); live runs get
@@ -516,7 +578,8 @@ export async function autoBuildWindowLadder(opts: {
   }
 
   let daily: LadderBuildResult | undefined
-  const hourlies = new Map<number, LadderBuildResult>()
+  const hourlies = new Map<string, LadderBuildResult>()
+  const windowKey = (w: HourlyWindow): string => `${w.dateIso}T${String(w.hour).padStart(2, '0')}`
   for (let round = 0; round < probeRounds; round++) {
     if (round > 0) await sleep(probeIntervalMs)
     const fetch = fetchFor(round)
@@ -536,38 +599,50 @@ export async function autoBuildWindowLadder(opts: {
           `${daily.passedRangeStarts.length} range) at spot $${spot.toLocaleString('en-US')} — ${daily.failures.length} failure line(s)`,
       )
     }
-    for (const hour of hours) {
-      if (hourlies.has(hour)) continue
-      const h = await buildHourlyLadder(ladderDate, hour, spot, fetch, now)
-      receipt.rounds.push({ round, kind: `hourly-${hour}`, spotUsd: spot, checked: h.checked, armed: h.entries.length, failures: h.failures })
+    for (const window of windows) {
+      const key = windowKey(window)
+      if (hourlies.has(key)) continue
+      const h = await buildHourlyLadder(window.dateIso, window.hour, spot, fetch, now)
+      receipt.rounds.push({
+        round,
+        kind: `hourly-${window.hour}`,
+        dateIso: window.dateIso,
+        spotUsd: spot,
+        checked: h.checked,
+        armed: h.entries.length,
+        failures: h.failures,
+      })
       if (h.entries.length > 0) {
-        hourlies.set(hour, h)
-        log(`round ${round}: hourly ${hour}:00 ET armed ${h.entries.length} pair(s)`)
+        hourlies.set(key, h)
+        log(`round ${round}: hourly ${window.dateIso} ${window.hour}:00 ET armed ${h.entries.length} pair(s)`)
       } else {
-        log(`round ${round}: hourly ${hour}:00 ET NOT armed — ${h.failures.length} failure line(s)`)
+        log(`round ${round}: hourly ${window.dateIso} ${window.hour}:00 ET NOT armed — ${h.failures.length} failure line(s)`)
       }
     }
-    if (daily.passedAboveStrikes.length >= minDailyAbove && hours.every((h) => hourlies.has(h))) break
+    if (daily.passedAboveStrikes.length >= minDailyAbove && windows.every((w) => hourlies.has(windowKey(w)))) break
   }
 
   if (!daily) return fail('no probe round ran')
   const armedHourlies = [...hourlies.values()]
-  // Anchor rule (operator 2026-12-25): the daily core anchors a normal window; on late/manual
-  // starts the daily may already be settled, in which case ≥2 hourlies each carrying a real core
-  // anchor it instead. One thin hourly alone never arms a window.
+  // Anchor rule (operator 2026-12-25; hourly tasks relaxed 2026-12-26): the daily core anchors a
+  // normal window; without it, N hourlies each carrying a real core anchor it instead — one thin
+  // hourly only when the caller explicitly allows it (continuous hourly tasks).
   const dailyCoreOk = daily.passedAboveStrikes.length >= minDailyAbove
   const hourlyAnchors = armedHourlies.filter((h) => h.passedAboveStrikes.length >= minDailyAbove).length
-  if (!dailyCoreOk && hourlyAnchors < 2) {
+  if (!dailyCoreOk && hourlyAnchors < anchorHourlies) {
     return fail(
       `no anchor: daily above-core ${daily.passedAboveStrikes.length} < ${minDailyAbove} and only ` +
-        `${hourlyAnchors} hourly ladder(s) with a ${minDailyAbove}+ core — refusing to trade`,
+        `${hourlyAnchors} hourly ladder(s) with a ${minDailyAbove}+ core (needs ${anchorHourlies}) — refusing to trade`,
     )
   }
   const entries = [...daily.entries, ...armedHourlies.flatMap((h) => h.entries)]
-  if (entries.length < minEntries) {
-    return fail(`${entries.length} audited pair(s) < floor ${minEntries} — refusing to trade`)
+  // A single-hourly window legitimately carries just one ~21-pair band — scale the floor down
+  // for that mode; the daily/2-hourly windows keep the full anti-half-load floor.
+  const effectiveMinEntries = opts.allowSingleHourly ? Math.min(minEntries, 10) : minEntries
+  if (entries.length < effectiveMinEntries) {
+    return fail(`${entries.length} audited pair(s) < floor ${effectiveMinEntries} — refusing to trade`)
   }
-  receipt.anchor = dailyCoreOk ? 'daily' : 'hourly-2x'
+  receipt.anchor = dailyCoreOk ? 'daily' : anchorHourlies === 1 ? 'hourly-1x' : 'hourly-2x'
   receipt.entries = entries.map((e) => e.eventKey)
   receipt.ok = true
   log(`OK: ${entries.length} pair(s) armed (anchor ${receipt.anchor})`)
@@ -585,6 +660,50 @@ export function mergeAutoLadderEntries(
 
 /** Auto-built pair sets are only trustworthy minutes after the audit ran. */
 export const AUTO_LADDER_FILE_TTL_MS = 15 * 60_000
+
+/**
+ * Persistent daily breaker (v0.90): sum `attemptPnlUsd` across every live ledger this calendar
+ * day already uploaded to the runs bucket, so each new task starts with the day's realized P&L
+ * and the $15 breaker means the DAY, not the task. Best-effort: unreadable files are skipped,
+ * never fatal — a fresh day with no receipts reads 0.
+ */
+export async function fetchDayRealizedPnl(
+  bucket: string,
+  ladderDate: string,
+  s3: { send(cmd: unknown): Promise<unknown> },
+  listObjects: (prefix: string) => Promise<Array<{ Key?: string }>> = async (prefix) => {
+    const res = (await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, MaxKeys: 1000 }))) as {
+      Contents?: Array<{ Key?: string }>
+    }
+    return res.Contents ?? []
+  },
+  readObject: (key: string) => Promise<string> = async (key) => {
+    const res = (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))) as {
+      Body?: { transformToString(): Promise<string> }
+    }
+    return res.Body?.transformToString() ?? ''
+  },
+): Promise<number> {
+  const keys = (await listObjects(`runs/${ladderDate}/`))
+    .map((o) => o.Key)
+    .filter((k): k is string => typeof k === 'string' && k.endsWith('micro-arb-live-ledger.jsonl'))
+  let total = 0
+  for (const key of keys) {
+    try {
+      const body = await readObject(key)
+      for (const line of body.split('\n')) {
+        if (!line.includes('"arb_attempt_end"')) continue
+        const row = JSON.parse(line) as { kind?: string; attemptPnlUsd?: number }
+        if (row.kind === 'arb_attempt_end' && Number.isFinite(row.attemptPnlUsd)) {
+          total += row.attemptPnlUsd!
+        }
+      }
+    } catch {
+      // A unreadable receipt never blocks the day total — the breaker errs toward trading.
+    }
+  }
+  return Math.round(total * 10_000) / 10_000
+}
 
 /**
  * Loads and re-validates an auto-ladder file for the runner. Freshness (mtime inside the TTL),

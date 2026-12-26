@@ -166,6 +166,9 @@ export interface MicroArbSessionState {
   realizedPnlUsd: number
   halted: boolean
   haltReason?: string
+  /** v0.90 circuit breakers: losing unwinds chain and cumulative unwind drag. */
+  consecutiveUnwindLosses?: number
+  totalUnwindDragUsd?: number
 }
 
 /**
@@ -224,6 +227,14 @@ export interface MicroArbLiveConfig {
    * makers pay zero fees (verified 2026-12-20) — and the market comes to it within the TTL.
    */
   makerCompletion?: MakerCompletionConfig
+  /**
+   * v0.90 circuit breakers (unattended-safety layer for continuous operation). A chain of losing
+   * unwinds means the venues are systematically filling us and moving against — stop. The drag
+   * cap bounds the day's total unwind cost regardless of chain length. Halts are for the day
+   * (the operator's pause script remains the master stop).
+   */
+  maxConsecutiveUnwindLosses?: number
+  maxUnwindDragUsd?: number
 }
 
 export interface MakerCompletionConfig {
@@ -826,6 +837,20 @@ export async function executeMicroArbAttempt(
     state.haltReason = `daily loss cap reached (${state.realizedPnlUsd.toFixed(2)} <= -${maxDailyLoss})`
     return reject(state.haltReason)
   }
+  // v0.90 circuit breakers: unwind losses are the expensive failure shape — a chain of them or
+  // a heavy drag day means conditions are wrong (adverse selection, venue behavior drift).
+  const maxUnwindChain = config.maxConsecutiveUnwindLosses ?? 3
+  if ((state.consecutiveUnwindLosses ?? 0) >= maxUnwindChain) {
+    state.halted = true
+    state.haltReason = `circuit breaker: ${state.consecutiveUnwindLosses} consecutive losing unwinds — halt for the day`
+    return reject(state.haltReason)
+  }
+  const maxUnwindDrag = config.maxUnwindDragUsd ?? 1
+  if ((state.totalUnwindDragUsd ?? 0) >= maxUnwindDrag) {
+    state.halted = true
+    state.haltReason = `circuit breaker: unwind drag $${state.totalUnwindDragUsd!.toFixed(4)} >= $${maxUnwindDrag} — halt for the day`
+    return reject(state.haltReason)
+  }
   if (plan.contracts < 1 || plan.worstCaseNetEdgePct < 0.005) {
     return reject('plan fails minimum worst-case net edge (0.5%)')
   }
@@ -1184,6 +1209,22 @@ export async function executeMicroArbAttempt(
   attemptPnl = round4(attemptPnl)
   state.realizedPnlUsd = round4(state.realizedPnlUsd + attemptPnl)
 
+  const outcome =
+    ambiguousVenue !== undefined || residualAfterUnwind !== 0
+      ? 'manual_intervention_required'
+      : residualYes !== 0
+        ? 'unwound'
+        : 'hedged'
+
+  // v0.90 circuit-breaker accounting: a losing unwind extends the chain, a completed hedge
+  // (or a $0 day) resets it. Drag accumulates until the day-level cap halts the session.
+  if (outcome === 'unwound' && attemptPnl < 0) {
+    state.consecutiveUnwindLosses = (state.consecutiveUnwindLosses ?? 0) + 1
+    state.totalUnwindDragUsd = round4((state.totalUnwindDragUsd ?? 0) + -attemptPnl)
+  } else if (outcome === 'hedged') {
+    state.consecutiveUnwindLosses = 0
+  }
+
   if (ambiguousVenue) {
     state.halted = true
     state.haltReason = `ambiguous order state on ${ambiguousVenue} — reconcile manually before further trading${unwindError ? `; unwind error: ${unwindError}` : ''}`
@@ -1194,13 +1235,6 @@ export async function executeMicroArbAttempt(
     state.halted = true
     state.haltReason = `daily loss cap reached (${state.realizedPnlUsd.toFixed(2)} <= -${maxDailyLoss})`
   }
-
-  const outcome =
-    ambiguousVenue !== undefined || residualAfterUnwind !== 0
-      ? 'manual_intervention_required'
-      : residualYes !== 0
-        ? 'unwound'
-        : 'hedged'
 
   await ledger.append({
     kind: 'arb_attempt_end',

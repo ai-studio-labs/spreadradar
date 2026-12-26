@@ -105,6 +105,9 @@ export class TraderStack extends Stack {
         // completing quote (GTC, 25s TTL, makers pay $0). Guardrails unchanged: $15 breaker,
         // auto-unwind, kill switch. Set to '0' to disarm without a redeploy of the image.
         TRADER_MAKER_COMPLETION: '1',
+        // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
+        // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
+        TRADER_ALLOW_SINGLE_HOURLY: '1',
         TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
       },
       secrets: {
@@ -141,11 +144,39 @@ export class TraderStack extends Stack {
       }),
     })
 
+    // v0.90 continuous operation (operator 2026-12-26, "lets build this"): a fresh task every
+    // hour AFTER the flagship window (13:02–23:02 PT) — the auto-ladder discovers whichever
+    // hourly ladders are actually live (verified: suffixes run well past 8 PM ET), arms them,
+    // and the task dies at its last pair's settlement. The $15 breaker is shared across all
+    // tasks via the day-PNL seed. Same locks as the flagship: non-sports, $5 clip, maker mode,
+    // auto-unwind, circuit breakers. Coverage 12:44 PM–11 PM PT today; overnight slots in v0.91.
+    const hourlyEnabled = this.node.tryGetContext('traderHourlyScheduleEnabled') === '1'
+    const hourlySchedule = new Schedule(this, 'HourlyBtcLadder', {
+      scheduleName: 'spreadradar-trader-hourly-btc-ladder',
+      schedule: ScheduleExpression.cron({
+        minute: '2',
+        hour: '13-23',
+        timeZone: TimeZone.of('America/Los_Angeles'),
+      }),
+      enabled: hourlyEnabled,
+      description:
+        'Continuous hourly BTC-ladder sessions (operator 2026-12-26): auto-discover live hourly ' +
+        'ladders, trade them until settlement, receipts per ladder. Shares the calendar-day loss breaker.',
+      target: new EcsRunFargateTask(cluster, {
+        taskDefinition: taskDef,
+        vpcSubnets: { subnetType: SubnetType.PUBLIC },
+        securityGroups: [sg],
+        assignPublicIp: true,
+      }),
+    })
+
     new CfnOutput(this, 'TraderCluster', { value: cluster.clusterName })
     new CfnOutput(this, 'TraderRepoUri', { value: repo.repositoryUri })
     new CfnOutput(this, 'TraderRunsBucket', { value: runs.bucketName })
     new CfnOutput(this, 'TraderSchedule', { value: schedule.scheduleName })
     new CfnOutput(this, 'TraderScheduleEnabled', { value: String(scheduleEnabled) })
+    new CfnOutput(this, 'TraderHourlySchedule', { value: hourlySchedule.scheduleName })
+    new CfnOutput(this, 'TraderHourlyScheduleEnabled', { value: String(hourlyEnabled) })
     new CfnOutput(this, 'TraderPublicSubnets', { value: vpc.publicSubnets.map((s) => s.subnetId).join(',') })
     new CfnOutput(this, 'TraderSecurityGroup', { value: sg.securityGroupId })
   }

@@ -339,7 +339,13 @@ async function main(): Promise<void> {
       }
       armedHow = 'typed'
     }
-    liveState = { attemptsUsed: 0, realizedPnlUsd: 0, halted: false }
+    liveState = {
+      attemptsUsed: 0,
+      // v0.90: cloud-entry seeds the day's realized P&L from prior tasks' receipts, so the $15
+      // breaker covers the calendar day across the flagship + hourly sessions.
+      realizedPnlUsd: Number(process.env.ARB_DAY_PNL_START ?? 0) || 0,
+      halted: false,
+    }
     liveLedger = new LocalMicroArbLiveLedger(logDir)
   }
 
@@ -415,6 +421,9 @@ async function main(): Promise<void> {
               // completing quote — the shout trade; see live.ts change 3.
               legOrder: 'fragile_first',
               makerCompletion,
+              // v0.90 circuit breakers: unwind-loss chain + day drag cap (env-tunable).
+              maxConsecutiveUnwindLosses: Number(process.env.TRADER_MAX_UNWIND_LOSSES ?? 3),
+              maxUnwindDragUsd: Number(process.env.TRADER_MAX_UNWIND_DRAG_USD ?? 1),
               recentPreflight: () => preflight,
               preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
               kalshiShardBalance: (ticker) => {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
 import { localDateIso, selectSessionPairs } from './session.js'
-import { autoBuildWindowLadder, mergeAutoLadderEntries } from './ladder-build.js'
+import { autoBuildWindowLadder, fetchDayRealizedPnl, mergeAutoLadderEntries } from './ladder-build.js'
 
 /**
  * Cloud entrypoint for the scheduled Fargate trader (TraderStack — infra/src/trader-stack.ts).
@@ -165,7 +165,11 @@ async function main(): Promise<void> {
   let autoFile: string | undefined
   if (autoLadderEnabled) {
     try {
-      const built = await autoBuildWindowLadder({ log: (line) => console.log(`CLOUD ENTRY: auto-ladder ${line}`) })
+      const built = await autoBuildWindowLadder({
+        // Continuous mode: an hourly task may anchor on ONE real hourly (its window is the ladder).
+        allowSingleHourly: process.env.TRADER_ALLOW_SINGLE_HOURLY === '1',
+        log: (line) => console.log(`CLOUD ENTRY: auto-ladder ${line}`),
+      })
       if (built.ok) {
         const staticEntries =
           staticStrikes > 0
@@ -243,6 +247,20 @@ async function main(): Promise<void> {
       childEnv.ARB_LIVE_ENABLED = 'true'
       childEnv.ARB_CLOUD_SCHEDULED = 'true'
       delete childEnv.ARB_LIVE_CONFIRM
+      // v0.90 persistent daily breaker: seed the session with the day's realized P&L summed from
+      // every prior live ledger this calendar day, so the $15 breaker means the DAY across any
+      // number of tasks (flagship + hourly). Read failures leave the seed unset — never block
+      // arming on bookkeeping.
+      const bucket = process.env.TRADER_RUNS_BUCKET
+      if (bucket) {
+        try {
+          const dayPnl = await fetchDayRealizedPnl(bucket, cfg.ladderDate, new S3Client({}))
+          childEnv.ARB_DAY_PNL_START = String(dayPnl)
+          console.log(`CLOUD ENTRY: day P&L seed $${dayPnl.toFixed(4)} — the $15 breaker covers the calendar day`)
+        } catch (err) {
+          console.error(`CLOUD ENTRY: day-PNL seed failed (${err instanceof Error ? err.message : String(err)}) — starting at $0`)
+        }
+      }
     }
 
     const child = spawn('npx', ['tsx', RUNNER_REL, ...buildRunnerArgv(cfg)], {
