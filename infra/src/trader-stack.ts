@@ -99,6 +99,12 @@ export class TraderStack extends Stack {
         TRADER_DURATION_SEC: '16260',
         // Live-attempt Telegram notifications (decision #4) — attempt class only, public channel.
         TELEGRAM_CHAT_ID: TELEGRAM_FREE_CHANNEL,
+        // Maker-completion (profit-completion change 3, "the shout trade") — ARMED operator
+        // 2026-12-26 after the Dec 26 window proved it: 4/5 live + 6/9 shadow signals qualified
+        // (gross ≥4% AND worst-case net ≥1.5%); every PM IOC miss on a wide gap becomes a resting
+        // completing quote (GTC, 25s TTL, makers pay $0). Guardrails unchanged: $15 breaker,
+        // auto-unwind, kill switch. Set to '0' to disarm without a redeploy of the image.
+        TRADER_MAKER_COMPLETION: '1',
         TZ: 'America/Los_Angeles', // the ladder date and the phrase of record are PT
       },
       secrets: {
