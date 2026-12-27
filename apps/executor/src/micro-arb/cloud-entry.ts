@@ -4,8 +4,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
-import { localDateIso, selectSessionPairs } from './session.js'
+import { localDateIso, ladderKeyOf, selectSessionPairs } from './session.js'
 import { autoBuildWindowLadder, fetchDayRealizedPnl, mergeAutoLadderEntries } from './ladder-build.js'
+import { claimLadders, heldLadderKeys, newRunId, s3ClaimStore } from './claims.js'
 
 /**
  * Cloud entrypoint for the scheduled Fargate trader (TraderStack — infra/src/trader-stack.ts).
@@ -237,7 +238,64 @@ async function main(): Promise<void> {
 
   const startedMs = Date.now()
   let code = 1
-  if (!refused) {
+  let claimsRefused = false
+
+  // v0.91.3 — single-writer ladder claims (SHADOW phase: write + log, never drop). Coordinates
+  // overlapping tasks (flagship × hourly) so two writers never trade the same ladder; enforcement
+  // (dropping held ladders) comes after a full shadow day verifies claim accuracy.
+  const claimsMode = process.env.TRADER_CLAIMS_MODE ?? 'shadow'
+  const bucketForClaims = process.env.TRADER_RUNS_BUCKET
+  if (!refused && mode === 'live' && bucketForClaims && claimsMode !== 'off') {
+    try {
+      const armedEntries: CuratedUsPairEntry[] = autoFile
+        ? (JSON.parse(await readFile(autoFile, 'utf8')) as { entries: CuratedUsPairEntry[] }).entries
+        : staticStrikes > 0
+          ? selectSessionPairs({ ladderDate: cfg.ladderDate }, { live: true, now: new Date() })
+          : []
+      if (armedEntries.length > 0) {
+        const runId = newRunId()
+        const outcomes = await claimLadders({
+          entries: armedEntries,
+          runId,
+          nowMs: startedMs,
+          store: s3ClaimStore(bucketForClaims, new S3Client({})),
+        })
+        for (const o of outcomes) {
+          const line =
+            `CLAIMS: ${o.ladderKey} ${o.status}` +
+            (o.holder ? ` (holder ${o.holder.runId.slice(0, 8)}, expires ${o.holder.expiresAt})` : '') +
+            (o.error ? ` (${o.error})` : '') +
+            ` — ${o.pairCount} pair(s)`
+          console.log(claimsMode === 'shadow' && o.status === 'held-by-other' ? `${line} [shadow: still trading]` : line)
+        }
+        await mkdir(LOG_DIR, { recursive: true })
+        await writeFile(
+          path.join(LOG_DIR, `claims-${cfg.ladderDate}.json`),
+          JSON.stringify({ runId, mode: claimsMode, startedAt: new Date(startedMs).toISOString(), outcomes }, null, 2),
+        )
+        if (claimsMode === 'enforce') {
+          const held = new Set(heldLadderKeys(outcomes))
+          if (held.size > 0) {
+            const remaining = armedEntries.filter((e) => !held.has(ladderKeyOf(e.eventKey)))
+            console.log(`CLAIMS: enforce dropped ${armedEntries.length - remaining.length} pair(s) on ${held.size} held ladder(s)`)
+            if (autoFile) {
+              const parsed = JSON.parse(await readFile(autoFile, 'utf8')) as { entries: unknown[] }
+              parsed.entries = remaining
+              await writeFile(autoFile, JSON.stringify(parsed, null, 2))
+            }
+            if (remaining.length === 0) {
+              console.log('CLAIMS: every armed ladder is held by another live task — refusing run')
+              claimsRefused = true
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error(`CLOUD ENTRY: claims phase failed (${err instanceof Error ? err.message : String(err)}) — continuing uncoordinated`)
+    }
+  }
+
+  if (!refused && !claimsRefused) {
     const childEnv = { ...process.env }
     if (autoFile) childEnv.ARB_AUTO_LADDER_FILE = autoFile
     if (mode === 'live') {
