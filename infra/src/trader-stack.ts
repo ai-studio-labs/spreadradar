@@ -168,9 +168,12 @@ export class TraderStack extends Stack {
     const hourlyEnabled = this.node.tryGetContext('traderHourlyScheduleEnabled') === '1'
     const hourlySchedule = new Schedule(this, 'HourlyBtcLadder', {
       scheduleName: 'spreadradar-trader-hourly-btc-ladder',
+      // v0.91.1 (approved 2026-12-27): 0–23 PT — full-day coverage. Hourlies for the early-ET
+      // block lazy-create; discovery already handles unlisted slots (receipt, never trade), so
+      // the first overnight runs double as the suffix census. Cost ≈ $0.25/night max.
       schedule: ScheduleExpression.cron({
         minute: '2',
-        hour: '13-23',
+        hour: '0-23',
         timeZone: TimeZone.of('America/Los_Angeles'),
       }),
       enabled: hourlyEnabled,
