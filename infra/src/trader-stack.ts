@@ -115,6 +115,10 @@ export class TraderStack extends Stack {
         // (raised from $15 with the 2026-12-27 capital step), auto-unwind, kill switch. Set to
         // '0' to disarm without a redeploy of the image.
         TRADER_MAKER_COMPLETION: '1',
+        // v0.93C: maker-side (rest-location) depth gate + v0.93B rest retries (1 = one re-rest
+        // or IOC retry after a rest expiry, per the 2026-12-27 execution-quality spec).
+        TRADER_MAKER_DEPTH_FACTOR: '1.5',
+        TRADER_MAKER_RETRY: '1',
         // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
         // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
         TRADER_ALLOW_SINGLE_HOURLY: '1',

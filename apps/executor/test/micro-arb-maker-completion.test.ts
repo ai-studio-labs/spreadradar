@@ -59,11 +59,14 @@ interface MockOptions {
   kalshiCreate?: MicroArbLiveClients['kalshi']['createOrder']
   pmPlace?: MicroArbLiveClients['polymarketUs']['placeOrder']
   pmGetOrder?: MicroArbLiveClients['polymarketUs']['getOrder']
+  /** v0.93A/B: book snapshots returned in call order (the last repeats). */
+  pmBooks?: Array<{ bids?: Array<{ px: { value: string; currency: string }; qty: string }>; offers?: Array<{ px: { value: string; currency: string }; qty: string }> }>
 }
 
 function mockClients(opts: MockOptions = {}) {
   const calls: string[] = []
   const restOrders: PmUsOrderPreviewRequest[] = []
+  let bookCalls = 0
   const clients: MicroArbLiveClients = {
     kalshi: {
       getBalance: vi.fn(async () => ({ balanceDollars: 50 })),
@@ -94,6 +97,13 @@ function mockClients(opts: MockOptions = {}) {
             cumQuantity: 0,
           })),
       ),
+      // v0.93A/B: no book by default — the maker path falls back to cap/floor pricing, which is
+      // exactly the pre-v0.93 behavior these fixtures were written against.
+      getMarketBook: vi.fn(async () => {
+        const b = opts.pmBooks?.[Math.min(bookCalls++, opts.pmBooks.length - 1)]
+        if (!b) throw new Error('no book in mock')
+        return { marketSlug: 'cpc-btc-above-day-2026-12-26-40000', ...b }
+      }),
       getOpenOrders: vi.fn(async () => ({ orders: [] })),
       cancelAllOrders: vi.fn(async () => ({})),
     },
@@ -416,5 +426,215 @@ describe('change 2 — PM US depth gate (session)', () => {
     )
     expect(session.stats().tickets).toBe(1)
     expect(session.stats().depthRejects).toBe(0)
+  })
+})
+
+/** Wide-gap BUY_LONG plan: Kalshi NO 0.40 vs PM US YES 0.42 → NO_KALSHI__YES_PMUS, gross ~17%. */
+function longPlan(): MicroArbPlan {
+  const quotes: MicroArbMarketQuotes = {
+    kalshiTicker: 'KXBTCD-26DEC2617-T49999.99',
+    pmUsSlug: 'cpc-btc-above-day-2026-12-26-50000',
+    kalshi: { yesBid: 0.59, yesAsk: 0.6, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-25T20:00:00Z' },
+    polymarketUs: { yesBid: 0.41, yesAsk: 0.42, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-25T20:00:00Z' },
+  }
+  const plan = planMicroArb(quotes, { clipUsdPerLeg: 10, pmUsFeeProfile: 'api_promo' })
+  if (!plan) throw new Error('expected long quotes to produce a plan')
+  if (plan.polymarketUs.order.intent !== 'ORDER_INTENT_BUY_LONG') throw new Error('fixture must be a BUY_LONG plan')
+  return plan
+}
+
+const kLeg10At49 = { status: 'filled' as const, filledContracts: 10, avgContractPrice: 0.49, feeUsd: 0.049 }
+
+describe('v0.93A — front-of-queue rest pricing', () => {
+  it('BUY_LONG rests at bestBid + 1 tick when that beats the deep ceiling', () => {
+    const rest = buildMakerRestOrder(longPlan(), kLeg10At49, MAKER, { yesBestBid: 0.4, yesBestAsk: 0.5 })!
+    expect(Number(rest.order.price.value)).toBe(0.41)
+    expect(rest.priceSource).toBe('front_plus_tick')
+    expect(rest.bookNow).toEqual({ yesBestBid: 0.4, yesBestAsk: 0.5 })
+  })
+
+  it('BUY_LONG never rests above the margin ceiling — the cap binds and says so', () => {
+    const rest = buildMakerRestOrder(longPlan(), kLeg10At49, MAKER, { yesBestBid: 0.42, yesBestAsk: 0.5 })!
+    expect(Number(rest.order.price.value)).toBe(0.43)
+    expect(rest.priceSource).toBe('cap')
+  })
+
+  it('BUY_LONG without a book keeps the pre-v0.93 ceiling price and receipts it', () => {
+    const rest = buildMakerRestOrder(longPlan(), kLeg10At49, MAKER)!
+    expect(Number(rest.order.price.value)).toBe(0.43)
+    expect(rest.priceSource).toBe('book_unavailable')
+  })
+
+  it('BUY_SHORT keeps the margin floor (already the fill-optimal legal price)', () => {
+    const rest = buildMakerRestOrder(widePlan(), kLeg10At49, MAKER, { yesBestBid: 0.4, yesBestAsk: 0.5 })!
+    expect(rest.priceSource).toBe('floor_margin')
+    expect(Number(rest.order.price.value)).toBeCloseTo(1 - rest.pricePerContract, 2)
+  })
+})
+
+describe('v0.93B — one re-rest before unwind', () => {
+  it('rest expiry + completion reachable at the touch → takes the IOC retry and hedges', async () => {
+    const plan = longPlan()
+    let placedCount = 0
+    const { clients, calls, restOrders } = mockClients({
+      pmBooks: [
+        { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.5000', currency: 'USD' }, qty: '100' }] },
+        { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }] },
+      ],
+      pmPlace: async (order, key) => {
+        placedCount += 1
+        return { id: key.startsWith('sri-') ? 'p-ord-ioc' : `p-ord-rest-${placedCount}` } as PmUsOrderResponse
+      },
+      pmGetOrder: async (id): Promise<PmUsOrder> =>
+        id === 'p-ord-ioc'
+          ? { id, marketSlug: 'cpc-btc-above-day-2026-12-26-50000', state: 'ORDER_STATE_FILLED', cumQuantity: plan.contracts, avgPx: { value: '0.4000', currency: 'USD' } }
+          : { id, marketSlug: 'cpc-btc-above-day-2026-12-26-50000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 },
+    })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 1 },
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('hedged')
+    expect(res.hedgedContracts).toBe(plan.contracts)
+    // One GTC rest, then the IOC — never a second rest.
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_GOOD_TILL_CANCEL')).toHaveLength(1)
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL')).toHaveLength(1)
+    expect(calls.some((c) => c.includes('TIME_IN_FORCE_IMMEDIATE_OR_CANCEL') && c.includes('sri-'))).toBe(true)
+    const kinds = ledger.events.map((e: MicroArbLiveEvent) => e.kind)
+    expect(kinds).toContain('arb_maker_retry')
+    expect(state.halted).toBe(false)
+  })
+
+  it('rest expiry + completion NOT reachable → exactly one more rest, then the shared unwind', async () => {
+    const plan = widePlan()
+    const { clients, calls, restOrders } = mockClients({
+      pmBooks: [
+        { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.5000', currency: 'USD' }, qty: '100' }] },
+      ],
+      pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+    })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const state = freshState()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, state, {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 1 },
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('unwound')
+    // Two rests total (initial + one retry), both GTC; exactly one unwind sell.
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_GOOD_TILL_CANCEL')).toHaveLength(2)
+    expect(calls.filter((c) => c.startsWith('kalshi:sell'))).toHaveLength(1)
+    const rests = ledger.events.filter((e): e is Extract<MicroArbLiveEvent, { kind: 'arb_maker_rest_start' }> => e.kind === 'arb_maker_rest_start')
+    expect(rests.map((r) => r.retry)).toEqual([0, 1])
+    expect(ledger.events.some((e) => e.kind === 'arb_maker_retry')).toBe(false)
+  })
+
+  it('maxRestRetries 0 restores single-rest behavior even when the retry book is reachable', async () => {
+    const plan = longPlan()
+    const { clients, restOrders } = mockClients({
+      pmBooks: [
+        { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.5000', currency: 'USD' }, qty: '100' }] },
+        { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }] },
+      ],
+      pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-50000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+    })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 0 },
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('unwound')
+    expect(restOrders).toHaveLength(1)
+  })
+
+  it('an unreadable retry book means no blind retry — straight to the unwind', async () => {
+    const plan = longPlan()
+    const { clients, restOrders } = mockClients({
+      // No pmBooks: the mock book throws, so fetchBookNow is undefined at retry time.
+      pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-50000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+    })
+    const res = await executeMicroArbAttempt(clients, new MemoryMicroArbLiveLedger(), plan, freshState(), {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 1 },
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('unwound')
+    expect(restOrders).toHaveLength(1)
+  })
+})
+
+describe('v0.93C — maker-side liquidity preflight (session)', () => {
+  function makerSession(pmBidQty: string, pmAskQty: string, makerDepthFactor: number) {
+    const records: Array<Record<string, unknown>> = []
+    const session = createMicroArbSession({
+      pairs: [
+        {
+          eventKey: 'CRYPTO-BTC-ABOVE-40000-12-26-K-US',
+          legVenue: 'kalshi',
+          kalshiTicker: 'KXBTCD-26DEC2617-T39999.99',
+          kalshiSide: 'YES',
+          polymarketUsSlug: 'cpc-btc-above-day-2026-12-26-40000',
+          polymarketUsEventSlug: 'btc-above-day-2026-12-26',
+          polymarketUsLeague: 'crypto',
+          polymarketUsYesLabel: 'Yes',
+          resolutionSource: 'CF Benchmarks BRTI',
+          closeTime: '2099-01-01T00:00:00Z',
+          resolutionAudit: { audited: true, auditor: 'fixture', auditedAt: '2026-12-25T00:00:00Z', notes: 'fixture' },
+          notes: 'fixture',
+          active: true,
+        } satisfies CuratedUsPairEntry,
+      ],
+      config: {
+        clipUsd: 5,
+        priceProtectionCents: 1,
+        pmFeeProfile: 'api_standard',
+        cooldownMs: 1000,
+        live: false,
+        maxAttempts: 3,
+        makerCompletion: { minGrossEdgePct: 0.04, minWorstCaseNetEdgePct: 0.015 },
+        makerDepthFactor,
+      },
+      log: (obj) => records.push(obj),
+      emit: () => {},
+    })
+    session.setPmShortCapacityUsd(50)
+    const ts = new Date().toISOString()
+    session.onKalshiBook({ ticker: 'KXBTCD-26DEC2617-T39999.99', top: { yesBid: 0.4, yesAsk: 0.41, yesBidSize: 5000, yesAskSize: 5000 }, recvTs: ts })
+    session.onPmUsMessage(
+      { marketData: { marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'MARKET_STATE_OPEN', bids: [{ px: { value: '0.5000', currency: 'USD' }, qty: pmBidQty }], offers: [{ px: { value: '0.5100', currency: 'USD' }, qty: pmAskQty }] } },
+      ts,
+    )
+    return { session, records }
+  }
+
+  it('a maker-eligible plan with thin rest-side depth dies pre-ticket, loud and counted', () => {
+    // YES_KALSHI__NO_PMUS → the rest is a BUY_SHORT (an ask) → the gate reads askSize.
+    const { session, records } = makerSession('500', '3', 1.5)
+    const stats = session.stats()
+    expect(stats.tickets).toBe(0)
+    expect(stats.makerDepthRejects).toBe(1)
+    expect(stats.pairs[0]!.makerDepthRejects).toBe(1)
+    expect(records.some((r) => r.kind === 'maker_depth_reject')).toBe(true)
+  })
+
+  it('the same signal tickets when the rest side is deep', () => {
+    const { session, records } = makerSession('500', '500', 1.5)
+    expect(session.stats().tickets).toBe(1)
+    expect(session.stats().makerDepthRejects).toBe(0)
+    expect(records.some((r) => r.kind === 'shadow_ticket')).toBe(true)
+  })
+
+  it('factor 0 disables the gate — previous semantics preserved', () => {
+    const { session } = makerSession('500', '3', 0)
+    expect(session.stats().tickets).toBe(1)
+    expect(session.stats().makerDepthRejects).toBe(0)
   })
 })

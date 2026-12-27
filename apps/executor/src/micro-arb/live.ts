@@ -19,6 +19,7 @@ import type {
 } from '@spreadradar/kalshi-client'
 import type {
   PmUsBalancesResponse,
+  PmUsBook,
   PmUsExecution,
   PmUsOrder,
   PmUsOrderPreviewRequest,
@@ -51,6 +52,7 @@ export interface MicroArbLiveClients {
     getPortfolioPositions(): Promise<PmUsPositionsResponse>
     placeOrder(order: PmUsOrderPreviewRequest, idempotencyKey: string): Promise<PmUsOrderResponse>
     getOrder(orderId: string): Promise<PmUsOrder>
+    getMarketBook(slug: string): Promise<PmUsBook>
     getOpenOrders(): Promise<{ orders?: PmUsOrder[] }>
     cancelAllOrders(slugs?: string[]): Promise<Record<string, unknown>>
   }
@@ -80,12 +82,29 @@ export type MicroArbLiveEvent =
       ts: string
       attemptId: string
       restId: string
+      /** v0.93B: 0 = first rest, 1 = the single allowed retry after an expiry. */
+      retry?: number
+      /** v0.93A: which pricing rule set the rest price (BUY_SHORT rests are always floor_margin). */
+      priceSource?: 'front_plus_tick' | 'cap' | 'floor_margin' | 'book_unavailable'
+      /** v0.93A: the YES-side best bid/ask snapshot the pricing used, when the book was readable. */
+      bookNow?: { yesBestBid: number; yesBestAsk: number }
       /** Number of Kalshi contracts the rest must complete against. */
       kalshiFilledContracts: number
       /** Outcome-side price cap that completes the arb with margin (receipt math). */
       priceCapPerContract: number
       ttlMs: number
       order: PmUsOrderPreviewRequest
+      reason: string
+    }
+  | {
+      /** v0.93B: a rest expiry followed by a re-evaluation that found the completion reachable. */
+      kind: 'arb_maker_retry'
+      ts: string
+      attemptId: string
+      retry: number
+      mode: 'ioc_taker'
+      yesPrice: number
+      bookNow?: { yesBestBid: number; yesBestAsk: number }
       reason: string
     }
   | {
@@ -249,6 +268,19 @@ export interface MakerCompletionConfig {
   ttlMs: number
   /** Minimum worst-case margin locked into the rested completing price. */
   minMarginPct: number
+  /**
+   * v0.93B: rest expiries get this many RE-TRIES against fresh books before the shared unwind
+   * tail runs. Each retry re-evaluates: if the completing price is reachable as a TAKER at the
+   * touch, it takes the sure IOC instead of resting again; otherwise it re-rests (front-priced
+   * where legal). Default 1 (spec 2026-12-27); 0 restores pure v0.89 behavior.
+   */
+  maxRestRetries?: number
+}
+
+/** Best YES-side bid/ask snapshot used to price/diagnose a maker rest (from getMarketBook). */
+export interface PmYesBookNow {
+  yesBestBid: number
+  yesBestAsk: number
 }
 
 export const MAKER_COMPLETION_DEFAULTS = {
@@ -401,12 +433,24 @@ export function buildUnwindOrder(
  * Kalshi's actual fill price and fee; it rounds DOWN to the tick so the margin always holds.
  * The rest never prices above the plan's own IOC limit — we never pay more than the taker plan
  * would have. Null when no tick in [1¢, 99¢] completes (caller unwinds the Kalshi leg instead).
+ *
+ * v0.93A: with `bookNow` (best YES bid/ask at rest time) the BUY_LONG rest (a bid) prices at
+ * bestBid + 1 tick when that beats the deep ceiling — front of queue instead of the depth of
+ * the book. BUY_SHORT already rests at the margin floor (the cheapest legal ask), which IS the
+ * fill-optimal price, so it is unchanged; the receipts say which source priced the rest.
  */
 export function buildMakerRestOrder(
   plan: MicroArbPlan,
   kLeg: LegFill,
   config: MakerCompletionConfig,
-): { order: PmUsOrderPreviewRequest; pricePerContract: number; priceCapPerContract: number } | null {
+  bookNow?: PmYesBookNow,
+): {
+  order: PmUsOrderPreviewRequest
+  pricePerContract: number
+  priceCapPerContract: number
+  priceSource: 'front_plus_tick' | 'cap' | 'floor_margin' | 'book_unavailable'
+  bookNow?: PmYesBookNow
+} | null {
   const n = kLeg.filledContracts
   if (!Number.isInteger(n) || n < 1) return null
   const kAvg = kLeg.avgContractPrice ?? plan.kalshi.contractLimitPrice
@@ -415,8 +459,26 @@ export function buildMakerRestOrder(
   if (cap < 0.01) return null
   const pEff = Math.min(cap, plan.polymarketUs.contractLimitPrice)
   if (pEff < 0.01) return null
-  // PM US `price.value` is ALWAYS the YES-side price; both branches land on the 1¢ grid.
-  const yesPrice = plan.polymarketUs.outcome === 'YES' ? pEff : Math.round((1 - pEff) * 100) / 100
+  const intent = plan.polymarketUs.order.intent
+  let yesPrice: number
+  let priceSource: 'front_plus_tick' | 'cap' | 'floor_margin' | 'book_unavailable'
+  if (intent === 'ORDER_INTENT_BUY_SHORT') {
+    // Selling YES (buying NO): margin floor is the fill-optimal legal price — v0.93A leaves it.
+    yesPrice = Math.round((1 - pEff) * 100) / 100
+    priceSource = 'floor_margin'
+  } else {
+    // Buying YES: the deep ceiling is legal but unfilled-into-air (Dec 26: rests at the ceiling
+    // expired 4×). With a book, bid bestBid + 1 tick — never above the cap, never below 1¢.
+    const ceiling = Math.round(pEff * 100) / 100
+    if (bookNow && Number.isFinite(bookNow.yesBestBid)) {
+      const front = Math.round((bookNow.yesBestBid + 0.01) * 100) / 100
+      yesPrice = Math.min(front, ceiling)
+      priceSource = yesPrice < ceiling ? 'front_plus_tick' : 'cap'
+    } else {
+      yesPrice = ceiling
+      priceSource = 'book_unavailable'
+    }
+  }
   if (yesPrice < 0.01 || yesPrice > 0.99) return null
   return {
     order: {
@@ -427,6 +489,45 @@ export function buildMakerRestOrder(
     },
     pricePerContract: pEff,
     priceCapPerContract: cap,
+    priceSource,
+    bookNow,
+  }
+}
+
+/**
+ * v0.93B: can the arb still complete at the PM US touch RIGHT NOW? Returns the IOC order to
+ * fire when the completing price is reachable as a taker (strictly better than re-resting: the
+ * completion is immediate), or null when only a (possibly re-priced) rest could complete it.
+ */
+export function makerCompleteIocNow(
+  plan: MicroArbPlan,
+  kLeg: LegFill,
+  config: MakerCompletionConfig,
+  bookNow: PmYesBookNow,
+): { order: PmUsOrderPreviewRequest; yesPrice: number } | null {
+  const n = kLeg.filledContracts
+  if (!Number.isInteger(n) || n < 1) return null
+  const kAvg = kLeg.avgContractPrice ?? plan.kalshi.contractLimitPrice
+  const kFeePer = (kLeg.feeUsd ?? 0) / n
+  const cap = Math.floor((1 - kAvg - kFeePer - config.minMarginPct) * 100) / 100
+  if (cap < 0.01) return null
+  if (plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_SHORT') {
+    // Buying NO: reachable when the YES best bid is at/above the margin floor.
+    const yesFloor = Math.round((1 - Math.min(cap, plan.polymarketUs.contractLimitPrice)) * 100) / 100
+    if (bookNow.yesBestBid + 1e-9 < yesFloor) return null
+    const yesPrice = Math.min(bookNow.yesBestBid, 0.99)
+    return {
+      order: { ...plan.polymarketUs.order, price: { value: yesPrice.toFixed(4), currency: 'USD' }, quantity: n },
+      yesPrice,
+    }
+  }
+  // Buying YES: reachable when the YES best ask is at/below the cap.
+  const ceiling = Math.min(cap, plan.polymarketUs.contractLimitPrice)
+  if (bookNow.yesBestAsk - 1e-9 > ceiling) return null
+  const yesPrice = Math.max(bookNow.yesBestAsk, 0.01)
+  return {
+    order: { ...plan.polymarketUs.order, price: { value: yesPrice.toFixed(4), currency: 'USD' }, quantity: n },
+    yesPrice,
   }
 }
 
@@ -1002,25 +1103,46 @@ export async function executeMicroArbAttempt(
         error: 'maker-completion: Kalshi leg missed — PM rest never placed ($0)',
       }
     } else {
-      const rest = buildMakerRestOrder(plan, kLeg, makerCfg)
-      if (!rest) {
-        pLeg = {
-          status: 'unfilled',
-          filledContracts: 0,
-          error: 'maker-completion: no tick completes the arb with margin — PM rest impossible; unwinding the Kalshi leg',
+      const fetchBookNow = async (): Promise<PmYesBookNow | undefined> => {
+        try {
+          const b = await clients.polymarketUs.getMarketBook(plan.polymarketUs.order.marketSlug)
+          const bid = (b.bids ?? []).map((l) => Number(l.px.value))
+          const ask = (b.offers ?? []).map((l) => Number(l.px.value))
+          const yesBestBid = bid.length ? Math.max(...bid) : NaN
+          const yesBestAsk = ask.length ? Math.min(...ask) : NaN
+          if (!Number.isFinite(yesBestBid) && !Number.isFinite(yesBestAsk)) return undefined
+          return { yesBestBid, yesBestAsk }
+        } catch {
+          return undefined // pricing/fallback decisions below treat undefined as book_unavailable
         }
-      } else {
+      }
+      const maxRests = 1 + (makerCfg.maxRestRetries ?? 1)
+      let bookNow = await fetchBookNow()
+      for (let restTry = 0; ; restTry++) {
+        const rest = buildMakerRestOrder(plan, kLeg, makerCfg, bookNow)
+        if (!rest) {
+          pLeg = {
+            status: 'unfilled',
+            filledContracts: 0,
+            error: 'maker-completion: no tick completes the arb with margin — PM rest impossible; unwinding the Kalshi leg',
+          }
+          break
+        }
         const restId = randomUUID()
         await ledger.append({
           kind: 'arb_maker_rest_start',
           ts: now().toISOString(),
           attemptId,
           restId,
+          retry: restTry,
+          priceSource: rest.priceSource,
+          bookNow: rest.bookNow,
           kalshiFilledContracts: kLeg.filledContracts,
           priceCapPerContract: rest.priceCapPerContract,
           ttlMs: makerCfg.ttlMs,
           order: rest.order,
           reason:
+            (restTry > 0 ? `retry ${restTry} after prior rest expired — ` : '') +
             `wide gap (gross ${(plan.detectionGrossEdgePct * 100).toFixed(2)}%, worst-case net ${(plan.worstCaseNetEdgePct * 100).toFixed(2)}%) — ` +
             `resting PM US ${rest.order.intent} at YES ${rest.order.price.value} to complete ${kLeg.filledContracts} pair(s) within ${makerCfg.ttlMs}ms`,
         })
@@ -1036,6 +1158,32 @@ export async function executeMicroArbAttempt(
           isKilled,
           () => now().getTime(),
         )
+        if (pLeg.filledContracts > 0 || pLeg.status === 'unknown') break
+        if (restTry + 1 >= maxRests) break
+        const fresh = await fetchBookNow()
+        if (!fresh) break
+        // v0.93B retry: if the completion is reachable as a TAKER at the touch, take the sure
+        // IOC instead of resting into the air again — then let the shared tail decide.
+        const ioc = makerCompleteIocNow(plan, kLeg, makerCfg, fresh)
+        if (ioc) {
+          await ledger.append({
+            kind: 'arb_maker_retry',
+            ts: now().toISOString(),
+            attemptId,
+            retry: restTry + 1,
+            mode: 'ioc_taker',
+            yesPrice: ioc.yesPrice,
+            bookNow: fresh,
+            reason: 'completing price reachable at the PM US touch after rest expiry — taking the IOC instead of re-resting',
+          })
+          const pSettled = (await Promise.allSettled([clients.polymarketUs.placeOrder(ioc.order, `sri-${randomUUID()}`)]))[0]!
+          pLeg = settledLeg(
+            (await Promise.allSettled([resolvePmUsLeg(clients, ioc.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee)]))[0]!,
+            'polymarket_us',
+          )
+          break
+        }
+        bookNow = fresh // loop: one more front-priced rest with a fresh TTL
       }
     }
     await appendLegResult('polymarket_us', pLeg)

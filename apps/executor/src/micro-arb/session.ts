@@ -166,6 +166,16 @@ export interface MicroArbSessionConfig {
    * die at the gate, not at the order endpoint. Undefined/0 = gate off. Runner default: 1.5.
    */
   pmDepthFactor?: number
+  /**
+   * v0.93C: maker-side liquidity preflight. When a plan qualifies for maker-completion under
+   * `makerCompletion` thresholds, the PM US displayed size on the side the REST would quote
+   * (BUY_LONG rests as a bid → bidSize; BUY_SHORT rests as an ask → askSize) must cover
+   * makerDepthFactor × the clip. Dec 26 anatomy: rests into thin air expired 4× and each expiry
+   * unwound at a loss — this gate dies those plans pre-ticket with zero writes. Undefined/0 = off.
+   */
+  makerDepthFactor?: number
+  /** Maker-completion thresholds (same shape as live.ts) so the session can spot maker-eligible plans. */
+  makerCompletion?: { minGrossEdgePct: number; minWorstCaseNetEdgePct: number }
 }
 
 export interface MicroArbSessionDeps {
@@ -223,6 +233,8 @@ export interface MicroArbSessionStats {
   depthRejects: number
   /** v0.91: plans rejected because their ladder exhausted the per-ladder attempt budget. */
   ladderBudgetRejects: number
+  /** v0.93C: maker-eligible plans rejected by the maker-side (rest-location) liquidity gate. */
+  makerDepthRejects: number
   liveState?: MicroArbSessionState
   pairs: Array<{
     eventKey: string
@@ -232,6 +244,7 @@ export interface MicroArbSessionStats {
     bestEdgeSeen: number
     depthRejects: number
     ladderBudgetRejects: number
+    makerDepthRejects: number
   }>
 }
 
@@ -249,6 +262,8 @@ interface PairWatch {
   depthRejects: number
   /** v0.91: plans rejected by the per-ladder attempt budget for this pair's ladder. */
   ladderBudgetRejects: number
+  /** v0.93C: maker-eligible plans rejected by the maker-side liquidity gate. */
+  makerDepthRejects: number
   lastTicketAt: number
   previewInFlight: boolean
 }
@@ -313,6 +328,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     bestEdgeSeen: 0,
     depthRejects: 0,
     ladderBudgetRejects: 0,
+    makerDepthRejects: 0,
     lastTicketAt: 0,
     previewInFlight: false,
   }))
@@ -324,6 +340,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let previews = 0
   let depthRejects = 0
   let ladderBudgetRejects = 0
+  let makerDepthRejects = 0
   let pmShortCapacityUsd = 0
   let liveInFlight = false
   let liveBackoffUntil = 0
@@ -503,6 +520,33 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       }
     }
 
+    // v0.93C — maker-side liquidity preflight: maker-completion plans rest a quote on PM US, and
+    // a rest into an empty book is a Kalshi-leg trap (Dec 26: every rest expiry unwound at a
+    // loss). The side the rest would quote must show ≥ factor × clip of displayed size.
+    const makerEligible =
+      config.makerCompletion !== undefined &&
+      plan.detectionGrossEdgePct >= config.makerCompletion.minGrossEdgePct &&
+      plan.worstCaseNetEdgePct >= config.makerCompletion.minWorstCaseNetEdgePct
+    if (makerEligible && config.makerDepthFactor !== undefined && config.makerDepthFactor > 0) {
+      const needed = Math.ceil(plan.contracts * config.makerDepthFactor)
+      const restSideDepth =
+        plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG' ? pmQuote.bidSize : pmQuote.askSize
+      if ((restSideDepth ?? 0) < needed) {
+        makerDepthRejects += 1
+        w.makerDepthRejects += 1
+        deps.log({
+          kind: 'maker_depth_reject',
+          eventKey: w.entry.eventKey,
+          needed,
+          displayedDepth: restSideDepth ?? 0,
+          contracts: plan.contracts,
+          intent: plan.polymarketUs.order.intent,
+          detectionGrossEdgePct: plan.detectionGrossEdgePct,
+        })
+        return
+      }
+    }
+
     const now = nowMs()
     // v0.91: per-ladder attempt budget — one hot ladder (e.g. an hourly in close gamma) may not
     // consume the whole session; the rejection is loud, counted, and writes nothing.
@@ -598,6 +642,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       pmShortCapacityUsd,
       depthRejects,
       ladderBudgetRejects,
+      makerDepthRejects,
       liveState,
       pairs: watches.map((w) => ({
         eventKey: w.entry.eventKey,
@@ -607,6 +652,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         bestEdgeSeen: w.bestEdgeSeen,
         depthRejects: w.depthRejects,
         ladderBudgetRejects: w.ladderBudgetRejects,
+        makerDepthRejects: w.makerDepthRejects,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

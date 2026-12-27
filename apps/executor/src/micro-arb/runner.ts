@@ -204,6 +204,7 @@ async function main(): Promise<void> {
             ),
             ttlMs: Math.round(Number(process.env.TRADER_MAKER_TTL_SEC ?? MAKER_COMPLETION_DEFAULTS.ttlMs / 1000)) * 1000,
             minMarginPct: Number(process.env.TRADER_MAKER_MIN_MARGIN ?? MAKER_COMPLETION_DEFAULTS.minMarginPct),
+            maxRestRetries: Math.max(0, Math.round(Number(process.env.TRADER_MAKER_RETRY ?? 1))),
           }
           for (const [key, value] of Object.entries(cfg)) {
             if (!Number.isFinite(value)) throw new Error(`TRADER_MAKER_* env for ${key} is not a number`)
@@ -403,6 +404,15 @@ async function main(): Promise<void> {
       maxAttempts: args.maxAttempts,
       maxAttemptsPerLadder: args.maxAttemptsPerLadder,
       pmDepthFactor: args.pmDepthFactor,
+      // v0.93C: the session's maker-side liquidity gate needs the same thresholds the executor
+      // uses, plus the gate factor (env-overridable, runner default 1.5; 0 disables).
+      makerCompletion: makerCompletion
+        ? {
+            minGrossEdgePct: makerCompletion.minGrossEdgePct,
+            minWorstCaseNetEdgePct: makerCompletion.minWorstCaseNetEdgePct,
+          }
+        : undefined,
+      makerDepthFactor: Number(process.env.TRADER_MAKER_DEPTH_FACTOR ?? 1.5),
     },
     log: record,
     isKilled: killed,
@@ -519,6 +529,7 @@ async function main(): Promise<void> {
         `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
         `depthRejects=${s.depthRejects} ` +
         `ladderBudgetRejects=${s.ladderBudgetRejects} ` +
+        `makerDepthRejects=${s.makerDepthRejects} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState
           ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`
