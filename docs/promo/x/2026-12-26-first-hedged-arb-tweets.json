@@ -1,0 +1,7 @@
+[
+  "Our arbitrage bot just completed its first hedged trade. Bought both sides of the same Bitcoin contract on two CFTC-regulated exchanges for 95¢, settled 86 seconds later: +$0.1704. Every number below is from the venues' own records. 🧵",
+  "The trade: BTC above $49,200, hour ending 8pm ET. Kalshi YES @ $0.12 (limit was 0.13 — price improved). Polymarket US NO @ $0.83, filled as a MAKER — commission $0.0000. Cost per $1.00 pair: 95¢. Gross locked: 20¢. Kalshi fee: 2.96¢. Net: +$0.1704 on $3.80 deployed (+4.48%).",
+  "What changed: we stopped racing. Taker-vs-taker, gaps close in milliseconds and one leg strands (Dec 24: 4 fills, 4 unwinds, −50¢, mostly fees). Now: taker on Kalshi, then REST the completing PM quote as a maker — 25s TTL, $0 fees. Someone hits your quote. They did, 5.4s later.",
+  "Reconciled to the cent: PM order EJS2ZSFG17RY FILLED @ 0.1700, commission 0.0000, position flat, buying power $9.68. Kalshi balance $9.0005 (−$0.5096 = cost + fee). Settlement: BTC closed under 49,200, NO legs paid $4.00. Three records, one number.",
+  "Honest ledger: today is still −$0.33 overall (close-gamma tuition on earlier ladders). The milestone stands anyway: proof stage 1 of 3–5 two-legged trades, and this one carried through settlement. Receipts over claims: spreadradar.ailabs.it.com — full note: ailabs.it.com/notes/"
+]

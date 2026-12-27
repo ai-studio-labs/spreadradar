@@ -19,6 +19,22 @@
 
 ---
 
+## Story 5 (2026-12-26): "Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted."
+
+> ✅ **PUBLISHED 2026-12-26 ~8:05 PM PT by the executor session (standing mandate — first settled two-legged trade)** — note live at `https://ailabs.it.com/notes/first-hedged-arbitrage-settled.html` (index card + sitemap); X thread from @ailabsitx ids `2137036211944599943` → `2137036242089021682` (5 sequential replies, pre-validated ≤280). **Calder: do NOT repost — reference/link it.**
+
+**Angle:** the first two-legged arbitrage in project history — both legs filled (Kalshi taker YES @ 0.12, PM US maker NO @ 0.83), settled 86 seconds later, +$0.1704 reconciled to the cent against both venues' records. The maker-completion trade ("shout trade") that stopped racing the takers. Numbers copy-pasted from receipts: session `1798337601620` (6:02 PM PT hourly task, hour-22 ladder), ledger attempt `c6f8f382-05f2-4ec6-a466-04fe73a14bcf`, PM order `EJS2ZSFG17RY` (FILLED, commission 0.0000), Kalshi fill fee $0.0296, balances PM $9.68 / Kalshi $9.0005. Tweets JSON archived at `docs/promo/x/2026-12-26-first-hedged-arb-tweets.json`. **Proof stage: 1 of 3–5 two-legged trades; settlement requirement MET.**
+
+### X thread draft (ONE thread, sequential replies — ARCHIVED as posted)
+
+1. Our arbitrage bot just completed its first hedged trade. Bought both sides of the same Bitcoin contract on two CFTC-regulated exchanges for 95¢, settled 86 seconds later: +$0.1704. Every number below is from the venues' own records. 🧵
+2. The trade: BTC above $49,200, hour ending 8pm ET. Kalshi YES @ $0.12 (limit was 0.13 — price improved). Polymarket US NO @ $0.83, filled as a MAKER — commission $0.0000. Cost per $1.00 pair: 95¢. Gross locked: 20¢. Kalshi fee: 2.96¢. Net: +$0.1704 on $3.80 deployed (+4.48%).
+3. What changed: we stopped racing. Taker-vs-taker, gaps close in milliseconds and one leg strands (Dec 24: 4 fills, 4 unwinds, −50¢, mostly fees). Now: taker on Kalshi, then REST the completing PM quote as a maker — 25s TTL, $0 fees. Someone hits your quote. They did, 5.4s later.
+4. Reconciled to the cent: PM order EJS2ZSFG17RY FILLED @ 0.1700, commission 0.0000, position flat, buying power $9.68. Kalshi balance $9.0005 (−$0.5096 = cost + fee). Settlement: BTC closed under 49,200, NO legs paid $4.00. Three records, one number.
+5. Honest ledger: today is still −$0.33 overall (close-gamma tuition on earlier ladders). The milestone stands anyway: proof stage 1 of 3–5 two-legged trades, and this one carried through settlement. Receipts over claims: spreadradar.ailabs.it.com — full note: ailabs.it.com/notes/
+
+---
+
 ## Story 0 (NEW LEAD, 2026-12-22): "Our arbitrage bot fired its first live trade today. Here's the receipt — and the bug that came with it."
 
 > ✅ **PUBLISHED 2026-12-22 ~10:45 PM PT by the executor session on the operator's direct request ("I wish you could do it for me")** — note live at `https://ailabs.it.com/notes/first-live-arbitrage-attempt.html`; X thread posted from @ailabsitx, ids `2135627908156903863` → `2135627938498539609` (5 sequential replies). **Calder: do NOT repost Story 0** — reference/link it instead.
@@ -109,7 +125,7 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ---
 
-## Story 3 (Show HN package — drafted 2026-12-23, pending the first TWO-LEGGED fill)
+## Story 3 (Show HN package — **GATE LIFTED 2026-12-26: first two-legged fill landed**, fires Monday 2026-12-29 7–9 AM PT)
 
 **Account state (verified 2026-12-23 via HN API):** `danaszova` — karma 1, created ~2026-12-04. **The submission gate has LIFTED** (two stories went live: Dec 9 + Dec 11); **comments still ghost to [dead]** (4/4 dead). Both prior stories flatlined at score 1 — posted 9:37 PM ET and 10:28 PM ET (dead hours), no first-comment traction. Lesson: timing + immediate author comment are the levers we control.
 
@@ -117,24 +133,24 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 **URL:** `https://github.com/ai-studio-labs/spreadradar` (public, 200; old `danaszova/spreadradar` path 301-redirects to it).
 
-**Title options (≤80 chars):**
-- Current state: `Show HN: SpreadRadar – auto-trading arbitrage across Kalshi and Polymarket US` (77)
-- After first fill (stronger): `Show HN: SpreadRadar – the scanner found a real spread and traded it itself` (76)
+**Title (post-fill version, DECIDED):** `Show HN: SpreadRadar – the scanner found a real spread and traded it itself` (76)
 
-**First comment (post immediately after submitting):**
+**First comment (post immediately after submitting — receipt-filled 2026-12-26):**
 
 > I built SpreadRadar to answer one question: do Kalshi and Polymarket US — two CFTC-regulated exchanges trading the same events — actually diverge enough to arbitrage, and can a small bot do it with real money, automatically, with every step receipt-backed?
 >
+> Last Friday it did. The bot bought both sides of the same Bitcoin contract — Kalshi YES at 12¢, Polymarket US NO at 83¢ — for 95¢ of a guaranteed dollar. It settled 86 seconds later: +$0.1704, reconciled to the cent against both venues' own records (order IDs in the receipts).
+>
+> The trick that made it work: it stopped racing. Taker-vs-taker, the gap closes in milliseconds and one leg strands (four days earlier it lost 50¢ that way, mostly fees). Now it fills one leg as a taker and rests the completing quote as a maker — zero fees — and if the dislocation is real, someone hits the quote. They did, 5.4 seconds later.
+>
 > Where it stands:
-> - The scanner watches every strike of the daily BTC ladder on both venues (~1M order-book updates per session) and alerts only on spreads that survive the fees the venues actually charge at match (we proved with a real test order that PM US collects the standard rate, not the advertised promo — that's one of our public receipts).
-> - The trader is a scheduled Fargate task that arms itself daily, fires simultaneous IOC orders when a spread survives the gates (depth, worst-case net, freshness), and receipts everything to an append-only ledger mirrored to S3.
-> - Two live attempts so far, order IDs in the receipts. Neither filled — the gaps last milliseconds — but each surfaced a real bug fixed same-day: a PM US read-after-write 404 that killed the session, and Kalshi's new exchange-index balance sharding that rejected our order (we now preflight the exact shard, not the account total).
-> - Both $10 accounts reconcile to the cent after every session. Non-sports only, $5 clips, hard daily-loss caps, automatic unwind of a stranded leg.
-> - Honest state: zero fills. A fill is the whole game now; the window arms daily at 12:44 PM PT.
+> - The scanner watches the BTC ladders on both venues (~1M order-book updates per session) and alerts only on spreads that survive the fees the venues actually charge at match (we proved with a real test order that PM US collects the standard rate, not the advertised promo).
+> - The trader is a scheduled Fargate task running hourly windows; it auto-discovers ladders, fires when a spread survives the gates (depth, worst-case net, freshness), and receipts everything to an append-only ledger mirrored to S3.
+> - Honest state: 1 hedged two-legged trade settled (+$0.1704), plus several one-leg fills auto-unwound at small bounded losses (−$0.33 on the day). $10/venue proof stage; hard caps, automatic unwind of a stranded leg, everything reconciled to the cent.
 >
 > Repo has the scanner, the executor, the reconciliation scripts, and the receipt format. Happy to dig into the execution mechanics.
 
-**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. Avoid the holiday trough (Dec 24–25). **DECIDED 2026-12-23 (operator): wait for the first live fill** — fire the next weekday morning with the post-fill title/comment (executor fills the comment from the actual receipts; numbers never precede the fill). If no fill by Monday 2026-12-29, post the current-state draft that morning 7–9 AM PT. **Posting itself is manual** (HN has no API): the executor hands the operator a copy-paste package the evening before; operator submits + posts the first comment from the `danaszova` account.
+**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. **DECIDED 2026-12-26 (trigger fired): first two-legged fill landed Dec 26 6:58 PM PT** — post the receipt-filled package the next weekday morning: **Monday 2026-12-29, 7–9 AM PT** (weekend intervenes; Monday is the earliest weekday). **Posting itself is manual** (HN has no API): the executor hands the operator this copy-paste package; operator submits + posts the first comment from the `danaszova` account.
 
 ---
 

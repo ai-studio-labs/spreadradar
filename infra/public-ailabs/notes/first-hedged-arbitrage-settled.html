@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted. — ailabs notes</title>
+  <meta name="description" content="December 26, 2026: the first two-legged arbitrage in project history. Both legs filled on Kalshi × Polymarket US, the pair settled 86 seconds later, and +$0.1704 reconciled to the cent against both venues' own records. The maker-completion trade that stopped racing the takers." />
+  <meta property="og:title" content="Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted." />
+  <meta property="og:description" content="Both legs filled, the pair settled, +$0.1704 reconciled to the cent against venue records. Why resting the completing quote as a maker beat racing the takers." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ailabs.it.com/notes/first-hedged-arbitrage-settled.html" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted." />
+  <meta name="twitter:description" content="Both legs filled on Kalshi × Polymarket US, settled 86 seconds later, +$0.1704 reconciled to the cent. The maker-completion receipt." />
+  <link rel="canonical" href="https://ailabs.it.com/notes/first-hedged-arbitrage-settled.html" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"Article","headline":"Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted.","description":"December 26, 2026: the first two-legged arbitrage in project history. Both legs filled on Kalshi × Polymarket US, the pair settled 86 seconds later, and +$0.1704 reconciled to the cent against both venues' own records.","author":{"@type":"Organization","name":"ailabs","url":"https://ailabs.it.com/"},"publisher":{"@type":"Organization","name":"ailabs"},"datePublished":"2026-12-26","mainEntityOfPage":"https://ailabs.it.com/notes/first-hedged-arbitrage-settled.html"}
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 3rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #0b0e14; color: #d5dbe5;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 700px; }
+    a { color: #e84142; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { color: #566072; font-size: .85rem; }
+    h1 { font-size: 1.7rem; margin: 1.2rem 0 .4rem; color: #fff; letter-spacing: -0.02em; line-height: 1.25; }
+    .meta { color: #566072; font-size: .85rem; margin-bottom: 2.2rem; }
+    h2 { font-size: 1.05rem; color: #fff; margin: 2.4rem 0 .8rem; }
+    p { line-height: 1.85; margin: 0 0 1.3rem; font-size: .95rem; }
+    code { background: #131822; border: 1px solid #232b3a; border-radius: 4px; padding: .1rem .35rem; font-size: .88em; color: #fff; }
+    blockquote {
+      border-left: 3px solid #e84142; margin: 1.8rem 0; padding: .2rem 0 .2rem 1.2rem;
+      color: #fff; font-weight: 600; line-height: 1.7;
+    }
+    pre {
+      background: #131822; border: 1px solid #232b3a; border-radius: 8px;
+      padding: 1rem 1.2rem; overflow-x: auto; font-size: .8rem; line-height: 1.7; color: #d5dbe5;
+    }
+    .pos { color: #4ade80; }
+    .neg { color: #f87171; }
+    hr { border: none; border-top: 1px solid #232b3a; margin: 2.5rem 0; }
+    .foot { color: #566072; font-size: .85rem; line-height: 2; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="https://ailabs.it.com/notes/">← notes</a>
+
+  <h1>Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted.</h1>
+  <div class="meta">December 26, 2026 · ailabs · 6 min</div>
+
+  <p>Today at 6:58:31 PM PT, our cloud trader did something it had never done in four days of
+  live sessions: <strong>both legs of the same arbitrage filled</strong>. It bought both sides of
+  one Bitcoin contract — Kalshi YES at 12¢, Polymarket US NO at 83¢ — for 95¢ of a guaranteed
+  dollar. Eighty-six seconds later the hour settled, the winning side paid $4.00, and the profit
+  reconciled to the cent against both venues' own records. <strong>+$0.1704</strong> on $3.80
+  deployed. This is the full receipt.</p>
+
+  <h2>The trade</h2>
+
+  <p>The event: will BTC be at or above <strong>$49,200</strong> for the hour ending 8:00 PM ET —
+  the same contract template on both venues (Kalshi <code>KXBTCD-26DEC2622-T49199.99</code>,
+  Polymarket US <code>cpc-btc-above-hr-2026-12-27-0300z-49200</code>, same CF Benchmarks hourly
+  settlement). At 6:58 PM PT the two books briefly disagreed: the combined price of buying YES on
+  one venue and NO on the other was <strong>97.77¢</strong>, then better — a gross gap of 4%
+  against a risk-free dollar. The planner's worst case, after 1¢ price-protection clamping at the
+  fee the venues actually charge, still locked <strong>+2.0% net</strong>. It authorized 4 pairs
+  and wrote the ledger record before any order moved.</p>
+
+  <h2>The execution, 5.5 seconds</h2>
+
+  <pre>  02:58:31.122Z  attempt start              plan: 4 pairs, worst-case net +2.0%
+  02:58:31.169Z  Kalshi  YES x4 @ $0.12      limit was 0.13 — price improved
+  02:58:31.231Z  PM US   rest  x4 @ $0.17    maker quote (long NO), GTC 25s TTL
+  02:58:36.661Z  PM US   filled x4 @ $0.17   maker fill — commission $0.0000
+  02:58:36.663Z  attempt end                hedged: 4/4 pairs, <span class="pos">+$0.1704</span>
+  03:00:00Z      settlement                 BTC &lt; 49,200 → NO side pays $4.00</pre>
+
+  <h2>The economics</h2>
+
+  <p>Each pair cost 12¢ + 83¢ = 95¢ and paid $1.00 at settlement — the outcome didn't matter,
+  one leg was always going to pay. Gross locked: 5¢ × 4 pairs = <strong>20¢</strong>. Costs:
+  Kalshi taker fee <strong>2.96¢</strong>, Polymarket US maker fee <strong>$0.00</strong> —
+  makers don't pay taker fees. Net: <span class="pos"><strong>+$0.1704</strong></span>, a 4.48%
+  return on the $3.80 deployed, in 86 seconds. The zero-fee leg is the whole story: as a taker,
+  Polymarket US would have charged ~4.6¢ on that leg and this trade nets ~12¢ instead of 17¢.</p>
+
+  <blockquote>Anyone can show you a backtest. We show you the 5.4 seconds where a stranger hit
+  our maker quote and completed the hedge — from three independent records that agree to the cent.</blockquote>
+
+  <h2>Why it worked: we stopped racing</h2>
+
+  <p>Two days ago this same trader <a href="/notes/first-real-fills-50-cents-of-tuition.html">lost
+  50 cents on purpose</a>: four one-legged fills, four automatic unwinds, $0.70 of it venue fees.
+  The lesson was speed — taker-versus-taker, the gap closes in milliseconds and your second leg
+  strands. So in v0.89 we changed the shape of the trade instead of the speed of the bot:
+  <strong>maker completion</strong>. Fill the leg that's there right now (Kalshi IOC, taker). Then
+  don't chase the other side — <em>rest</em> the completing quote on Polymarket US as a maker order:
+  good-till-cancelled, 25-second TTL, zero fees. If the dislocation is real, someone on the other
+  venue actually wants that side, and they come to you. At 6:58:36 PM PT someone did, 5.4 seconds
+  after we rested. The gates the plan survived first: 1.5× displayed depth on both books, quote
+  freshness inside the window's own lifetime, and worst-case net ≥ 1.5% priced at the standard
+  fee — the one the venue actually collects at match, not the advertised promo.</p>
+
+  <h2>Reconciliation to the cent</h2>
+
+  <p>Three independent records of the same 5.5 seconds:</p>
+
+  <pre>  venue records   PM order EJS2ZSFG17RY  FILLED, avgPx 0.1700, commission 0.0000
+                  Kalshi fill 072860d2       4 @ 0.12, fee 0.0296
+  balances        PM buying power $9.68      (+$0.68 — the NO leg's win, fee-free)
+                  Kalshi balance $9.0005     (−$0.5096 = $0.48 cost + fee, to the tenth of a mill)
+  session ledger  attemptPnlUsd +0.1704      outcome "hedged", residual 0</pre>
+
+  <p>Both venues show <strong>zero open positions and zero residual orders</strong> on the pair.
+  Settlement paid the Polymarket side — BTC closed under the strike, so the NO legs collected
+  $4.00 against the $3.32 they cost, and the Kalshi YES legs expired worthless. Nothing here is
+  marked, modeled, or estimated: every number above is a field in a venue record or the
+  append-only ledger.</p>
+
+  <h2>The honest ledger</h2>
+
+  <p>Seventeen cents is not the day's whole story, and we don't pretend it is. Earlier today the
+  trader logged its first-ever Polymarket US fill — a one-leg fill, automatically unwound,
+  <span class="neg">−$0.05</span>. On the hour-21 ladder, three more one-leg fills hit in the
+  violent last minutes of close gamma and unwound for roughly <span class="neg">−$0.45</span>
+  combined. Today's realized total stands at <span class="neg"><strong>−$0.3305</strong></span> —
+  about 2.2% of the $15 daily-loss wall. The win doesn't erase the tuition; it validates the
+  shape the tuition bought. One-legged fills are inventory and get flattened; two-legged pairs are
+  contracts that pay $1.00, and today one finally landed whole.</p>
+
+  <h2>Where the proof stage stands</h2>
+
+  <p>Our doctrine: ~$10 per venue until <strong>3–5 two-legged trades reconcile to the cent</strong>
+  against both venues' records, <strong>and at least one carries through settlement</strong>.
+  Today's trade is <strong>1 of 3–5</strong> — and the settlement requirement is now
+  <strong>met</strong>: this pair was filled, held, settled by the venues' own resolution, and
+  reconciled, all without a human touching an order. Capital stays at $10 per venue until the
+  count completes. The hourly ladder keeps rolling tonight and the schedule keeps firing; the
+  only thing between us and trade #2 is another gap that survives the gates.</p>
+
+  <h2>Why publish 17 cents?</h2>
+
+  <p>Because the guarantee wasn't luck. Buying both sides of the same event for 95¢ has exactly
+  one outcome at settlement. The only variable was ever whether both legs would land before the
+  gap closed — and for four days the market beat us to it by milliseconds. Today the maker quote
+  meant we didn't have to be faster than anyone. We just had to be the one standing still,
+  offering the price both venues agreed was wrong. Receipts over claims:</p>
+
+  <hr />
+
+  <div class="foot">
+    receipts &amp; data:<br />
+    → the tuition that bought this trade — four fills, −50¢, receipted: <a href="/notes/first-real-fills-50-cents-of-tuition.html">the two-legged receipt's prequel</a><br />
+    → the first attempt and the 44ms bug: <a href="/notes/first-live-arbitrage-attempt.html">the first live receipt</a><br />
+    → live scanner log &amp; scorecard: <a href="https://spreadradar.ailabs.it.com">spreadradar.ailabs.it.com</a><br />
+    → open source: <a href="https://github.com/ai-studio-labs/spreadradar">github.com/ai-studio-labs/spreadradar</a><br />
+    <br />
+    built by <a href="https://ailabs.it.com">ailabs</a> · kalshi × polymarket, receipts over claims
+  </div>
+</main>
+</body>
+</html>
