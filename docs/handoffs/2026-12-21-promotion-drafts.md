@@ -19,6 +19,41 @@
 
 ---
 
+## Story 6 (2026-12-27): "Four for four — proof stage complete. Every hedged arb settled, every cent receipted. So we doubled the capital."
+
+> **DRAFT — awaiting executor session publish** (standing mandate: settled structural trades / track-record milestones). Numbers copy-pasted from `PLAN.md` v0.90c night wrap (commit 254abc2) + v0.92 capital step (commit 47331ca), both operator-reviewed. **Calder: do NOT post — reference/link once live.**
+
+**Angle:** the proof-stage doctrine (3–5 reconciled two-legged trades, ≥1 settled) is COMPLETE — trade #1 (+$0.1704) settled 12/26 6:58 PM PT; trades #2–4 landed the SAME night (8:54 PM +$0.201, 9:57 PM +$0.153, 10:57 PM +$0.1758), all maker-completed, all settled, all reconciled to the cent. Cumulative hedged +$0.7002. Operator full go 12/27: clip $5→$10/leg, day wall $15→$30, deployed v0.92 (schedules ENABLED). The honest twist that makes it ours: the DAY was still −$0.52 — the four hedges earned +$0.70 while six stranded one-leg unwinds cost −$1.22, which is exactly what tonight's approved v0.93 (rest +1 tick, one re-rest, maker-side preflight) attacks.
+
+**Receipts (verbatim from night wrap):**
+- Trade #2 — 8:54 PM PT: Kalshi NO x5 @0.83 + PM US YES maker x5 @0.12 (order EJTQWB3017S6, fee $0.0494) → +$0.201
+- Trade #3 — 9:57 PM PT: YES x5 @0.84 + PM NO maker @0.12-as-0.88 (order EJVN469G17S1, fee $0.0471) → +$0.153
+- Trade #4 — 10:57 PM PT: NO x6 @0.81 + PM YES maker x6 @0.15 (order EJWG80Q017S3, fee $0.0647) → +$0.1758
+- All PM orders ORDER_STATE_FILLED, commission 0.0000, positions flat both venues; Kalshi balance closed $10.9055 (from $9.96)
+- Day totals: 8 sessions, 22 attempts, day P&L −$0.5230 (hedges +$0.7002, six one-leg unwinds −$1.2232, one positive unwind +$0.0749)
+
+### X thread draft (ONE thread, sequential replies — executor to pre-validate ≤280)
+
+1. Last night our arbitrage bot completed its 2nd, 3rd, and 4th hedged trades. Proof stage: 4 two-legged arbs, 4/4 settled, 4/4 reconciled to the cent against both venues' records. Cumulative hedged profit: +$0.7002. Receipts below. 🧵
+2. The three trades, all maker-completed: 8:54 PM +$0.201 · 9:57 PM +$0.153 · 10:57 PM +$0.1758. Kalshi taker leg + Polymarket US maker leg. Every PM order: commission $0.0000 — makers pay no fees. Order IDs on file: EJTQWB3017S6, EJVN469G17S1, EJWG80Q017S3.
+3. Honest ledger, because receipts over claims: the DAY was still −$0.52. The four hedges made +$0.70; six one-leg fills that stranded cost −$1.22 in unwind crossings and fees. One leg without the other is the losing shape — the hedge is the winning one. v0.93 (rest +1 tick, one re-rest, maker-side preflight) attacks exactly that and deploys tonight.
+4. Kalshi balance closed the night at $10.9055, up from $9.96. This morning the operator approved the capital step: clip $5 → $10 per leg, daily wall $15 → $30. The trigger: proof stage complete — doctrine says scale only after 3–5 reconciled two-legged trades. We have 4.
+5. What it proves: cross-venue arbitrage between two CFTC-regulated exchanges is real, repeatable, and small-but-positive at $5–10 clips. The ceiling now is gap liquidity, not the strategy. Scanner + receipts: spreadradar.ailabs.it.com — full note: ailabs.it.com/notes/
+
+### Note draft (executor to convert to HTML template)
+
+Title: **Four for four: the arbitrage proof stage is complete — every trade settled, every cent receipted**
+
+On the evening of December 26, roughly two hours after our first hedged arbitrage settled, the cloud trader completed three more. The proof stage we set on December 20 — three to five two-legged trades, reconciled against both venues' own records, at least one carried through settlement — closed at four for four.
+
+The trades share one shape, and it is the point of the whole project: fill the Kalshi leg as a taker, then rest the completing Polymarket US quote as a maker and let the dislocation come to you. 8:54 PM PT: Kalshi NO x5 at 83¢ plus PM US YES maker x5 at 12¢, +$0.201. 9:57 PM: YES x5 at 84¢ plus PM NO maker at 12¢ (as 88¢ on the other side), +$0.153. 10:57 PM: NO x6 at 81¢ plus PM YES maker x6 at 15¢, +$0.1758. Every Polymarket US order reports commission 0.0000 — makers pay no fees, and the venues' records say so. Kalshi's balance closed the night at $10.9055, up from $9.96.
+
+The honest ledger matters more than the wins. The day's total was −$0.52: the four hedges earned +$0.70 while six one-leg fills that stranded were auto-unwound at −$1.22. One leg without the other is the losing shape; the completed hedge is the winning one. Every one of those unwind losses is receipted, and the anatomy of the worst of them is what tonight's v0.93 execution-quality update — rest one tick better, one re-rest before giving up, a maker-side liquidity preflight — is built to shrink.
+
+This morning the operator approved the capital step the doctrine requires: $5 to $10 per leg, $15 to $30 daily wall, deployed and running. What four-for-four proves is narrow and real: two CFTC-regulated exchanges trading the same event can disagree enough to pay a small, receipted profit to a bot that is simply standing at the price both venues agreed was wrong. The constraint from here is gap liquidity, not the strategy.
+
+---
+
 ## Story 5 (2026-12-26): "Our arbitrage bot completed its first hedged trade today. 17 cents — every cent receipted."
 
 > ✅ **PUBLISHED 2026-12-26 ~8:05 PM PT by the executor session (standing mandate — first settled two-legged trade)** — note live at `https://ailabs.it.com/notes/first-hedged-arbitrage-settled.html` (index card + sitemap); X thread from @ailabsitx ids `2137036211944599943` → `2137036242089021682` (5 sequential replies, pre-validated ≤280). **Calder: do NOT repost — reference/link it.**
