@@ -32,9 +32,12 @@ const REPO_ROOT = path.resolve(HERE, '../../../..')
 
 // Hard per-session attempt cap. Raised 3 → 6 (operator 2026-12-23) when the daily window was
 // extended through the 6/7/8 PM ET hourly settlements — four settlement events per session now.
-// The $15 daily-loss breaker below remains the real blast-radius control, unchanged.
+// The daily-loss breaker below remains the real blast-radius control. Both scaled 2× with the
+// proof-stage capital step (operator 2026-12-27 "full go"): clip $5 → $10/leg, wall $15 → $30,
+// same posture (~50% of per-venue bankroll per clip, ~79% of combined as the day wall).
+// Env-overridable so the stack (not a rebuild) can carry future steps.
 export const MICRO_ARB_MAX_ATTEMPTS_PER_SESSION = 6
-export const MICRO_ARB_MAX_DAILY_LOSS_USD = 15
+export const MICRO_ARB_MAX_DAILY_LOSS_USD = Number(process.env.TRADER_MAX_DAILY_LOSS_USD ?? 15)
 
 export interface MicroArbLiveClients {
   kalshi: {

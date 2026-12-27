@@ -94,6 +94,14 @@ export class TraderStack extends Stack {
         // Operator 2026-12-23: window extended through the 6/7/8 PM ET hourly BTC settlements
         // (4 settlement events/session) — attempts 3 → 6, $15 daily-loss breaker UNCHANGED.
         TRADER_MAX_ATTEMPTS: '6',
+        // Proof-stage capital step (operator 2026-12-27 "full go — raise limits appropriately",
+        // proof stage COMPLETE: 4 reconciled two-legged trades, settlement requirement met):
+        // clip $5 → $10/leg, day-loss wall $15 → $30, unwind-drag breaker $1 → $2 — same
+        // posture on the doubled bankroll (Kalshi $20.91 / PM US $17.38; shard 2 funded to
+        // ~$17.44). live.ts reads TRADER_MAX_DAILY_LOSS_USD; clip/drag are runner/cloud-entry envs.
+        TRADER_CLIP_USD: '10',
+        TRADER_MAX_DAILY_LOSS_USD: '30',
+        TRADER_MAX_UNWIND_DRAG_USD: '2',
         // 12:44 PM PT start + 16260s = 5:15 PM PT hard backstop; the runner self-stops at the
         // last pair's close (8pm ET hourly = 5:00 PM PT) before this fires.
         TRADER_DURATION_SEC: '16260',
@@ -102,8 +110,9 @@ export class TraderStack extends Stack {
         // Maker-completion (profit-completion change 3, "the shout trade") — ARMED operator
         // 2026-12-26 after the Dec 26 window proved it: 4/5 live + 6/9 shadow signals qualified
         // (gross ≥4% AND worst-case net ≥1.5%); every PM IOC miss on a wide gap becomes a resting
-        // completing quote (GTC, 25s TTL, makers pay $0). Guardrails unchanged: $15 breaker,
-        // auto-unwind, kill switch. Set to '0' to disarm without a redeploy of the image.
+        // completing quote (GTC, 25s TTL, makers pay $0). Guardrails unchanged: $30 breaker
+        // (raised from $15 with the 2026-12-27 capital step), auto-unwind, kill switch. Set to
+        // '0' to disarm without a redeploy of the image.
         TRADER_MAKER_COMPLETION: '1',
         // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
         // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
@@ -148,7 +157,8 @@ export class TraderStack extends Stack {
     // hour AFTER the flagship window (13:02–23:02 PT) — the auto-ladder discovers whichever
     // hourly ladders are actually live (verified: suffixes run well past 8 PM ET), arms them,
     // and the task dies at its last pair's settlement. The $15 breaker is shared across all
-    // tasks via the day-PNL seed. Same locks as the flagship: non-sports, $5 clip, maker mode,
+    // tasks via the day-PNL seed. Same locks as the flagship: non-sports, $10 clip (raised from
+    // $5 in the 2026-12-27 capital step), maker mode, breakers, kill switch.
     // auto-unwind, circuit breakers. Coverage 12:44 PM–11 PM PT today; overnight slots in v0.91.
     const hourlyEnabled = this.node.tryGetContext('traderHourlyScheduleEnabled') === '1'
     const hourlySchedule = new Schedule(this, 'HourlyBtcLadder', {
