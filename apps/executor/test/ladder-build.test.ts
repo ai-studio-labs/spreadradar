@@ -401,7 +401,7 @@ describe('autoBuildWindowLadder', () => {
       pmUsEventMarkets: async (slug) => pmEvents.get(slug) ?? [],
     }
     const result = await autoBuildWindowLadder({
-      now: new Date('2026-12-26T15:30:00-08:00'),
+      now: new Date('2026-12-26T14:30:00-08:00'), // 22:30Z — hour 18 still has 30 min of life
       ladderDate: DATE,
       hours: [18, 19],
       fetch,
@@ -612,5 +612,50 @@ describe('v0.90 — continuous operation', () => {
     const readObject = async (key: string) => bodies[key] ?? '** UNREADABLE **'
     const total = await fetchDayRealizedPnl('bucket', '2026-12-26', s3, listObjects, readObject)
     expect(total).toBeCloseTo(1.1846, 4)
+  })
+})
+
+describe('v0.90a — tradability filter', () => {
+  const noSleep = () => Promise.resolve()
+
+  it('drops pairs with under 3 minutes of life at build time (mid-probe expiry)', async () => {
+    // Hour 19 closes 2026-12-27T00:00Z; build "now" is 23:58Z — 2 min left → all 19s dropped.
+    const h19 = hourlyFixtures(DATE, 19, SPOT)
+    const h20 = hourlyFixtures(DATE, 20, SPOT)
+    const kalshi = new Map<string, Record<string, unknown>>([...h19.kalshi, ...h20.kalshi])
+    const pmEvents = new Map<string, Array<Record<string, unknown>>>([
+      [h19.n.pmUsEventSlug, h19.pm],
+      [h20.n.pmUsEventSlug, h20.pm],
+    ])
+    const fetch: LadderVenueFetch = {
+      spotUsd: async () => SPOT,
+      kalshiMarket: async (t) => kalshi.get(t) ?? null,
+      pmUsEventMarkets: async (slug) => pmEvents.get(slug) ?? [],
+    }
+    const dying = await autoBuildWindowLadder({
+      now: new Date('2026-12-26T15:58:00-08:00'), // 23:58Z — hour 19 has 2 min left
+      ladderDate: DATE,
+      hours: [19, 20],
+      allowSingleHourly: true, // hourly-task mode, as the 2026-12-26 live incident carried
+      fetch,
+      probeRounds: 1,
+      probeIntervalMs: 0,
+      sleep: noSleep,
+    })
+    expect(dying.ok).toBe(true)
+    // Only hour 20 (closes 01:00Z) survives the filter.
+    expect(dying.entries).toHaveLength(21)
+    expect(dying.entries.every((e) => e.eventKey.includes('-HR20-'))).toBe(true)
+    const healthy = await autoBuildWindowLadder({
+      now: new Date('2026-12-26T15:30:00-08:00'), // 23:30Z — hour 19 has 30 min left
+      ladderDate: DATE,
+      hours: [19, 20],
+      fetch,
+      probeRounds: 1,
+      probeIntervalMs: 0,
+      sleep: noSleep,
+    })
+    expect(healthy.ok).toBe(true)
+    expect(healthy.entries).toHaveLength(42)
   })
 })

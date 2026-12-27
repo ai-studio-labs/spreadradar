@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
 import { buildBtcDailyUsPairs, buildBtcHourlyUsPairs } from '@spreadradar/domain'
-import { localDateIso, selectSessionPairs } from './session.js'
+import { localDateIso, microArbPairClosesAt, selectSessionPairs } from './session.js'
 
 /**
  * Auto-ladder builder (v0.88) — the automated form of the morning pair-loading ritual.
@@ -59,6 +59,8 @@ export const DEFAULT_HOURS = [16, 18, 19, 20] as const
 export const DEFAULT_MIN_ENTRIES = 25
 /** The daily ladder is the window's anchor — it must carry a real near-money core. */
 export const DEFAULT_MIN_DAILY_ABOVE = 10
+/** A built pair needs at least this much life left or it can't survive file-load validation. */
+export const MIN_TRADABLE_REMAINING_MS = 3 * 60_000
 
 const HTTP_TIMEOUT_MS = 15_000
 
@@ -635,7 +637,16 @@ export async function autoBuildWindowLadder(opts: {
         `${hourlyAnchors} hourly ladder(s) with a ${minDailyAbove}+ core (needs ${anchorHourlies}) — refusing to trade`,
     )
   }
-  const entries = [...daily.entries, ...armedHourlies.flatMap((h) => h.entries)]
+  // A pair that expires before the runner can act is dead weight that KILLS the whole file at
+  // load time (selectSessionPairs refuses closed pairs) — drop anything with under
+  // MIN_TRADABLE_REMAINING_MS of life left (probes can outlast a ladder that closes mid-build;
+  // seen live 2026-12-26: a round-2 build armed an hourly that had closed two minutes earlier).
+  const minCloseMs = now.getTime() + MIN_TRADABLE_REMAINING_MS
+  const entriesAll = [...daily.entries, ...armedHourlies.flatMap((h) => h.entries)]
+  const entries = entriesAll.filter((e) => Date.parse(microArbPairClosesAt(e)) > minCloseMs)
+  if (entries.length < entriesAll.length) {
+    log(`dropped ${entriesAll.length - entries.length} pair(s) with under ${MIN_TRADABLE_REMAINING_MS / 60_000} min left to trade`)
+  }
   // A single-hourly window legitimately carries just one ~21-pair band — scale the floor down
   // for that mode; the daily/2-hourly windows keep the full anti-half-load floor.
   const effectiveMinEntries = opts.allowSingleHourly ? Math.min(minEntries, 10) : minEntries
