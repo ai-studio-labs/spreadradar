@@ -89,6 +89,8 @@ interface RunnerArgs {
   preview: boolean
   live: boolean
   maxAttempts: number
+  /** v0.91: per-ladder attempt budget (default min(3, maxAttempts); 0/undefined = default). */
+  maxAttemptsPerLadder?: number
   pmFeeProfile: PolymarketUsFeeProfile
   /** PM US depth gate multiple (change 2): displayed depth at the quote must cover this × the clip. */
   pmDepthFactor: number
@@ -104,6 +106,7 @@ function parseArgs(argv: string[]): RunnerArgs {
     preview: false,
     live: false,
     maxAttempts: 1,
+    maxAttemptsPerLadder: Number(process.env.TRADER_MAX_ATTEMPTS_PER_LADDER ?? 0) || undefined,
     pmFeeProfile: 'api_standard',
     pmDepthFactor: Number(process.env.TRADER_PM_DEPTH_FACTOR ?? 1.5),
   }
@@ -398,6 +401,7 @@ async function main(): Promise<void> {
       cooldownMs: args.cooldownMs,
       live: args.live,
       maxAttempts: args.maxAttempts,
+      maxAttemptsPerLadder: args.maxAttemptsPerLadder,
       pmDepthFactor: args.pmDepthFactor,
     },
     log: record,
@@ -514,6 +518,7 @@ async function main(): Promise<void> {
       `[stats] updates=${s.updates} tickets=${s.tickets} previews=${s.previews} ` +
         `bestGrossSeen=${(s.bestEdgeSeen * 100).toFixed(2)}% (${shortKey(best.eventKey)}) ` +
         `depthRejects=${s.depthRejects} ` +
+        `ladderBudgetRejects=${s.ladderBudgetRejects} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState
           ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`

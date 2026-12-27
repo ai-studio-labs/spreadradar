@@ -39,6 +39,8 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 interface HarnessOptions {
   live?: boolean
   maxAttempts?: number
+  /** v0.91: per-ladder attempt budget. Undefined = session default (min(3, maxAttempts)). */
+  maxAttemptsPerLadder?: number
   /** Pin the session clock (ms epoch). Defaults to one hour before the 12-23 daily close. */
   startNowMs?: number
   liveState?: MicroArbSessionState
@@ -49,7 +51,7 @@ interface HarnessOptions {
 }
 
 function harness(options: HarnessOptions = {}) {
-  const { live = false, maxAttempts = 1, ...deps } = options
+  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, ...deps } = options
   let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
@@ -63,6 +65,7 @@ function harness(options: HarnessOptions = {}) {
       cooldownMs: 15_000,
       live,
       maxAttempts,
+      maxAttemptsPerLadder,
     },
     log: (obj) => logs.push(obj),
     emit: (line) => lines.push(line),
@@ -443,6 +446,94 @@ describe('createMicroArbSession — live gating', () => {
       }),
     ).toThrow(/maxAttempts must be an integer in 1\.\.6/)
     expect(() => createMicroArbSession({ ...base, pairs: [] })).toThrow(/at least one pair/)
+  })
+})
+
+describe('createMicroArbSession — per-ladder attempt budgets (v0.91)', () => {
+  it('caps one ladder at min(3, maxAttempts) attempts by default while other ladders still trade', async () => {
+    const calls: string[] = []
+    const h = harness({
+      live: true,
+      maxAttempts: 6,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async (_plan, eventKey) => {
+        calls.push(eventKey)
+        return hedged(0.05)
+      },
+    })
+    // Three qualifying plans on pairA's ladder: all ticket (default per-ladder cap is 3).
+    for (let i = 0; i < 3; i++) {
+      gapA(h)
+      await flush()
+      h.advance(16_000)
+    }
+    expect(calls).toEqual([pairA.eventKey, pairA.eventKey, pairA.eventKey])
+    // Fourth plan on the SAME ladder: rejected loudly, no order.
+    gapA(h)
+    await flush()
+    expect(calls).toHaveLength(3)
+    const reject = h.logs.find((l) => l.kind === 'ladder_budget_reject')
+    expect(reject).toMatchObject({
+      eventKey: pairA.eventKey,
+      ladderKey: pairA.eventKey, // daily keys are their own ladder
+      attemptsUsedOnLadder: 3,
+      perLadderCap: 3,
+    })
+    expect(h.session.stats().ladderBudgetRejects).toBeGreaterThanOrEqual(1)
+    // A different ladder is unaffected: pairB still tickets.
+    gapB(h)
+    await flush()
+    expect(calls).toHaveLength(4)
+    expect(calls[3]).toBe(pairB.eventKey)
+  })
+
+  it('honors an explicit maxAttemptsPerLadder below the default', async () => {
+    const calls: string[] = []
+    const h = harness({
+      live: true,
+      maxAttempts: 6,
+      maxAttemptsPerLadder: 2,
+      liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+      execute: async (_plan, eventKey) => {
+        calls.push(eventKey)
+        return hedged(0.05)
+      },
+    })
+    for (let i = 0; i < 2; i++) {
+      gapA(h)
+      await flush()
+      h.advance(16_000)
+    }
+    expect(calls).toHaveLength(2)
+    gapA(h)
+    await flush()
+    expect(calls).toHaveLength(2)
+    expect(h.logs.filter((l) => l.kind === 'ladder_budget_reject')).not.toHaveLength(0)
+  })
+
+  it('refuses a per-ladder cap above the session maxAttempts', () => {
+    expect(() =>
+      harness({
+        live: true,
+        maxAttempts: 3,
+        maxAttemptsPerLadder: 4,
+        liveState: { attemptsUsed: 0, realizedPnlUsd: 0, halted: false },
+        execute: async () => hedged(0),
+      }),
+    ).toThrow(/maxAttemptsPerLadder must be an integer in 1\.\.maxAttempts/)
+  })
+})
+
+describe('ladderKeyOf', () => {
+  it('strips the strike suffix from an hourly Kalshi ticker', async () => {
+    const { ladderKeyOf } = await import('../src/micro-arb/session.js')
+    expect(ladderKeyOf('KXBTCD-26DEC2622-T49199.99')).toBe('KXBTCD-26DEC2622')
+    expect(ladderKeyOf('KXBTCD-26DEC2700-T49299.99')).toBe('KXBTCD-26DEC2700')
+  })
+
+  it('leaves daily-style eventKeys as their own ladder', async () => {
+    const { ladderKeyOf } = await import('../src/micro-arb/session.js')
+    expect(ladderKeyOf('CRYPTO-BTC-ABOVE-49000-12-26-K-US')).toBe('CRYPTO-BTC-ABOVE-49000-12-26-K-US')
   })
 })
 

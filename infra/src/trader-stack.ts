@@ -100,6 +100,7 @@ export class TraderStack extends Stack {
         // posture on the doubled bankroll (Kalshi $20.91 / PM US $17.38; shard 2 funded to
         // ~$17.44). live.ts reads TRADER_MAX_DAILY_LOSS_USD; clip/drag are runner/cloud-entry envs.
         TRADER_CLIP_USD: '10',
+        TRADER_MAX_ATTEMPTS_PER_LADDER: '3',
         TRADER_MAX_DAILY_LOSS_USD: '30',
         TRADER_MAX_UNWIND_DRAG_USD: '2',
         // 12:44 PM PT start + 16260s = 5:15 PM PT hard backstop; the runner self-stops at the

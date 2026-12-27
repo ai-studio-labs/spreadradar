@@ -135,6 +135,16 @@ export function isHandsOffLiveConfirmation(
   return supplied !== undefined && supplied === handsOffLivePhrase(clipUsd, now)
 }
 
+/**
+ * v0.91: the ladder a pair belongs to — one hourly settlement (KXBTCD-26DEC2622-T49199.99 →
+ * KXBTCD-26DEC2622) or the pair's own key when no strike suffix exists (daily eventKeys).
+ * Attempt budgets are tracked per ladder, not per pair.
+ */
+export function ladderKeyOf(eventKey: string): string {
+  const m = /-T\d+(?:\.\d+)?$/.exec(eventKey)
+  return m ? eventKey.slice(0, m.index) : eventKey
+}
+
 export interface MicroArbSessionConfig {
   clipUsd: number
   priceProtectionCents: number
@@ -142,6 +152,14 @@ export interface MicroArbSessionConfig {
   cooldownMs: number
   live: boolean
   maxAttempts: number
+  /**
+   * v0.91: per-ladder attempt budget. A ladder (one hourly settlement, or the daily) may consume
+   * at most this many of the session's attempts — the Dec 24 lesson: one hot hourly burned all 6
+   * attempts in 9 minutes, an hour before the daily anchor it was built for. Default: min(3,
+   * maxAttempts). Exhausted ladders reject loudly (`ladder_budget_reject`) without touching the
+   * money path.
+   */
+  maxAttemptsPerLadder?: number
   /**
    * Profit-completion change 2 (2026-12-24 spec): PM US displayed depth at the quoted price
    * must cover this multiple of the clip before a plan may ticket — mirage quotes for 1–2 lots
@@ -203,6 +221,8 @@ export interface MicroArbSessionStats {
   pmShortCapacityUsd: number
   /** Plans eaten by the PM US depth gate (change 2) — the mirage-quote body count. */
   depthRejects: number
+  /** v0.91: plans rejected because their ladder exhausted the per-ladder attempt budget. */
+  ladderBudgetRejects: number
   liveState?: MicroArbSessionState
   pairs: Array<{
     eventKey: string
@@ -211,6 +231,7 @@ export interface MicroArbSessionStats {
     previews: number
     bestEdgeSeen: number
     depthRejects: number
+    ladderBudgetRejects: number
   }>
 }
 
@@ -226,6 +247,8 @@ interface PairWatch {
   bestEdgeSeen: number
   /** Plans rejected by the PM US depth gate (change 2) since the session started. */
   depthRejects: number
+  /** v0.91: plans rejected by the per-ladder attempt budget for this pair's ladder. */
+  ladderBudgetRejects: number
   lastTicketAt: number
   previewInFlight: boolean
 }
@@ -270,6 +293,10 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   ) {
     throw new Error(`maxAttempts must be an integer in 1..${MICRO_ARB_MAX_ATTEMPTS_PER_SESSION}`)
   }
+  const perLadderCap = config.maxAttemptsPerLadder ?? Math.min(3, config.maxAttempts)
+  if (!Number.isInteger(perLadderCap) || perLadderCap < 1 || perLadderCap > config.maxAttempts) {
+    throw new Error(`maxAttemptsPerLadder must be an integer in 1..maxAttempts (${config.maxAttempts})`)
+  }
   const emit = deps.emit ?? ((line: string) => console.log(line))
   const emitError = deps.emitError ?? ((line: string) => console.error(line))
   const isKilled = deps.isKilled ?? ((): boolean => false)
@@ -285,6 +312,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     previews: 0,
     bestEdgeSeen: 0,
     depthRejects: 0,
+    ladderBudgetRejects: 0,
     lastTicketAt: 0,
     previewInFlight: false,
   }))
@@ -295,11 +323,14 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let tickets = 0
   let previews = 0
   let depthRejects = 0
+  let ladderBudgetRejects = 0
   let pmShortCapacityUsd = 0
   let liveInFlight = false
   let liveBackoffUntil = 0
   let stopRequested = false
   let stopped = false
+  /** v0.91: live attempts launched per ladder (see ladderKeyOf). */
+  const attemptsByLadder = new Map<string, number>()
 
   const liveResultLine = (res: MicroArbAttemptResult): string =>
     res.outcome === 'rejected'
@@ -320,6 +351,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
 
   const runLiveAttempt = (w: PairWatch, ticket: number, plan: MicroArbPlan): void => {
     const eventKey = w.entry.eventKey
+    const ladderKey = ladderKeyOf(eventKey)
+    attemptsByLadder.set(ladderKey, (attemptsByLadder.get(ladderKey) ?? 0) + 1)
     liveInFlight = true
     void (async () => {
       try {
@@ -471,6 +504,22 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     }
 
     const now = nowMs()
+    // v0.91: per-ladder attempt budget — one hot ladder (e.g. an hourly in close gamma) may not
+    // consume the whole session; the rejection is loud, counted, and writes nothing.
+    const ladderKey = ladderKeyOf(w.entry.eventKey)
+    if ((attemptsByLadder.get(ladderKey) ?? 0) >= perLadderCap) {
+      ladderBudgetRejects += 1
+      w.ladderBudgetRejects += 1
+      deps.log({
+        kind: 'ladder_budget_reject',
+        eventKey: w.entry.eventKey,
+        ladderKey,
+        attemptsUsedOnLadder: attemptsByLadder.get(ladderKey) ?? 0,
+        perLadderCap,
+        detectionNetEdgePct: plan.detectionNetEdgePct,
+      })
+      return
+    }
     // One ticket per pair per cooldown; previews and live attempts are each one at a time.
     if (now - w.lastTicketAt < config.cooldownMs || w.previewInFlight || liveInFlight || now < liveBackoffUntil) {
       return
@@ -548,6 +597,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       bestEdgeSeen: watches.reduce((best, w) => Math.max(best, w.bestEdgeSeen), 0),
       pmShortCapacityUsd,
       depthRejects,
+      ladderBudgetRejects,
       liveState,
       pairs: watches.map((w) => ({
         eventKey: w.entry.eventKey,
@@ -556,6 +606,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         previews: w.previews,
         bestEdgeSeen: w.bestEdgeSeen,
         depthRejects: w.depthRejects,
+        ladderBudgetRejects: w.ladderBudgetRejects,
       })),
     }),
     isLiveInFlight: () => liveInFlight,
