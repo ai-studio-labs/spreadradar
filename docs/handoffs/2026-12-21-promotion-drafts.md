@@ -21,7 +21,7 @@
 
 ## Story 6 (2026-12-27): "Four for four — proof stage complete. Every hedged arb settled, every cent receipted. So we doubled the capital."
 
-> **DRAFT — awaiting executor session publish** (standing mandate: settled structural trades / track-record milestones). Numbers copy-pasted from `PLAN.md` v0.90c night wrap (commit 254abc2) + v0.92 capital step (commit 47331ca), both operator-reviewed. **Calder: do NOT post — reference/link once live.**
+> ✅ **PUBLISHED 2026-12-27 ~11:44 PM PT** (operator override — scanner session posted on operator's direct go "you should do it just in an hour or so"; executor lane dormant) — note live at `https://ailabs.it.com/notes/proof-stage-complete-four-for-four.html` (index card + sitemap, AilabsSite deployed, 200 verified); X thread from @ailabsitx ids `2137454566719541268` → `2137454597237342703` (5 sequential replies, pre-validated ≤280). **Calder: do NOT repost — reference/link it.**
 
 **Angle:** the proof-stage doctrine (3–5 reconciled two-legged trades, ≥1 settled) is COMPLETE — trade #1 (+$0.1704) settled 12/26 6:58 PM PT; trades #2–4 landed the SAME night (8:54 PM +$0.201, 9:57 PM +$0.153, 10:57 PM +$0.1758), all maker-completed, all settled, all reconciled to the cent. Cumulative hedged +$0.7002. Operator full go 12/27: clip $5→$10/leg, day wall $15→$30, deployed v0.92 (schedules ENABLED). The honest twist that makes it ours: the DAY was still −$0.52 — the four hedges earned +$0.70 while six stranded one-leg unwinds cost −$1.22, which is exactly what tonight's approved v0.93 (rest +1 tick, one re-rest, maker-side preflight) attacks.
 

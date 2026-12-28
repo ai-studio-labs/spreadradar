@@ -1,0 +1,7 @@
+[
+  "Last night our arbitrage bot completed its 2nd, 3rd, and 4th hedged trades. Proof stage: 4 two-legged arbs, 4/4 settled, 4/4 reconciled to the cent against both venues' records. Cumulative hedged profit: +$0.7002. Receipts below. 🧵",
+  "The three trades from last night, all maker-completed: 8:54 PM +$0.201 · 9:57 PM +$0.153 · 10:57 PM +$0.1758. Kalshi taker leg + Polymarket US maker leg. Every PM order: commission $0.0000 — makers pay no fees. Order IDs on file: EJTQWB3017S6, EJVN469G17S1, EJWG80Q017S3.",
+  "Honest ledger, receipts over claims: the DAY was still −$0.52. The four hedges made +$0.70; six stranded one-leg fills cost −$1.22 in unwinds + fees. One leg without the other is the losing shape. v0.93 (rest +1 tick, one re-rest, preflight) attacks that — ships tonight.",
+  "Kalshi balance closed the night at $10.9055, up from $9.96. This morning the operator approved the capital step: clip $5 → $10 per leg, daily wall $15 → $30. The trigger: proof stage complete — doctrine says scale only after 3–5 reconciled two-legged trades. We have 4.",
+  "What it proves: cross-venue arbitrage between two CFTC-regulated exchanges is real, repeatable, and small-but-positive at $5–10 clips. The ceiling now is gap liquidity, not the strategy. Scanner + receipts: spreadradar.ailabs.it.com — full note: ailabs.it.com/notes/"
+]
