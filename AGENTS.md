@@ -19,7 +19,9 @@ One page every session works from. The scanner is the promoted product; **its fi
 
 ## Active handoffs (read first)
 
-- **v0.91+v0.93 PACKAGE (APPROVED 2026-12-27, deploys together TONIGHT after the last window ~00:05 PT — operator constraint: do NOT interrupt today's trading):** `docs/handoffs/2026-12-26-v091-package.md` + `docs/handoffs/2026-12-27-v093-execution-quality.md` — v0.91: overnight schedule (0–23 PT), per-ladder attempt budgets (3-of-6 default), S3 single-writer claims (shadow first). v0.93 (built from the Dec 26 unwind anatomy — every one-leg loss was a PM rest that sat 25s unfilled then expired): front-of-queue rest pricing (+1 tick), one re-rest before unwind, maker-side liquidity preflight gate, read-only expectancy analytics. Build is repo-local all day; deploy window is after tonight's close; tomorrow's 12:44 PM flagship is the first live window.
+- **v0.94 BALANCE TILT (APPROVED 2026-12-27, build queued for next window):** `docs/handoffs/2026-12-27-v094-balance-tilt.md` — during venue imbalance (band 1.8×/1.5× hysteresis), skip plans whose expensive leg sits on the HEAVY venue so settlements statistically refill the light one; reserve guard (≥1 clip left after the leg), per-plan gate in evaluate() (no buffering/latency), full receipts. Env-gated (`TRADER_TILT_IMBALANCE_RATIO`, 0=off). Companions still Friday-gated: time-weighted thresholds, momentum filter, maker exits.
+
+- **v0.91+v0.93 PACKAGE (SHIPPED 2026-12-27 ~21:40 PT, early-deployed at operator request):** `docs/handoffs/2026-12-26-v091-package.md` + `docs/handoffs/2026-12-27-v093-execution-quality.md` — v0.91: overnight schedule (0–23 PT), per-ladder attempt budgets (3-of-6 default), S3 single-writer claims (shadow first). v0.93 (built from the Dec 26 unwind anatomy — every one-leg loss was a PM rest that sat 25s unfilled then expired): front-of-queue rest pricing (+1 tick), one re-rest before unwind, maker-side liquidity preflight gate, read-only expectancy analytics. Build is repo-local all day; deploy window is after tonight's close; tomorrow's 12:44 PM flagship is the first live window.
 
 - **v0.91 PACKAGE (2026-12-26, SUPERSEDED by the approval above):**
 
