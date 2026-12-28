@@ -48,10 +48,12 @@ interface HarnessOptions {
   afterAttempt?: MicroArbSessionDeps['afterAttempt']
   previewOrder?: MicroArbSessionDeps['previewOrder']
   feedsUp?: MicroArbSessionDeps['feedsUp']
+  /** v0.94 balance tilt config (absent = gate off, exact v0.93 behavior). */
+  tilt?: { imbalanceRatio: number; reserveMult: number }
 }
 
 function harness(options: HarnessOptions = {}) {
-  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, ...deps } = options
+  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, ...deps } = options
   let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
@@ -66,6 +68,7 @@ function harness(options: HarnessOptions = {}) {
       live,
       maxAttempts,
       maxAttemptsPerLadder,
+      tilt,
     },
     log: (obj) => logs.push(obj),
     emit: (line) => lines.push(line),
@@ -736,5 +739,83 @@ describe('live attempt Telegram notifier', () => {
     const h = harness({ notify: (e) => events.push(e) })
     gapA(h)
     expect(events).toHaveLength(0)
+  })
+})
+
+describe('createMicroArbSession — balance-aware planner tilt (v0.94)', () => {
+  const TILT = { imbalanceRatio: 1.8, reserveMult: 1 }
+  /** Kalshi leg cheap (NO ~0.21), PM leg expensive (YES 0.58): expensive settles on PM US. */
+  function cheapKalshiGap(h: ReturnType<typeof harness>): void {
+    h.kalshi(pairB, 0.79, 0.81)
+    h.pmUs(pairB, 0.55, 0.58)
+  }
+
+  it('heavy Kalshi: skips the Kalshi-expensive plan, keeps the Kalshi-cheap plan', () => {
+    const h = harness({ tilt: TILT })
+    h.session.setKalshiBalanceUsd(60)
+    h.session.setPmShortCapacityUsd(20)
+    gapA(h)
+    expect(h.logs.map((l) => l.kind)).toEqual(['balance_tilt_skip'])
+    expect(h.logs[0]).toMatchObject({
+      reason: 'expensive_on_heavy',
+      heavyVenue: 'kalshi',
+      expensiveVenue: 'kalshi',
+      kalshiBalanceUsd: 60,
+      pmBuyingPowerUsd: 20,
+    })
+    expect(h.session.stats().tickets).toBe(0)
+    cheapKalshiGap(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket', eventKey: pairB.eventKey, tilt: 'refills_light' })
+    expect(h.session.stats().balanceTiltSkips).toBe(1)
+    expect(h.session.stats().kalshiBalanceUsd).toBe(60)
+  })
+
+  it('activates above the ratio, holds through the hysteresis band, deactivates below 1.5/1.8', () => {
+    const h = harness({ tilt: TILT })
+    h.session.setPmShortCapacityUsd(11)
+    h.session.setKalshiBalanceUsd(18) // ratio 1.64 — below activation
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1) // inactive: tickets normally
+    h.session.setKalshiBalanceUsd(22) // ratio 2.0 — activates
+    h.advance(20_000)
+    gapA(h)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'balance_tilt_skip', reason: 'expensive_on_heavy' })
+    h.session.setKalshiBalanceUsd(18.4) // ratio 1.67 — inside the band: still active
+    h.advance(20_000)
+    gapA(h)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'balance_tilt_skip', reason: 'expensive_on_heavy' })
+    h.session.setKalshiBalanceUsd(16) // ratio 1.45 ≤ 1.8×1.5/1.8 — deactivates
+    h.advance(20_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(2)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket' })
+  })
+
+  it('reserve guard: expensive leg on the light venue needs ≥1 clip left after worst-case spend; a sub-clip light venue bypasses the gate', () => {
+    const h = harness({ tilt: TILT })
+    h.session.setPmShortCapacityUsd(100)
+    h.session.setKalshiBalanceUsd(12) // heavy PM; Kalshi light, funds the leg with reserve
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    h.session.setKalshiBalanceUsd(9) // still active (11.1×) but the leg leaves < 1 clip
+    h.advance(20_000)
+    gapA(h)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'balance_tilt_skip', reason: 'light_reserve' })
+    h.session.setKalshiBalanceUsd(3) // below one clip: guard 3 — the gate gets out of the way
+    h.advance(20_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(2)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket' })
+  })
+
+  it('gate off (no tilt config) preserves exact v0.93 behavior under wild imbalance', () => {
+    const h = harness()
+    h.session.setKalshiBalanceUsd(100)
+    h.session.setPmShortCapacityUsd(5)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
+    expect(h.session.stats().balanceTiltSkips).toBe(0)
   })
 })

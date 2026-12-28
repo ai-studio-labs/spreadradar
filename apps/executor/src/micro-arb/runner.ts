@@ -383,6 +383,7 @@ async function main(): Promise<void> {
         readAtMs: Date.now(),
       }
       session.setPmShortCapacityUsd(buyingPower)
+      session.setKalshiBalanceUsd(kBal.balanceDollars)
     } catch {
       // Unknown buying power plans no NO-buy leg; an older reading simply expires.
       session.setPmShortCapacityUsd(0)
@@ -413,6 +414,12 @@ async function main(): Promise<void> {
           }
         : undefined,
       makerDepthFactor: Number(process.env.TRADER_MAKER_DEPTH_FACTOR ?? 1.5),
+      // v0.94 balance-aware planner tilt (spec 2026-12-27). SHIPS OFF (ratio 0): the Friday
+      // judgment turns it on via the task env once the Dec 26–28 imbalance data is reviewed.
+      tilt: {
+        imbalanceRatio: Number(process.env.TRADER_TILT_IMBALANCE_RATIO ?? 0),
+        reserveMult: Number(process.env.TRADER_TILT_RESERVE_MULT ?? 1),
+      },
     },
     log: record,
     isKilled: killed,
@@ -530,6 +537,8 @@ async function main(): Promise<void> {
         `depthRejects=${s.depthRejects} ` +
         `ladderBudgetRejects=${s.ladderBudgetRejects} ` +
         `makerDepthRejects=${s.makerDepthRejects} ` +
+        `balanceTiltSkips=${s.balanceTiltSkips} ` +
+        `kBal=$${s.kalshiBalanceUsd.toFixed(2)} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState
           ? ` attempts=${s.liveState.attemptsUsed}/${args.maxAttempts} pnl=$${s.liveState.realizedPnlUsd.toFixed(4)}`

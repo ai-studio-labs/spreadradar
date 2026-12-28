@@ -176,6 +176,15 @@ export interface MicroArbSessionConfig {
   makerDepthFactor?: number
   /** Maker-completion thresholds (same shape as live.ts) so the session can spot maker-eligible plans. */
   makerCompletion?: { minGrossEdgePct: number; minWorstCaseNetEdgePct: number }
+  /**
+   * v0.94 balance-aware planner tilt (operator-approved spec 2026-12-27): when the two venues'
+   * tradeable balances drift apart by more than `imbalanceRatio` (activates; deactivates again
+   * at imbalanceRatio × 1.5/1.8), plans whose expensive leg (>50¢/share) sits on the HEAVY
+   * venue are skipped, so settlements statistically refill the light venue. A plan that puts
+   * its expensive leg on the light venue must leave ≥ reserveMult × clip there after its
+   * worst-case spend. imbalanceRatio 0/undefined = off (exact v0.93 behavior).
+   */
+  tilt?: { imbalanceRatio: number; reserveMult: number }
 }
 
 export interface MicroArbSessionDeps {
@@ -206,8 +215,11 @@ export interface MicroArbSession {
   onKalshiBook(update: { ticker: string; top: KalshiYesTopOfBook; recvTs: string }): void
   /** Feed for `connectPmUsMarketSocket`'s `onMessage`. Books for other markets are ignored. */
   onPmUsMessage(raw: unknown, recvTs: string): void
-  /** Buying power that must cover margin + premium of a PM US NO-buy leg; 0 plans none. */
+  /** Buying power that must cover margin + premium of a PM US NO-buy leg; 0 plans none. Also the
+   *  PM-side balance input for the v0.94 tilt (it is the venue's buying power). */
   setPmShortCapacityUsd(usd: number): void
+  /** v0.94: Kalshi tradeable balance (total $ across shards) for the balance-tilt gate. */
+  setKalshiBalanceUsd(usd: number): void
   /**
    * Forget every Kalshi book. Call whenever the Kalshi feed (re)connects: a book last updated before
    * a drop must not be checked against a PM US tick that arrived after it.
@@ -235,6 +247,10 @@ export interface MicroArbSessionStats {
   ladderBudgetRejects: number
   /** v0.93C: maker-eligible plans rejected by the maker-side (rest-location) liquidity gate. */
   makerDepthRejects: number
+  /** v0.94: plans skipped by the balance-aware tilt (expensive-on-heavy / light-reserve). */
+  balanceTiltSkips: number
+  /** v0.94: last Kalshi balance fed by the runner's background preflight (stats snapshot). */
+  kalshiBalanceUsd: number
   liveState?: MicroArbSessionState
   pairs: Array<{
     eventKey: string
@@ -245,6 +261,7 @@ export interface MicroArbSessionStats {
     depthRejects: number
     ladderBudgetRejects: number
     makerDepthRejects: number
+    balanceTiltSkips: number
   }>
 }
 
@@ -264,6 +281,8 @@ interface PairWatch {
   ladderBudgetRejects: number
   /** v0.93C: maker-eligible plans rejected by the maker-side liquidity gate. */
   makerDepthRejects: number
+  /** v0.94: plans skipped by the balance-aware tilt for this pair. */
+  balanceTiltSkips: number
   lastTicketAt: number
   previewInFlight: boolean
 }
@@ -329,6 +348,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     depthRejects: 0,
     ladderBudgetRejects: 0,
     makerDepthRejects: 0,
+    balanceTiltSkips: 0,
     lastTicketAt: 0,
     previewInFlight: false,
   }))
@@ -341,7 +361,26 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let depthRejects = 0
   let ladderBudgetRejects = 0
   let makerDepthRejects = 0
+  let balanceTiltSkips = 0
   let pmShortCapacityUsd = 0
+  let kalshiBalanceUsd = 0
+  // v0.94 tilt hysteresis: activates at imbalanceRatio, deactivates at imbalanceRatio × 1.5/1.8.
+  let tiltActive = false
+  // Receipt field for ticketed plans while the tilt regime is live: 'refills_light' when the
+  // expensive leg settles on the light venue, 'cheap_leg_on_light' when only the cheap leg does.
+  const planTiltField = (plan: MicroArbPlan): { tilt: string } | Record<string, never> => {
+    if (!config.tilt || config.tilt.imbalanceRatio <= 0 || !tiltActive) return {}
+    const expensiveVenue: 'kalshi' | 'polymarket_us' | undefined =
+      plan.kalshi.contractLimitPrice > 0.5
+        ? 'kalshi'
+        : plan.polymarketUs.contractLimitPrice > 0.5
+          ? 'polymarket_us'
+          : undefined
+    if (expensiveVenue === undefined) return {}
+    const lightVenue: 'kalshi' | 'polymarket_us' =
+      kalshiBalanceUsd < pmShortCapacityUsd ? 'kalshi' : 'polymarket_us'
+    return { tilt: expensiveVenue === lightVenue ? 'refills_light' : 'cheap_leg_on_light' }
+  }
   let liveInFlight = false
   let liveBackoffUntil = 0
   let stopRequested = false
@@ -547,6 +586,61 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       }
     }
 
+    // v0.94 — balance-aware planner tilt (operator-approved spec 2026-12-27): beyond the
+    // imbalance band, refuse plans whose expensive leg settles on the already-HEAVY venue
+    // (those payouts refill the fat side — the Dec 26–27 drift); plans whose expensive leg
+    // refills the light side stay takeable when they leave the venue a ≥1-clip reserve.
+    // Statistical nudge only — absolute fundability stays with the shard preflight and the
+    // PM short-capacity sizing, and a light venue that cannot fund a clip gets out of the
+    // gate's way entirely (the session keeps evaluating; the fundability gates decide).
+    if (config.tilt && config.tilt.imbalanceRatio > 0 && kalshiBalanceUsd > 0 && pmShortCapacityUsd > 0) {
+      const lightUsd = Math.min(kalshiBalanceUsd, pmShortCapacityUsd)
+      const heavyUsd = Math.max(kalshiBalanceUsd, pmShortCapacityUsd)
+      if (lightUsd >= config.clipUsd) {
+        const ratio = heavyUsd / lightUsd
+        if (!tiltActive && ratio >= config.tilt.imbalanceRatio) tiltActive = true
+        else if (tiltActive && ratio <= config.tilt.imbalanceRatio * (1.5 / 1.8)) tiltActive = false
+        if (tiltActive) {
+          const expensiveVenue: 'kalshi' | 'polymarket_us' | undefined =
+            plan.kalshi.contractLimitPrice > 0.5
+              ? 'kalshi'
+              : plan.polymarketUs.contractLimitPrice > 0.5
+                ? 'polymarket_us'
+                : undefined
+          if (expensiveVenue !== undefined) {
+            const heavyVenue: 'kalshi' | 'polymarket_us' =
+              kalshiBalanceUsd >= pmShortCapacityUsd ? 'kalshi' : 'polymarket_us'
+            let skipReason: 'expensive_on_heavy' | 'light_reserve' | undefined
+            if (expensiveVenue === heavyVenue) {
+              skipReason = 'expensive_on_heavy'
+            } else {
+              const expensiveLeg = expensiveVenue === 'kalshi' ? plan.kalshi : plan.polymarketUs
+              if (lightUsd - expensiveLeg.worstCaseSpendUsd < config.tilt.reserveMult * config.clipUsd) {
+                skipReason = 'light_reserve'
+              }
+            }
+            if (skipReason !== undefined) {
+              balanceTiltSkips += 1
+              w.balanceTiltSkips += 1
+              deps.log({
+                kind: 'balance_tilt_skip',
+                eventKey: w.entry.eventKey,
+                reason: skipReason,
+                kalshiBalanceUsd,
+                pmBuyingPowerUsd: pmShortCapacityUsd,
+                ratio,
+                heavyVenue,
+                expensiveVenue,
+                contracts: plan.contracts,
+                detectionNetEdgePct: plan.detectionNetEdgePct,
+              })
+              return
+            }
+          }
+        }
+      }
+    }
+
     const now = nowMs()
     // v0.91: per-ladder attempt budget — one hot ladder (e.g. an hourly in close gamma) may not
     // consume the whole session; the rejection is loud, counted, and writes nothing.
@@ -579,7 +673,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         `\n🎯 LIVE SIGNAL #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
           `${fmtPlan(plan, config.pmFeeProfile)}\n`,
       )
-      deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan })
+      deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan) })
       notifySafe({
         kind: 'attempt_start',
         eventKey,
@@ -597,7 +691,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       `\n🎯 SHADOW ARB #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
         `${fmtPlan(plan, config.pmFeeProfile)}\n`,
     )
-    deps.log({ kind: 'shadow_ticket', eventKey, ticket, trigger, kalshiLagMs, plan })
+    deps.log({ kind: 'shadow_ticket', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan) })
     if (deps.previewOrder && !w.previewInFlight) runShadowPreview(w, ticket, plan)
   }
 
@@ -625,6 +719,9 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     setPmShortCapacityUsd(usd) {
       pmShortCapacityUsd = usd
     },
+    setKalshiBalanceUsd(usd) {
+      kalshiBalanceUsd = usd
+    },
     clearKalshiBooks() {
       for (const w of watches) {
         w.kalshiTop = undefined
@@ -643,6 +740,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       depthRejects,
       ladderBudgetRejects,
       makerDepthRejects,
+      balanceTiltSkips,
+      kalshiBalanceUsd,
       liveState,
       pairs: watches.map((w) => ({
         eventKey: w.entry.eventKey,
@@ -653,6 +752,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         depthRejects: w.depthRejects,
         ladderBudgetRejects: w.ladderBudgetRejects,
         makerDepthRejects: w.makerDepthRejects,
+        balanceTiltSkips: w.balanceTiltSkips,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

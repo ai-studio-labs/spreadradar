@@ -34,24 +34,31 @@ export type TradeNotifyEvent =
     }
   | { kind: 'halt'; eventKey: string; ticket: number; reason: string }
 
+// v0.95a: Telegram rejects the whole sendMessage when the HTML contains a bare `<` (e.g. a
+// reason like "depth 1.2x < 1.5x required") — every ping since ~Dec 27 6:43 PM PT 400'd.
+// Escape all dynamic text; the only markup is the <b> tags written here.
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 export function formatTradeNotify(event: TradeNotifyEvent): string {
   switch (event.kind) {
     case 'attempt_start':
       return (
-        `🎯 <b>spreadradar · LIVE attempt</b> — ${event.eventKey}\n` +
+        `🎯 <b>spreadradar · LIVE attempt</b> — ${escapeHtml(event.eventKey)}\n` +
         `detection ${(event.detectionNetEdgePct * 100).toFixed(2)}% net · worst-case ${(event.worstCaseNetEdgePct * 100).toFixed(2)}% net · ` +
         `${event.contracts}ct × $${event.clipUsdPerLeg}/leg · PM US std fee`
       )
     case 'attempt_result': {
       const icon = event.outcome === 'hedged' ? '✅' : event.outcome === 'rejected' ? '⏭' : '⚠️'
       return (
-        `${icon} <b>LIVE result</b> — ${event.eventKey}\n` +
-        `outcome ${event.outcome} · hedged ${event.hedgedContracts}ct · residual ${event.residualContracts}ct · ` +
-        `P&L $${event.attemptPnlUsd.toFixed(4)}${event.reason ? ` · ${event.reason}` : ''}`
+        `${icon} <b>LIVE result</b> — ${escapeHtml(event.eventKey)}\n` +
+        `outcome ${escapeHtml(event.outcome)} · hedged ${event.hedgedContracts}ct · residual ${event.residualContracts}ct · ` +
+        `P&L $${event.attemptPnlUsd.toFixed(4)}${event.reason ? ` · ${escapeHtml(event.reason)}` : ''}`
       )
     }
     case 'halt':
-      return `🛑 <b>spreadradar · trader HALTED</b> — ${event.eventKey}\n${event.reason}`
+      return `🛑 <b>spreadradar · trader HALTED</b> — ${escapeHtml(event.eventKey)}\n${escapeHtml(event.reason)}`
   }
 }
 

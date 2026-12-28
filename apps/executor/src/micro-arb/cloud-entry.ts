@@ -239,6 +239,8 @@ async function main(): Promise<void> {
   const startedMs = Date.now()
   let code = 1
   let claimsRefused = false
+  const bucket = process.env.TRADER_RUNS_BUCKET
+  const keyPrefix = `runs/${cfg.ladderDate}/${startedMs}/`
 
   // v0.91.3 — single-writer ladder claims (SHADOW phase: write + log, never drop). Coordinates
   // overlapping tasks (flagship × hourly) so two writers never trade the same ladder; enforcement
@@ -306,15 +308,14 @@ async function main(): Promise<void> {
       childEnv.ARB_CLOUD_SCHEDULED = 'true'
       delete childEnv.ARB_LIVE_CONFIRM
       // v0.90 persistent daily breaker: seed the session with the day's realized P&L summed from
-      // every prior live ledger this calendar day, so the $15 breaker means the DAY across any
-      // number of tasks (flagship + hourly). Read failures leave the seed unset — never block
-      // arming on bookkeeping.
-      const bucket = process.env.TRADER_RUNS_BUCKET
+      // every prior live ledger this calendar day (fresh within ~2× the v0.95b sync interval), so
+      // the daily wall means the DAY across any number of tasks (flagship + hourly). Read failures
+      // leave the seed unset — never block arming on bookkeeping.
       if (bucket) {
         try {
           const dayPnl = await fetchDayRealizedPnl(bucket, cfg.ladderDate, new S3Client({}))
           childEnv.ARB_DAY_PNL_START = String(dayPnl)
-          console.log(`CLOUD ENTRY: day P&L seed $${dayPnl.toFixed(4)} — the $15 breaker covers the calendar day`)
+          console.log(`CLOUD ENTRY: day P&L seed $${dayPnl.toFixed(4)} — the $${process.env.TRADER_MAX_DAILY_LOSS_USD ?? 15} breaker covers the calendar day`)
         } catch (err) {
           console.error(`CLOUD ENTRY: day-PNL seed failed (${err instanceof Error ? err.message : String(err)}) — starting at $0`)
         }
@@ -332,6 +333,30 @@ async function main(): Promise<void> {
     process.on('SIGTERM', () => forward('SIGTERM'))
     process.on('SIGINT', () => forward('SIGINT'))
 
+    // v0.95b: incremental receipt sync. Session ledgers used to reach S3 only when the task
+    // exited, so an hourly task booting mid-day seeded the calendar-day breaker from hours-old
+    // ledgers — on Dec 28 a drag-halt was evaded ~10 minutes later by a task seeded from stale
+    // data. Mirror the session logs to the runs bucket every N seconds (full-file overwrite of
+    // this run's own keys; two tasks never share a keyPrefix). Failures log and retry next tick;
+    // the final upload below still runs over everything.
+    const syncSec = Number(process.env.TRADER_RECEIPT_SYNC_SEC ?? 60)
+    let lastSync: Promise<unknown> = Promise.resolve()
+    const syncTimer =
+      bucket && syncSec > 0
+        ? setInterval(() => {
+            lastSync = lastSync
+              .catch(() => undefined)
+              .then(async () => {
+                const files = await planUploads(LOG_DIR, startedMs - 60_000, keyPrefix, mode)
+                if (files.length > 0) await uploadAll(bucket, files, new S3Client({}))
+              })
+              .catch((err) =>
+                console.error(`CLOUD ENTRY: receipt sync failed (${err instanceof Error ? err.message : err})`),
+              )
+          }, syncSec * 1000)
+        : undefined
+    syncTimer?.unref()
+
     code = await new Promise<number>((resolve) => {
       child.on('close', (c) => resolve(c ?? 1))
       child.on('error', (err) => {
@@ -339,15 +364,16 @@ async function main(): Promise<void> {
         resolve(1)
       })
     })
+    if (syncTimer) clearInterval(syncTimer)
+    await lastSync.catch(() => undefined)
     console.log(`CLOUD ENTRY: runner exited ${code}.`)
   }
 
   // Receipts outlive the container — including a REFUSED run: the auto-ladder refusal receipt
   // (every probe round, every pass/fail) uploads just like a session ledger. Upload failures
-  // never mask the runner's own exit code.
-  const bucket = process.env.TRADER_RUNS_BUCKET
+  // never mask the runner's own exit code. (bucket/keyPrefix hoisted above; v0.95b periodic
+  // sync used the same values.)
   if (bucket) {
-    const keyPrefix = `runs/${cfg.ladderDate}/${startedMs}/`
     try {
       const files = await planUploads(LOG_DIR, startedMs - 60_000, keyPrefix, mode)
       const uploaded = await uploadAll(bucket, files, new S3Client({}))
