@@ -65,3 +65,32 @@ fees), not direction bets. The venues' books reflect a move only after informed 
 round-trip taker fees (~7% PM) destroy scalps at $10 clip, and hourly binaries add a settlement
 clock — a 2-minute hold is a settlement bet, not a scalp. If revisited: SHADOW MODE FIRST
 (receipts over ≥1 week, expectancy after fees), doctrine 3–5 proofs before any real money.
+
+## v0.96 FOLLOW-ON (SHIPPED 2026-12-28 ~10:55 PT, `8e9aa6d`) — operator-directed, no Friday wait
+
+Operator call: "at the rate we are losing money we won't have much left by then — analyze last
+night now." Done the same morning.
+
+- **Fast-tape gate (session.ts):** BTC proxy = the watch whose latest Kalshi mid is closest to
+  50¢ (binary delta ≈ spot at the money); trailing-10s absolute mid move in cents. Maker-
+  eligible plans above `TRADER_MAX_VELOCITY_CENTS_PER_10S` (runner default **2¢/10s**, 0=off)
+  die pre-ticket with `velocity_reject` receipts; every ticketed maker plan receipts
+  `velocityCentsPer10s`/`velocityProxy` so Friday tunes the threshold against realized
+  outcomes. Gate is maker-path-only (IOC path holds ~1s); degrades open when unmeasurable.
+  Default rationale: the two big Dec 28 unwind losers ran ≥2¢/10s sustained drift; quiet tape
+  sits far below. A unit bug (per-ms vs per-10s) was caught by the new tests before ship.
+- **Halved rest TTL:** `TRADER_MAKER_TTL_SEC: '15'` in trader-stack (was 25s+25s retry → the
+  naked Kalshi leg was exposed ~52s through the 6:50 AM crash). Now ~15s+15s.
+- One old-code hourly task (started 10:02 PT on `ab53b20`) runs out its ladder without the gate;
+  its $30 day wall + $2 drag breakers are intact. All tasks from 11:02 PT on run v0.96.
+- Suite 401 green. Deploy verified: schedules ENABLED, image `8e9aa6d`.
+
+## Taker-fallback completion — SPEC ONLY, build decision after flagship receipts
+
+When the maker rest (+retry) expires, instead of immediately unwinding the Kalshi leg, re-read
+the PM book and, if completing as a TAKER still nets ≥ break-even after the api_standard fee
+(gap persisted > 2×TTL), take the IOC and lock the smaller profit; unwind only if the gap has
+closed. Converts phantom-book unwinds into thin wins exactly when the dislocation was real but
+slow. Risks: taker-fee drag if it misfires on still-moving books (mitigate: require net ≥
+minMarginPct AND velocity below a higher "completion" threshold at fallback time). Touch point:
+`executeMicroArbAttempt` maker branch in live.ts after rest expiry, before `unwindNow`.
