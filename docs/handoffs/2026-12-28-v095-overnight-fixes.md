@@ -55,3 +55,13 @@ Rest-fill rate old vs v0.93 retry code (receipts: `arb_maker_retry` lines), per-
 clusters (`scripts/arb-expectancy.ts --date 2026-12-26..28`), clip step-up decision,
 claims enforce-vs-shadow, tilt on/off. Day P&L history: Dec 26 −$0.52 · Dec 27 −$2.34 ·
 Dec 28 (in progress, −$2.63 at 09:15 PT) — all-time −$2.86 + today's drift.
+
+## Deferred idea — directional momentum trading (operator hunch, 2026-12-28 AM)
+
+**Note, not a commitment:** when fast tape is detected, is there a buy-low-sell-high directional
+play in front of us? Executor's position: fast tape is where our *structural* edge (cross-venue
+lag) is biggest — the monetizable version is faster completion (taker-on-both-legs when gap >
+fees), not direction bets. The venues' books reflect a move only after informed flow has acted,
+round-trip taker fees (~7% PM) destroy scalps at $10 clip, and hourly binaries add a settlement
+clock — a 2-minute hold is a settlement bet, not a scalp. If revisited: SHADOW MODE FIRST
+(receipts over ≥1 week, expectancy after fees), doctrine 3–5 proofs before any real money.
