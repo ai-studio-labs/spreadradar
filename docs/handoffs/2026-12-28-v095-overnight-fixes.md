@@ -94,3 +94,12 @@ closed. Converts phantom-book unwinds into thin wins exactly when the dislocatio
 slow. Risks: taker-fee drag if it misfires on still-moving books (mitigate: require net ≥
 minMarginPct AND velocity below a higher "completion" threshold at fallback time). Touch point:
 `executeMicroArbAttempt` maker branch in live.ts after rest expiry, before `unwindNow`.
+
+## Operator sequencing decisions (2026-12-28 PM)
+
+- **Capital-add milestone:** next $60 deposit unlocks when all-time trading P&L reaches ≥ +$1
+  (combined balances ≈ $61) — receipts-exact number, current −$6.89. No new money while losing.
+- **Fed position tail (−20.16 NO on the Jan 27 FOMC, frozen):** treated as a SEPARATE issue from
+  the trading ledger. If it loses (no hike → ~$6 net owed), the loss gets covered from trading
+  winnings AFTER the capital add — a future condition, not a reserve set-aside now. If it wins
+  (~85–89% implied), nothing to cover. Position stays frozen (no orders) until it settles.
