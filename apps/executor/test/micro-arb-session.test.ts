@@ -50,10 +50,14 @@ interface HarnessOptions {
   feedsUp?: MicroArbSessionDeps['feedsUp']
   /** v0.94 balance tilt config (absent = gate off, exact v0.93 behavior). */
   tilt?: { imbalanceRatio: number; reserveMult: number }
+  /** v0.96 fast-tape gate threshold in cents/10s (absent = off). */
+  maxVelocityCentsPer10s?: number
+  /** Maker-completion thresholds so a plan qualifies as maker-eligible. */
+  makerCompletion?: { minGrossEdgePct: number; minWorstCaseNetEdgePct: number }
 }
 
 function harness(options: HarnessOptions = {}) {
-  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, ...deps } = options
+  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, maxVelocityCentsPer10s, makerCompletion, ...deps } = options
   let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
@@ -69,6 +73,8 @@ function harness(options: HarnessOptions = {}) {
       maxAttempts,
       maxAttemptsPerLadder,
       tilt,
+      maxVelocityCentsPer10s,
+      makerCompletion,
     },
     log: (obj) => logs.push(obj),
     emit: (line) => lines.push(line),
@@ -817,5 +823,60 @@ describe('createMicroArbSession — balance-aware planner tilt (v0.94)', () => {
     expect(h.session.stats().tickets).toBe(1)
     expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
     expect(h.session.stats().balanceTiltSkips).toBe(0)
+  })
+})
+
+describe('createMicroArbSession — fast-tape velocity gate (v0.96)', () => {
+  const MAKER = { minGrossEdgePct: 0.04, minWorstCaseNetEdgePct: 0.0155 }
+
+  it('rejects a maker-eligible plan while the near-50¢ mid is moving fast', () => {
+    const h = harness({ makerCompletion: MAKER, maxVelocityCentsPer10s: 2 })
+    // pairA is the only watch with a mid buffer → it is the BTC proxy. Whipsaw it 0.50→0.60.
+    h.kalshi(pairA, 0.49, 0.51)
+    h.advance(3_000)
+    h.kalshi(pairA, 0.59, 0.61)
+    h.advance(1_000)
+    gapA(h) // PM update completes the plan → gate fires
+    expect(h.logs.map((l) => l.kind)).toEqual(['velocity_reject'])
+    expect(h.logs[0]).toMatchObject({ eventKey: pairA.eventKey, maxCentsPer10s: 2 })
+    expect((h.logs[0].velocityCentsPer10s as number) > 2).toBe(true)
+    expect(h.session.stats().tickets).toBe(0)
+    expect(h.session.stats().velocityRejects).toBe(1)
+    expect(h.session.stats().velocity).toMatchObject({ eventKey: pairA.eventKey })
+  })
+
+  it('tickets in quiet tape and receipts the measured velocity on the plan', () => {
+    const h = harness({ makerCompletion: MAKER, maxVelocityCentsPer10s: 2 })
+    h.kalshi(pairA, 0.8, 0.81)
+    h.advance(3_000)
+    h.kalshi(pairA, 0.8, 0.81)
+    h.advance(1_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket', velocityCentsPer10s: 0 })
+    expect(h.logs.at(-1).velocityProxy).toBe(pairA.eventKey)
+    expect(h.session.stats().velocityRejects).toBe(0)
+  })
+
+  it('non-maker plans are not gated even under fast tape', () => {
+    const h = harness({ maxVelocityCentsPer10s: 2 }) // no makerCompletion → plan is not maker-eligible
+    h.kalshi(pairA, 0.49, 0.51)
+    h.advance(3_000)
+    h.kalshi(pairA, 0.59, 0.61)
+    h.advance(1_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
+  })
+
+  it('gate absent preserves exact v0.93 behavior', () => {
+    const h = harness({ makerCompletion: MAKER }) // no threshold → off
+    h.kalshi(pairA, 0.49, 0.51)
+    h.advance(3_000)
+    h.kalshi(pairA, 0.59, 0.61)
+    h.advance(1_000)
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.session.stats().velocityRejects).toBe(0)
   })
 })

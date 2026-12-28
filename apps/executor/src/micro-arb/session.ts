@@ -44,6 +44,10 @@ const KALSHI_MAX_LAG_MS = 2_000
 /** No live attempt for this long after the executor refused one (e.g. balances still moving). */
 const LIVE_REJECT_BACKOFF_MS = 45_000
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
 export interface MicroArbPairSelection {
   /** Event keys in the order given; a value may hold several comma-separated keys. */
   eventKeys?: string[]
@@ -185,6 +189,14 @@ export interface MicroArbSessionConfig {
    * worst-case spend. imbalanceRatio 0/undefined = off (exact v0.93 behavior).
    */
   tilt?: { imbalanceRatio: number; reserveMult: number }
+  /**
+   * v0.96 fast-tape gate for maker-completion plans. The BTC proxy is the session's
+   * nearest-to-50¢ Kalshi mid (binary delta tracks spot); when that mid's trailing-10s move
+   * exceeds this many cents/10s, maker-eligible plans are skipped — resting a completing quote
+   * 25–50s into a fast tape is exactly where every Dec 28 unwind loss came from
+   * (−$1.64 at ~2¢/10s sustained, −$3.39 at ~4¢/10s). Undefined/0 = off. Runner default: 2.
+   */
+  maxVelocityCentsPer10s?: number
 }
 
 export interface MicroArbSessionDeps {
@@ -249,6 +261,10 @@ export interface MicroArbSessionStats {
   makerDepthRejects: number
   /** v0.94: plans skipped by the balance-aware tilt (expensive-on-heavy / light-reserve). */
   balanceTiltSkips: number
+  /** v0.96: maker plans rejected by the fast-tape (BTC velocity) gate. */
+  velocityRejects: number
+  /** v0.96: last velocity measurement (cents/10s of the near-50¢ Kalshi mid). */
+  velocity?: { centsPer10s: number; eventKey: string }
   /** v0.94: last Kalshi balance fed by the runner's background preflight (stats snapshot). */
   kalshiBalanceUsd: number
   liveState?: MicroArbSessionState
@@ -262,6 +278,7 @@ export interface MicroArbSessionStats {
     ladderBudgetRejects: number
     makerDepthRejects: number
     balanceTiltSkips: number
+    velocityRejects: number
   }>
 }
 
@@ -283,6 +300,10 @@ interface PairWatch {
   makerDepthRejects: number
   /** v0.94: plans skipped by the balance-aware tilt for this pair. */
   balanceTiltSkips: number
+  /** v0.96: maker plans rejected by the fast-tape (BTC velocity) gate. */
+  velocityRejects: number
+  /** v0.96: (ts, mid) ring buffer (~60s) for the session-wide BTC-velocity proxy. */
+  mids: Array<{ ts: number; mid: number }>
   lastTicketAt: number
   previewInFlight: boolean
 }
@@ -349,6 +370,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     ladderBudgetRejects: 0,
     makerDepthRejects: 0,
     balanceTiltSkips: 0,
+    velocityRejects: 0,
+    mids: [],
     lastTicketAt: 0,
     previewInFlight: false,
   }))
@@ -362,6 +385,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let ladderBudgetRejects = 0
   let makerDepthRejects = 0
   let balanceTiltSkips = 0
+  let velocityRejects = 0
+  let lastVelocity: { centsPer10s: number; eventKey: string } | undefined
   let pmShortCapacityUsd = 0
   let kalshiBalanceUsd = 0
   // v0.94 tilt hysteresis: activates at imbalanceRatio, deactivates at imbalanceRatio × 1.5/1.8.
@@ -380,6 +405,30 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     const lightVenue: 'kalshi' | 'polymarket_us' =
       kalshiBalanceUsd < pmShortCapacityUsd ? 'kalshi' : 'polymarket_us'
     return { tilt: expensiveVenue === lightVenue ? 'refills_light' : 'cheap_leg_on_light' }
+  }
+
+  // v0.96 BTC-velocity proxy: the watch whose latest Kalshi mid is closest to 50¢ (binary delta
+  // tracks spot dollar-for-dollar at the money). Trailing-10s absolute mid move, in cents/10s.
+  // Undefined when no watch has ≥2 samples spanning ≥2s inside the window — the gate then
+  // degrades open (live books update many times a second, so this is a cold-start edge only).
+  const VELOCITY_WINDOW_MS = 10_000
+  const btcVelocityCentsPer10s = (): { centsPer10s: number; eventKey: string } | undefined => {
+    const now = nowMs()
+    let proxy: PairWatch | undefined
+    for (const w of watches) {
+      const last = w.mids.at(-1)
+      if (!last || now - last.ts > VELOCITY_WINDOW_MS) continue
+      if (!proxy || Math.abs(last.mid - 0.5) < Math.abs(proxy.mids.at(-1)!.mid - 0.5)) proxy = w
+    }
+    if (!proxy) return undefined
+    const samples = proxy.mids.filter((m) => now - m.ts <= VELOCITY_WINDOW_MS)
+    if (samples.length < 2) return undefined
+    const first = samples[0]
+    const last = samples.at(-1)!
+    const spanMs = last.ts - first.ts
+    if (spanMs < 2_000) return undefined
+    // cents moved × (10s / span) → cents per 10 seconds
+    return { centsPer10s: (Math.abs(last.mid - first.mid) * 100 * 10_000) / spanMs, eventKey: proxy.entry.eventKey }
   }
   let liveInFlight = false
   let liveBackoffUntil = 0
@@ -586,6 +635,34 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       }
     }
 
+    // v0.96 — fast-tape gate (maker-completion plans only): the resting completion holds one
+    // naked Kalshi leg for up to 2×TTL; the Dec 28 unwind anatomy shows the loss is the drift
+    // over that window, and drift scales with tape velocity. Above the threshold the plan dies
+    // pre-ticket. The measurement is attached to every ticketed plan's receipt so Friday's
+    // judgment can tune the threshold against realized outcomes.
+    let velocityField: { velocityCentsPer10s?: number; velocityProxy?: string } = {}
+    if (makerEligible && config.maxVelocityCentsPer10s !== undefined && config.maxVelocityCentsPer10s > 0) {
+      const vel = btcVelocityCentsPer10s()
+      if (vel) {
+        lastVelocity = vel
+        velocityField = { velocityCentsPer10s: round2(vel.centsPer10s), velocityProxy: vel.eventKey }
+        if (vel.centsPer10s > config.maxVelocityCentsPer10s) {
+          velocityRejects += 1
+          w.velocityRejects += 1
+          deps.log({
+            kind: 'velocity_reject',
+            eventKey: w.entry.eventKey,
+            velocityCentsPer10s: round2(vel.centsPer10s),
+            velocityProxy: vel.eventKey,
+            maxCentsPer10s: config.maxVelocityCentsPer10s,
+            contracts: plan.contracts,
+            detectionGrossEdgePct: plan.detectionGrossEdgePct,
+          })
+          return
+        }
+      }
+    }
+
     // v0.94 — balance-aware planner tilt (operator-approved spec 2026-12-27): beyond the
     // imbalance band, refuse plans whose expensive leg settles on the already-HEAVY venue
     // (those payouts refill the fat side — the Dec 26–27 drift); plans whose expensive leg
@@ -673,7 +750,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         `\n🎯 LIVE SIGNAL #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
           `${fmtPlan(plan, config.pmFeeProfile)}\n`,
       )
-      deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan) })
+      deps.log({ kind: 'live_signal', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan), ...velocityField })
       notifySafe({
         kind: 'attempt_start',
         eventKey,
@@ -691,7 +768,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       `\n🎯 SHADOW ARB #${ticket} (${trigger}, kalshi age ${kalshiLagMs}ms) · ${eventKey}\n` +
         `${fmtPlan(plan, config.pmFeeProfile)}\n`,
     )
-    deps.log({ kind: 'shadow_ticket', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan) })
+    deps.log({ kind: 'shadow_ticket', eventKey, ticket, trigger, kalshiLagMs, plan, ...planTiltField(plan), ...velocityField })
     if (deps.previewOrder && !w.previewInFlight) runShadowPreview(w, ticket, plan)
   }
 
@@ -701,6 +778,12 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       if (!w) return
       w.kalshiTop = update.top
       w.kalshiAsOf = update.recvTs
+      // v0.96: feed the BTC-velocity proxy ring buffer (~60s of mids).
+      if (update.top.yesBid > 0 && update.top.yesAsk > update.top.yesBid) {
+        w.mids.push({ ts: nowMs(), mid: (update.top.yesBid + update.top.yesAsk) / 2 })
+        const cutoff = nowMs() - 60_000
+        while (w.mids.length > 0 && w.mids[0].ts < cutoff) w.mids.shift()
+      }
       evaluate(w, 'kalshi_ws', update.recvTs)
     },
     onPmUsMessage(raw, recvTs) {
@@ -741,6 +824,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       ladderBudgetRejects,
       makerDepthRejects,
       balanceTiltSkips,
+      velocityRejects,
+      velocity: lastVelocity,
       kalshiBalanceUsd,
       liveState,
       pairs: watches.map((w) => ({
@@ -753,6 +838,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         ladderBudgetRejects: w.ladderBudgetRejects,
         makerDepthRejects: w.makerDepthRejects,
         balanceTiltSkips: w.balanceTiltSkips,
+        velocityRejects: w.velocityRejects,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

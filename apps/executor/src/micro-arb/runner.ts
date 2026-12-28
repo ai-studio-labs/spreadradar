@@ -420,6 +420,11 @@ async function main(): Promise<void> {
         imbalanceRatio: Number(process.env.TRADER_TILT_IMBALANCE_RATIO ?? 0),
         reserveMult: Number(process.env.TRADER_TILT_RESERVE_MULT ?? 1),
       },
+      // v0.96 fast-tape gate (operator-directed, 2026-12-28: analyze now, don't wait for Friday).
+      // Default ON at 2¢/10s: both big Dec 28 unwind losers ran ≥2¢/10s sustained drift; quiet
+      // tape sits far below. Every ticketed maker plan receipts its measured velocity so the
+      // threshold gets tuned against realized outcomes. 0 disables.
+      maxVelocityCentsPer10s: Number(process.env.TRADER_MAX_VELOCITY_CENTS_PER_10S ?? 2),
     },
     log: record,
     isKilled: killed,
@@ -538,6 +543,8 @@ async function main(): Promise<void> {
         `ladderBudgetRejects=${s.ladderBudgetRejects} ` +
         `makerDepthRejects=${s.makerDepthRejects} ` +
         `balanceTiltSkips=${s.balanceTiltSkips} ` +
+        `velRejects=${s.velocityRejects} ` +
+        (s.velocity ? `vel=${s.velocity.centsPer10s.toFixed(2)}¢/10s ` : '') +
         `kBal=$${s.kalshiBalanceUsd.toFixed(2)} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState

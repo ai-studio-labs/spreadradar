@@ -119,6 +119,10 @@ export class TraderStack extends Stack {
         // or IOC retry after a rest expiry, per the 2026-12-27 execution-quality spec).
         TRADER_MAKER_DEPTH_FACTOR: '1.5',
         TRADER_MAKER_RETRY: '1',
+        // v0.96 (operator-directed 2026-12-28, from the Dec 28 unwind anatomy): the loss term is
+        // drift over the naked-leg window, so halve the window — 25s rest + 25s retry held one
+        // leg through the 6:50 AM crash (−$3.39 in 52s). 15s+15s caps the exposure at ~2/3.
+        TRADER_MAKER_TTL_SEC: '15',
         // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
         // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
         TRADER_ALLOW_SINGLE_HOURLY: '1',
