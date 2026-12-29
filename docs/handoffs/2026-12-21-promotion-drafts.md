@@ -160,15 +160,17 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ---
 
-## Story 3 (Show HN package — **GATE LIFTED 2026-12-26: first two-legged fill landed**, UPDATED 2026-12-29 with 4/4 receipts, fires Wednesday 2026-12-30 7–9 AM PT)
+## Story 3 (Show HN — **STRATEGY PIVOTED 2026-12-29: danaszova penalty box, calderbuilds slow-burn**)
 
-**Account state (verified 2026-12-23 via HN API):** `danaszova` — karma 1, created ~2026-12-04. **The submission gate has LIFTED** (two stories went live: Dec 9 + Dec 11); **comments still ghost to [dead]** (4/4 dead). Both prior stories flatlined at score 1 — posted 9:37 PM ET and 10:28 PM ET (dead hours), no first-comment traction. Lesson: timing + immediate author comment are the levers we control.
+**What happened 2026-12-29:** danaszova posted the Show HN (story 51111058, live, score 2) but the first comment was auto-killed — **5/5 dead comments** on that account. Operator decision: no mod chase on danaszova; the live post is left untouched (no delete/repost/comments — touching it further reads spammy). **New vehicle: `calderbuilds`, aging account, slow-burn plan** (registered 2026-12-29, email calder@ailabs.it.com, about: "Market-infrastructure engineer. Building in public, receipts over claims.").
 
-**Mechanics:** HN has no posting API — a human logs in and submits. Executor session prepares; operator (or Calder's browser) posts. If the author's first comment ghosts, email hn@ycombinator.com (mod contact never made yet from this account).
+**Slow-burn plan (operator-approved):** Weeks 1–2: lurk, 3–5 substantive comments/week max on front-page threads in our zones (prediction markets, market microstructure, crypto infra, cloud, others' Show HNs — the mcelia-reply voice; shrug at early ghosts). Weeks 3–4: if comments survive, ONE non-promotional technical submission (fee-honesty note or staleness measurement, framed as technical content). Month 2: Show HN the SpreadRadar repo with the receipts package once the account has age + karma. **Hard rule: self-promotion ≤10% of activity.** The full 4/4 receipts package below stays queued for that month-2 Show HN — every week the trader banks trades, the story gets stronger. danaszova stays dormant (its live post may sink or self-revive; no further action).
+
+**The queued month-2 package (UPDATED 2026-12-29 with 4/4 receipts):**
 
 **URL:** `https://github.com/ai-studio-labs/spreadradar` (public, 200; old `danaszova/spreadradar` path 301-redirects to it).
 
-**Title (post-fill version, DECIDED):** `Show HN: SpreadRadar – the scanner found a real spread and traded it itself` (76)
+**Title (DECIDED):** `Show HN: SpreadRadar – the scanner found a real spread and traded it itself` (76)
 
 **First comment (post immediately after submitting — receipt-filled 2026-12-26):**
 
