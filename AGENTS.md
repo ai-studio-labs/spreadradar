@@ -19,7 +19,7 @@ One page every session works from. The scanner is the promoted product; **its fi
 
 ## Active handoffs (read first)
 
-- **v0.97 MINIMUM TIME-TO-EXPIRY GATE (SHIPPED 2026-12-28 ~10:35 PM PT):** `docs/handoffs/2026-12-28-v097-expiry-gate.md` — built from the evening incident (8:57 PM PT −$8.95 settled-wrong + 9:57 PM PT −$1.59 unwind, both on markets expiring ~3 min out). `evaluate()` rejects pre-ticket with `expiry_reject` receipts inside `TRADER_MIN_MINUTES_TO_CLOSE` (default/pinned 15, 0=off). All-time P&L −$17.43; day wall $30 untripped (new day resets). Open: taker-fallback (morning), velocity calm-streak (Friday).
+- **v0.97 MINIMUM TIME-TO-EXPIRY GATE (SHIPPED 2026-12-29 09:34 AM PT):** `docs/handoffs/2026-12-28-v097-expiry-gate.md` — built from the evening incident (8:57 PM PT −$8.95 settled-wrong + 9:57 PM PT −$1.59 unwind, both on markets expiring ~3 min out). `evaluate()` rejects pre-ticket with `expiry_reject` receipts inside `TRADER_MIN_MINUTES_TO_CLOSE` (default/pinned 15, 0=off). All-time P&L −$17.43; day wall $30 untripped (new day resets). Open: taker-fallback (morning), velocity calm-streak (Friday).
 
 - **v0.95 OVERNIGHT FIXES (SHIPPED 2026-12-28 ~morning PT):** `docs/handoffs/2026-12-28-v095-overnight-fixes.md` — Telegram 400 entity fix (bare `<` in reject reasons silenced every ping since Dec 27 6:43 PM PT), incremental 60s S3 receipt sync (`TRADER_RECEIPT_SYNC_SEC`; fixes day-breaker seed staleness that let a drag-halt be evaded ~10 min after tripping), v0.94 balance tilt BUILT but **SHIPS OFF** (`TRADER_TILT_IMBALANCE_RATIO` 0=off; Friday turns it on). Open: overlapping hourly tasks share current ladders with per-session budgets — no double-arm in Dec 28 receipts; claims enforce-vs-shadow decision Friday.
 
