@@ -123,6 +123,10 @@ export class TraderStack extends Stack {
         // drift over the naked-leg window, so halve the window — 25s rest + 25s retry held one
         // leg through the 6:50 AM crash (−$3.39 in 52s). 15s+15s caps the exposure at ~2/3.
         TRADER_MAKER_TTL_SEC: '15',
+        // v0.98 taker-fallback (spec 2026-12-28): after the final rest expires, one fee-aware
+        // taker completion attempt inside this velocity (6¢/10s vs the 2¢ entry gate — a
+        // completed pair is hedged, so the completion threshold is deliberately looser).
+        TRADER_TAKER_FALLBACK_MAX_VEL_C10: '6',
         // v0.97 (2026-12-28 evening incident): both near-expiry losses (8:57 PM PT −$8.95
         // settled-wrong, 9:57 PM PT −$1.59 unwind) were plans on markets expiring ~3 min out —
         // phantom books, no time to complete/unwind. No plan may ticket inside 15 min of the

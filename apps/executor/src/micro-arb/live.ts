@@ -108,6 +108,22 @@ export type MicroArbLiveEvent =
       reason: string
     }
   | {
+      /**
+       * v0.98: after the FINAL rest expired, the last-chance taker completion evaluation. 'ioc' =
+       * the fee-aware margin held and the IOC was fired; 'skip_velocity' | 'skip_no_tick_after_fee'
+       * | 'skip_book_unavailable' = the fallback declined and the shared unwind tail ran.
+       */
+      kind: 'arb_maker_taker_fallback'
+      ts: string
+      attemptId: string
+      action: 'ioc' | 'skip_velocity' | 'skip_no_tick_after_fee' | 'skip_book_unavailable'
+      yesPrice?: number
+      netMarginPerPair?: number
+      velocityCentsPer10s?: number
+      bookNow?: { yesBestBid: number; yesBestAsk: number }
+      reason: string
+    }
+  | {
       kind: 'arb_leg_result'
       ts: string
       attemptId: string
@@ -257,6 +273,12 @@ export interface MicroArbLiveConfig {
    */
   maxConsecutiveUnwindLosses?: number
   maxUnwindDragUsd?: number
+  /**
+   * v0.98: live BTC-velocity reader supplied by the session (ring-buffer proxy), sampled at
+   * fallback-evaluation time — NOT at decision time, which can be a rest-TTL stale. Undefined =
+   * velocity unmeasurable; the fallback then degrades open (fee-aware margin still applies).
+   */
+  velocityNow?: () => { c10: number; c30: number | undefined } | undefined
 }
 
 export interface MakerCompletionConfig {
@@ -275,6 +297,15 @@ export interface MakerCompletionConfig {
    * where legal). Default 1 (spec 2026-12-27); 0 restores pure v0.89 behavior.
    */
   maxRestRetries?: number
+  /**
+   * v0.98 taker-fallback (spec 2026-12-28): after the final rest expires, re-read the PM US book
+   * ONCE — if completing as a TAKER still nets ≥ minMarginPct per pair after the api_standard fee
+   * (makers pay $0, takers don't) AND the session's live 10s velocity is at or below this
+   * threshold, take the IOC and lock the thin win instead of unwinding. A completed pair is
+   * hedged — velocity only matters for the naked window, so the completion threshold is
+   * deliberately looser than the entry gate's. Undefined = fallback off (v0.93 behavior).
+   */
+  takerFallback?: { maxVelocityCentsPer10s: number }
 }
 
 /** Best YES-side bid/ask snapshot used to price/diagnose a maker rest (from getMarketBook). */
@@ -532,6 +563,53 @@ export function makerCompleteIocNow(
 }
 
 const MAKER_POLL_MS = 500
+
+/**
+ * v0.98 taker-fallback: after the final maker rest expired, can the arb complete at the PM US
+ * touch RIGHT NOW with the TAKER fee priced in? Unlike `makerCompleteIocNow` (maker fills pay
+ * $0), this subtracts the venue-reported api_standard fee at the actual execution price and
+ * requires the remaining per-pair margin ≥ config.minMarginPct — the spec's "nets ≥ break-even
+ * after the api_standard fee". The candidate price comes straight from the book touch (cheapest
+ * ask for BUY_LONG, best bid for BUY_SHORT), and since margin degrades monotonically away from
+ * the touch, a single check at the touch decides. Null → the caller unwinds.
+ */
+export function takerFallbackIocNow(
+  plan: MicroArbPlan,
+  kLeg: LegFill,
+  config: MakerCompletionConfig,
+  bookNow: PmYesBookNow,
+  pmFee: { costPerContract: (side: OutcomeSide, price: number) => number },
+): { order: PmUsOrderPreviewRequest; yesPrice: number; netMarginPerPair: number } | null {
+  const n = kLeg.filledContracts
+  if (!Number.isInteger(n) || n < 1) return null
+  const kAvg = kLeg.avgContractPrice ?? plan.kalshi.contractLimitPrice
+  const kFeePer = (kLeg.feeUsd ?? 0) / n
+  // Fee-free ceiling: the rest-order cap. The fee-aware cap can only sit at or below it.
+  const cap = Math.floor((1 - kAvg - kFeePer - config.minMarginPct) * 100) / 100
+  if (cap < 0.01) return null
+  const yesPrice =
+    plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_SHORT'
+      ? (Number.isFinite(bookNow.yesBestBid) ? Math.min(bookNow.yesBestBid, 0.99) : NaN)
+      : Number.isFinite(bookNow.yesBestAsk)
+        ? Math.max(bookNow.yesBestAsk, 0.01)
+        : NaN
+  if (!Number.isFinite(yesPrice)) return null
+  // BUY_SHORT buys NO at (1 − yesPrice); BUY_LONG buys YES at yesPrice. The PM US fee is
+  // Θ·p·(1−p) at the bought contract's own price.
+  const noFeeCap = Math.min(cap, plan.polymarketUs.contractLimitPrice)
+  const pmCost = plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_SHORT' ? 1 - yesPrice : yesPrice
+  if (plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_SHORT' && pmCost > noFeeCap + 1e-9) return null
+  if (plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG' && yesPrice > Math.min(cap, plan.polymarketUs.contractLimitPrice) + 1e-9)
+    return null
+  const feePer = pmCost > 0 && pmCost < 1 ? pmFee.costPerContract(plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_SHORT' ? 'NO' : 'YES', pmCost) : 0
+  const netMarginPerPair = 1 - kAvg - kFeePer - pmCost - feePer
+  if (netMarginPerPair < config.minMarginPct - 1e-9) return null
+  return {
+    order: { ...plan.polymarketUs.order, price: { value: yesPrice.toFixed(4), currency: 'USD' }, quantity: n },
+    yesPrice,
+    netMarginPerPair: Math.round(netMarginPerPair * 10000) / 10000,
+  }
+}
 
 /**
  * Change 3 (maker-completion): poll the rested PM US order until it fills (cumQuantity reaches
@@ -1184,6 +1262,56 @@ export async function executeMicroArbAttempt(
           break
         }
         bookNow = fresh // loop: one more front-priced rest with a fresh TTL
+      }
+      // v0.98 taker-fallback (spec 2026-12-28): the final rest expired — one last look at the PM
+      // US book before the unwind. A gap that persisted through the whole rest TTL is a real,
+      // slow dislocation; if completing as a TAKER still nets ≥ minMarginPct after the
+      // api_standard fee and the live velocity is inside the (looser) completion threshold, take
+      // the IOC — a completed pair is hedged and settles $1 regardless of tape velocity. The
+      // velocity is read NOW (config.velocityNow), not at decision time: a rest-TTL-old reading
+      // is exactly the lull-hole class the 30s entry window was built for.
+      if (makerCfg.takerFallback && pLeg.filledContracts <= 0 && pLeg.status !== 'unknown') {
+        const velReading = config.velocityNow?.()
+        const velocityCentsPer10s = velReading?.c10
+        const velocityOk =
+          velocityCentsPer10s === undefined || velocityCentsPer10s <= makerCfg.takerFallback.maxVelocityCentsPer10s
+        const freshFallback = velocityOk ? await fetchBookNow() : undefined
+        const ioc = freshFallback ? takerFallbackIocNow(plan, kLeg, makerCfg, freshFallback, pFee) : undefined
+        if (ioc) {
+          await ledger.append({
+            kind: 'arb_maker_taker_fallback',
+            ts: now().toISOString(),
+            attemptId,
+            action: 'ioc',
+            yesPrice: ioc.yesPrice,
+            netMarginPerPair: ioc.netMarginPerPair,
+            velocityCentsPer10s,
+            bookNow: freshFallback,
+            reason:
+              `final rest expired — completing as taker at YES ${ioc.yesPrice.toFixed(2)} nets ` +
+              `${(ioc.netMarginPerPair * 100).toFixed(2)}% per pair after the api_standard fee ` +
+              `(velocity ${velocityCentsPer10s?.toFixed(2) ?? 'unmeasured'}¢/10s ≤ ${makerCfg.takerFallback.maxVelocityCentsPer10s}¢)`,
+          })
+          const pSettled = (await Promise.allSettled([clients.polymarketUs.placeOrder(ioc.order, `srf-${randomUUID()}`)]))[0]!
+          pLeg = settledLeg(
+            (await Promise.allSettled([resolvePmUsLeg(clients, ioc.order, plan.polymarketUs.outcome, baseline, pSettled, sleep, reconcileDelayMs, pFee)]))[0]!,
+            'polymarket_us',
+          )
+        } else {
+          await ledger.append({
+            kind: 'arb_maker_taker_fallback',
+            ts: now().toISOString(),
+            attemptId,
+            action: !velocityOk ? 'skip_velocity' : freshFallback ? 'skip_no_tick_after_fee' : 'skip_book_unavailable',
+            velocityCentsPer10s,
+            bookNow: freshFallback ?? undefined,
+            reason: !velocityOk
+              ? `velocity ${velocityCentsPer10s?.toFixed(2)}¢/10s above the completion threshold ${makerCfg.takerFallback.maxVelocityCentsPer10s}¢ — unwinding`
+              : freshFallback
+                ? 'no PM US tick at the touch completes with margin after the taker fee — unwinding'
+                : 'PM US book unreadable at fallback time — unwinding',
+          })
+        }
       }
     }
     await appendLegResult('polymarket_us', pLeg)

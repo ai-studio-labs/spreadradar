@@ -222,7 +222,12 @@ export interface MicroArbSessionDeps {
   /** Shared across every pair: attempts used, realized P&L, halt. Required when `config.live`. */
   liveState?: MicroArbSessionState
   /** Runs ONE live attempt for `plan`. Only ever called when `config.live`. */
-  execute?: (plan: MicroArbPlan, eventKey: string) => Promise<MicroArbAttemptResult>
+  execute?: (
+    plan: MicroArbPlan,
+    eventKey: string,
+    /** v0.98: live velocity reader for the taker-fallback's completion-time gate (never stale). */
+    ctx?: { velocityNow?: () => { c10: number; c30: number | undefined } | undefined },
+  ) => Promise<MicroArbAttemptResult>
   /** Awaited after every attempt before another may start (e.g. re-read PM US buying power). */
   afterAttempt?: () => Promise<void>
   /** Polymarket US's NON-EXECUTING order check, asked for every shadow ticket when given. */
@@ -502,7 +507,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     liveInFlight = true
     void (async () => {
       try {
-        const res = await deps.execute!(plan, eventKey)
+        const res = await deps.execute!(plan, eventKey, { velocityNow: () => btcVelocity() })
         emit(liveResultLine(res))
         deps.log({ kind: 'live_result', eventKey, ticket, result: res })
         notifySafe({

@@ -9,6 +9,7 @@ import {
   executeMicroArbAttempt,
   MAKER_COMPLETION_DEFAULTS,
   MemoryMicroArbLiveLedger,
+  takerFallbackIocNow,
   type MakerCompletionConfig,
   type MicroArbLiveClients,
   type MicroArbLiveEvent,
@@ -568,6 +569,158 @@ describe('v0.93B — one re-rest before unwind', () => {
     })
     expect(res.outcome).toBe('unwound')
     expect(restOrders).toHaveLength(1)
+  })
+})
+
+describe('v0.98 — taker-fallback completion (final rest expiry)', () => {
+  const FALLBACK = { maxVelocityCentsPer10s: 6 }
+  const quiet = () => ({ c10: 1, c30: 1 })
+  /**
+   * Book sequence: [0] initial rest pricing · [1] retry check with the bid collapsed (not
+   * reachable even fee-free → one re-rest) · [2] fallback read with the bid recovered. Rests stay
+   * LIVE (expire); the fallback IOC fills.
+   */
+  const booksReachableAtFallback = [
+    { bids: [{ px: { value: '0.4000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.6000', currency: 'USD' }, qty: '100' }] },
+    { bids: [{ px: { value: '0.2000', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.6000', currency: 'USD' }, qty: '100' }] },
+    { bids: [{ px: { value: '0.5500', currency: 'USD' }, qty: '100' }], offers: [{ px: { value: '0.6000', currency: 'USD' }, qty: '100' }] },
+  ]
+
+  it('final rest expiry + completion reachable after the taker fee → IOC, hedged', async () => {
+    const plan = widePlan()
+    const { clients, calls, restOrders } = mockClients({
+      pmBooks: booksReachableAtFallback,
+      pmPlace: async (order, key) => ({ id: key.startsWith('srf-') ? 'p-ord-fb' : `p-ord-${key}` }) as PmUsOrderResponse,
+      pmGetOrder: async (id): Promise<PmUsOrder> =>
+        id === 'p-ord-fb'
+          ? { id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_FILLED', cumQuantity: plan.contracts, avgPx: { value: '0.5500', currency: 'USD' } }
+          : { id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 },
+    })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 1, takerFallback: FALLBACK },
+      velocityNow: quiet,
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('hedged')
+    expect(res.hedgedContracts).toBe(plan.contracts)
+    // Two GTC rests, then exactly ONE fallback IOC (never a third rest).
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_GOOD_TILL_CANCEL')).toHaveLength(2)
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL')).toHaveLength(1)
+    expect(calls.some((c) => c.includes('TIME_IN_FORCE_IMMEDIATE_OR_CANCEL') && c.includes('srf-'))).toBe(true)
+    const fb = ledger.events.find((e): e is Extract<MicroArbLiveEvent, { kind: 'arb_maker_taker_fallback' }> => e.kind === 'arb_maker_taker_fallback')
+    expect(fb?.action).toBe('ioc')
+    expect(fb?.velocityCentsPer10s).toBe(1)
+    expect(fb?.netMarginPerPair).toBeGreaterThan(0)
+  })
+
+  it('velocity above the completion threshold → skip_velocity receipt, straight to unwind', async () => {
+    const plan = widePlan()
+    const { clients, calls, restOrders } = mockClients({
+      pmBooks: booksReachableAtFallback,
+      pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+    })
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(clients, ledger, plan, freshState(), {
+      ...fast,
+      legOrder: 'fragile_first',
+      makerCompletion: { ...MAKER, maxRestRetries: 1, takerFallback: FALLBACK },
+      velocityNow: () => ({ c10: 50, c30: 40 }),
+      now: fakeNow(),
+    })
+    expect(res.outcome).toBe('unwound')
+    expect(calls.some((c) => c.includes('srf-'))).toBe(false)
+    expect(restOrders.filter((o) => o.tif === 'TIME_IN_FORCE_IMMEDIATE_OR_CANCEL')).toHaveLength(0)
+    const fb = ledger.events.find((e): e is Extract<MicroArbLiveEvent, { kind: 'arb_maker_taker_fallback' }> => e.kind === 'arb_maker_taker_fallback')
+    expect(fb?.action).toBe('skip_velocity')
+  })
+
+  it('book still unreachable at fallback → skip_no_tick_after_fee receipt, unwind', async () => {
+    const plan = widePlan()
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(
+      mockClients({
+        pmBooks: [booksReachableAtFallback[0]!, booksReachableAtFallback[1]!, booksReachableAtFallback[1]!],
+        pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+      }).clients,
+      ledger,
+      plan,
+      freshState(),
+      {
+        ...fast,
+        legOrder: 'fragile_first',
+        makerCompletion: { ...MAKER, maxRestRetries: 1, takerFallback: FALLBACK },
+        velocityNow: quiet,
+        now: fakeNow(),
+      },
+    )
+    expect(res.outcome).toBe('unwound')
+    const fb = ledger.events.find((e): e is Extract<MicroArbLiveEvent, { kind: 'arb_maker_taker_fallback' }> => e.kind === 'arb_maker_taker_fallback')
+    expect(fb?.action).toBe('skip_no_tick_after_fee')
+  })
+
+  it('fallback disabled → exact v0.93 behavior, no fallback receipt', async () => {
+    const plan = widePlan()
+    const ledger = new MemoryMicroArbLiveLedger()
+    const res = await executeMicroArbAttempt(
+      mockClients({
+        pmBooks: booksReachableAtFallback,
+        pmGetOrder: async (id): Promise<PmUsOrder> => ({ id, marketSlug: 'cpc-btc-above-day-2026-12-26-40000', state: 'ORDER_STATE_LIVE', cumQuantity: 0 }),
+      }).clients,
+      ledger,
+      plan,
+      freshState(),
+      {
+        ...fast,
+        legOrder: 'fragile_first',
+        makerCompletion: { ...MAKER, maxRestRetries: 1 }, // no takerFallback
+        velocityNow: quiet,
+        now: fakeNow(),
+      },
+    )
+    expect(res.outcome).toBe('unwound')
+    expect(ledger.events.some((e) => e.kind === 'arb_maker_taker_fallback')).toBe(false)
+  })
+})
+
+describe('v0.98 — takerFallbackIocNow (fee-aware margin)', () => {
+  const kLeg = { status: 'filled' as const, filledContracts: 10, avgContractPrice: 0.31, feeUsd: 0.01 }
+  const feeModel = { costPerContract: (_side: 'yes' | 'no', price: number) => 0.0695 * price * (1 - price) }
+  // PM YES leg (BUY_LONG): Kalshi NO @ 0.32 (1 − 0.68 bid) + PM YES @ 0.64 worst case.
+  const planPmYes = planMicroArb(
+    {
+      kalshiTicker: 'KXBTCD-26DEC2617-T39999.99',
+      pmUsSlug: 'cpc-btc-above-day-2026-12-26-40000',
+      kalshi: { yesBid: 0.68, yesAsk: 0.69, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-25T20:00:00Z' },
+      polymarketUs: { yesBid: 0.62, yesAsk: 0.64, yesBidSize: 5000, yesAskSize: 5000, asOf: '2026-12-25T20:00:00Z' },
+    },
+    { clipUsdPerLeg: 10, pmUsFeeProfile: 'api_standard', minNetEdgePct: 0.001 },
+  )!
+
+  it('touch inside the fee-aware margin → IOC at the ask with the margin receipted', () => {
+    const cfg = { ...MAKER_COMPLETION_DEFAULTS }
+    // Widen the plan's own limit so the fee-aware cap (0.68), not the plan limit, is the binder.
+    const plan = { ...planPmYes, polymarketUs: { ...planPmYes.polymarketUs, contractLimitPrice: 0.68 } }
+    const ioc = takerFallbackIocNow(plan, kLeg, cfg, { yesBestBid: 0.63, yesBestAsk: 0.66 }, feeModel)
+    expect(ioc).not.toBeNull()
+    expect(ioc!.yesPrice).toBe(0.66)
+    // 1 − 0.31 − 0.001 − 0.66 − 0.0695·0.66·0.34 ≈ 0.0134
+    expect(ioc!.netMarginPerPair).toBeCloseTo(0.0134, 3)
+  })
+
+  it('the taker fee alone can kill a tick the fee-free cap admits → null', () => {
+    const cfg = { ...MAKER_COMPLETION_DEFAULTS }
+    const plan = { ...planPmYes, polymarketUs: { ...planPmYes.polymarketUs, contractLimitPrice: 0.68 } }
+    // 0.67 passes the fee-free cap (0.68) but 0.67 + 0.0695·0.67·0.33 ≈ 0.6854 > 0.684 → net −0.0014.
+    expect(takerFallbackIocNow(plan, kLeg, cfg, { yesBestBid: 0.63, yesBestAsk: 0.67 }, feeModel)).toBeNull()
+  })
+
+  it('empty/one-sided book (NaN or missing side) → null, never a NaN order', () => {
+    const cfg = { ...MAKER_COMPLETION_DEFAULTS }
+    expect(takerFallbackIocNow(planPmYes, kLeg, cfg, { yesBestBid: NaN, yesBestAsk: NaN }, feeModel)).toBeNull()
+    expect(takerFallbackIocNow(planPmYes, kLeg, cfg, { yesBestBid: 0.4, yesBestAsk: NaN }, feeModel)).toBeNull()
   })
 })
 

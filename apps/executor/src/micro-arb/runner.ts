@@ -196,6 +196,7 @@ async function main(): Promise<void> {
   const makerCompletion: MakerCompletionConfig | undefined =
     process.env.TRADER_MAKER_COMPLETION === '1'
       ? (() => {
+          const fallbackVel = process.env.TRADER_TAKER_FALLBACK_MAX_VEL_C10
           const cfg: MakerCompletionConfig = {
             minGrossEdgePct: Number(process.env.TRADER_MAKER_MIN_GROSS ?? MAKER_COMPLETION_DEFAULTS.minGrossEdgePct),
             minWorstCaseNetEdgePct: Number(
@@ -204,9 +205,16 @@ async function main(): Promise<void> {
             ttlMs: Math.round(Number(process.env.TRADER_MAKER_TTL_SEC ?? MAKER_COMPLETION_DEFAULTS.ttlMs / 1000)) * 1000,
             minMarginPct: Number(process.env.TRADER_MAKER_MIN_MARGIN ?? MAKER_COMPLETION_DEFAULTS.minMarginPct),
             maxRestRetries: Math.max(0, Math.round(Number(process.env.TRADER_MAKER_RETRY ?? 1))),
+            // v0.98 taker-fallback: absent = off (v0.93 unwind behavior). When set, the final
+            // rest expiry gets one fee-aware taker completion attempt inside this velocity.
+            takerFallback: fallbackVel !== undefined ? { maxVelocityCentsPer10s: Number(fallbackVel) } : undefined,
           }
           for (const [key, value] of Object.entries(cfg)) {
+            if (key === 'takerFallback') continue
             if (!Number.isFinite(value)) throw new Error(`TRADER_MAKER_* env for ${key} is not a number`)
+          }
+          if (cfg.takerFallback && !Number.isFinite(cfg.takerFallback.maxVelocityCentsPer10s)) {
+            throw new Error('TRADER_TAKER_FALLBACK_MAX_VEL_C10 is not a number')
           }
           if (cfg.ttlMs < 5_000 || cfg.ttlMs > 120_000) throw new Error('TRADER_MAKER_TTL_SEC must be in 5..120')
           if (cfg.minMarginPct <= 0 || cfg.minMarginPct > 0.05) throw new Error('TRADER_MAKER_MIN_MARGIN must be in (0, 0.05]')
@@ -439,7 +447,7 @@ async function main(): Promise<void> {
     liveState,
     execute:
       args.live && liveState && liveLedger
-        ? (plan) =>
+        ? (plan, _eventKey, ctx) =>
             executeMicroArbAttempt({ kalshi, polymarketUs: pmUs }, liveLedger, plan, liveState, {
               maxAttemptsPerSession: args.maxAttempts,
               maxDailyLossUsd: MICRO_ARB_MAX_DAILY_LOSS_USD,
@@ -455,6 +463,8 @@ async function main(): Promise<void> {
               maxUnwindDragUsd: Number(process.env.TRADER_MAX_UNWIND_DRAG_USD ?? 1),
               recentPreflight: () => preflight,
               preflightMaxAgeMs: MICRO_ARB_PREFLIGHT_MAX_AGE_MS,
+              // v0.98: session ring-buffer velocity, sampled at fallback time (not decision time).
+              velocityNow: ctx?.velocityNow,
               kalshiShardBalance: (ticker) => {
                 const index = kalshiShardIndex.get(ticker)
                 if (index === undefined) return undefined
