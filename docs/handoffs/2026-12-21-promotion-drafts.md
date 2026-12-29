@@ -160,7 +160,7 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 ---
 
-## Story 3 (Show HN package — **GATE LIFTED 2026-12-26: first two-legged fill landed**, fires Monday 2026-12-29 7–9 AM PT)
+## Story 3 (Show HN package — **GATE LIFTED 2026-12-26: first two-legged fill landed**, UPDATED 2026-12-29 with 4/4 receipts, fires Wednesday 2026-12-30 7–9 AM PT)
 
 **Account state (verified 2026-12-23 via HN API):** `danaszova` — karma 1, created ~2026-12-04. **The submission gate has LIFTED** (two stories went live: Dec 9 + Dec 11); **comments still ghost to [dead]** (4/4 dead). Both prior stories flatlined at score 1 — posted 9:37 PM ET and 10:28 PM ET (dead hours), no first-comment traction. Lesson: timing + immediate author comment are the levers we control.
 
@@ -174,18 +174,18 @@ We placed one small real order (5 contracts, $0.90) through the Polymarket US AP
 
 > I built SpreadRadar to answer one question: do Kalshi and Polymarket US — two CFTC-regulated exchanges trading the same events — actually diverge enough to arbitrage, and can a small bot do it with real money, automatically, with every step receipt-backed?
 >
-> Last Friday it did. The bot bought both sides of the same Bitcoin contract — Kalshi YES at 12¢, Polymarket US NO at 83¢ — for 95¢ of a guaranteed dollar. It settled 86 seconds later: +$0.1704, reconciled to the cent against both venues' own records (order IDs in the receipts).
+> It did — four times in one evening. The bot bought both sides of the same Bitcoin contracts on both venues for 95¢ of a guaranteed dollar and let them settle. Four trades, four settlements, every one reconciled to the cent against both venues' own records (order IDs in the receipts). Cumulative: +$0.7002.
 >
-> The trick that made it work: it stopped racing. Taker-vs-taker, the gap closes in milliseconds and one leg strands (four days earlier it lost 50¢ that way, mostly fees). Now it fills one leg as a taker and rests the completing quote as a maker — zero fees — and if the dislocation is real, someone hits the quote. They did, 5.4 seconds later.
+> The trick that made it work: it stopped racing. Taker-vs-taker, the gap closes in milliseconds and one leg strands (four days earlier it lost 50¢ that way, mostly fees). Now it fills one leg as a taker and rests the completing quote as a maker — zero fees — and if the dislocation is real, someone hits the quote. First time, they did 5.4 seconds later.
 >
 > Where it stands:
 > - The scanner watches the BTC ladders on both venues (~1M order-book updates per session) and alerts only on spreads that survive the fees the venues actually charge at match (we proved with a real test order that PM US collects the standard rate, not the advertised promo).
-> - The trader is a scheduled Fargate task running hourly windows; it auto-discovers ladders, fires when a spread survives the gates (depth, worst-case net, freshness), and receipts everything to an append-only ledger mirrored to S3.
-> - Honest state: 1 hedged two-legged trade settled (+$0.1704), plus several one-leg fills auto-unwound at small bounded losses (−$0.33 on the day). $10/venue proof stage; hard caps, automatic unwind of a stranded leg, everything reconciled to the cent.
+> - The trader is a scheduled Fargate task running continuous hourly windows; it auto-discovers ladders, fires when a spread survives the gates (depth, worst-case net, freshness), and receipts everything to an append-only ledger mirrored to S3.
+> - Honest state: 4 hedged two-legged trades settled (+$0.7002 cumulative), plus several one-leg fills auto-unwound at small bounded losses — the worst day was −$0.52 and every cent of it is receipted. Proof stage complete; capital stepped $5 → $10 per leg on the evidence, hard caps and automatic unwind intact, everything reconciled to the cent. Full writeup: ailabs.it.com/notes/proof-stage-complete-four-for-four.html
 >
 > Repo has the scanner, the executor, the reconciliation scripts, and the receipt format. Happy to dig into the execution mechanics.
 
-**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. **DECIDED 2026-12-26 (trigger fired): first two-legged fill landed Dec 26 6:58 PM PT** — post the receipt-filled package the next weekday morning: **Monday 2026-12-29, 7–9 AM PT** (weekend intervenes; Monday is the earliest weekday). **Posting itself is manual** (HN has no API): the executor hands the operator this copy-paste package; operator submits + posts the first comment from the `danaszova` account.
+**Timing rule:** weekday 7–9 AM PT, Tue–Thu best. **DECIDED 2026-12-26 (trigger fired): first two-legged fill landed Dec 26 6:58 PM PT** — post the receipt-filled package the next weekday morning 7–9 AM PT. **MISSED: Mon 12/28 + Tue 12/29 morning windows both passed (operator availability); package UPDATED 2026-12-29 with the 4/4 proof-stage receipts above. Next fire: Wednesday 2026-12-30, 7–9 AM PT.** **Posting itself is manual** (HN has no API): operator submits + posts the first comment from the `danaszova` account.
 
 ---
 
