@@ -197,6 +197,15 @@ export interface MicroArbSessionConfig {
    * (−$1.64 at ~2¢/10s sustained, −$3.39 at ~4¢/10s). Undefined/0 = off. Runner default: 2.
    */
   maxVelocityCentsPer10s?: number
+  /**
+   * v0.97 minimum time-to-expiry gate (built 2026-12-28 from the two evening near-expiry losses:
+   * 8:57 PM PT −$8.95 settled-wrong + 9:57 PM PT −$1.59 unwind, both on markets expiring ~3 min
+   * out). A market that close to settlement has phantom books, no time to complete a pair or
+   * unwind a one-sided fill, and an edge model that cannot price resolution risk. Plans on pairs
+   * whose close is sooner than this many minutes are rejected pre-ticket with an `expiry_reject`
+   * receipt. Undefined/0 = off. Runner default: 15.
+   */
+  minMinutesToClose?: number
 }
 
 export interface MicroArbSessionDeps {
@@ -269,6 +278,8 @@ export interface MicroArbSessionStats {
   balanceTiltSkips: number
   /** v0.96: maker plans rejected by the fast-tape (BTC velocity) gate. */
   velocityRejects: number
+  /** v0.97: plans rejected by the minimum time-to-expiry gate. */
+  expiryRejects: number
   /** v0.96: last velocity reading (10s/30s windows, cents/10s of the near-50¢ Kalshi mid). */
   velocity?: { c10: number; c30: number | undefined; eventKey: string }
   /** v0.94: last Kalshi balance fed by the runner's background preflight (stats snapshot). */
@@ -285,6 +296,8 @@ export interface MicroArbSessionStats {
     makerDepthRejects: number
     balanceTiltSkips: number
     velocityRejects: number
+    /** v0.97: plans rejected by the minimum time-to-expiry gate. */
+    expiryRejects: number
   }>
 }
 
@@ -308,6 +321,8 @@ interface PairWatch {
   balanceTiltSkips: number
   /** v0.96: maker plans rejected by the fast-tape (BTC velocity) gate. */
   velocityRejects: number
+  /** v0.97: plans rejected by the minimum time-to-expiry gate. */
+  expiryRejects: number
   /** v0.96: (ts, mid) ring buffer (~60s) for the session-wide BTC-velocity proxy. */
   mids: Array<{ ts: number; mid: number }>
   lastTicketAt: number
@@ -377,6 +392,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     makerDepthRejects: 0,
     balanceTiltSkips: 0,
     velocityRejects: 0,
+    expiryRejects: 0,
     mids: [],
     lastTicketAt: 0,
     previewInFlight: false,
@@ -392,6 +408,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let makerDepthRejects = 0
   let balanceTiltSkips = 0
   let velocityRejects = 0
+  let expiryRejects = 0
   let lastVelocity: { c10: number; c30: number | undefined; eventKey: string } | undefined
   let pmShortCapacityUsd = 0
   let kalshiBalanceUsd = 0
@@ -554,6 +571,29 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     // evaluated again inside an extended window — the venues may still stream stale books until
     // delisting catches up. Selection-time checks in selectSessionPairs cover the start of the run.
     if (nowMs() >= Date.parse(microArbPairClosesAt(w.entry))) return
+    // v0.97 — minimum time-to-expiry gate: the Dec 28 evening losses (−$8.95 settled-wrong at
+    // 8:57 PM PT, −$1.59 unwind at 9:57 PM PT) were both plans on markets expiring ~3 minutes
+    // out. That close to settlement the books are phantom, there is no time to complete a pair or
+    // unwind a one-sided fill, and the edge model can't price resolution risk. Reject pre-ticket
+    // with a receipt; the closed-pair check above keeps handling the already-settled case.
+    if (config.minMinutesToClose !== undefined && config.minMinutesToClose > 0) {
+      const closesAtMs = Date.parse(microArbPairClosesAt(w.entry))
+      const minutesToClose = (closesAtMs - nowMs()) / 60_000
+      if (minutesToClose < config.minMinutesToClose) {
+        expiryRejects += 1
+        w.expiryRejects += 1
+        deps.log({
+          kind: 'expiry_reject',
+          eventKey: w.entry.eventKey,
+          minutesToClose: round2(minutesToClose),
+          minMinutesToClose: config.minMinutesToClose,
+          closesAt: new Date(closesAtMs).toISOString(),
+          kalshiTop: w.kalshiTop,
+          pmQuote: w.pmQuote,
+        })
+        return
+      }
+    }
     const pmQuote = w.pmQuote
     if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
     w.updates += 1
@@ -857,6 +897,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       makerDepthRejects,
       balanceTiltSkips,
       velocityRejects,
+      expiryRejects,
       velocity: lastVelocity,
       kalshiBalanceUsd,
       liveState,
@@ -871,6 +912,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         makerDepthRejects: w.makerDepthRejects,
         balanceTiltSkips: w.balanceTiltSkips,
         velocityRejects: w.velocityRejects,
+        expiryRejects: w.expiryRejects,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

@@ -424,6 +424,10 @@ async function main(): Promise<void> {
       // tape sits far below. Every ticketed maker plan receipts its measured velocity so the
       // threshold gets tuned against realized outcomes. 0 disables.
       maxVelocityCentsPer10s: Number(process.env.TRADER_MAX_VELOCITY_CENTS_PER_10S ?? 2),
+      // v0.97 minimum time-to-expiry gate (built from the 2026-12-28 8:57/9:57 PM PT near-expiry
+      // losses). Default 15 min: a market closer to settlement than that gets phantom books and
+      // no time to complete/unwind — the planner's edge model cannot price resolution risk. 0 disables.
+      minMinutesToClose: Number(process.env.TRADER_MIN_MINUTES_TO_CLOSE ?? 15),
     },
     log: record,
     isKilled: killed,
@@ -543,6 +547,7 @@ async function main(): Promise<void> {
         `makerDepthRejects=${s.makerDepthRejects} ` +
         `balanceTiltSkips=${s.balanceTiltSkips} ` +
         `velRejects=${s.velocityRejects} ` +
+        `expiryRejects=${s.expiryRejects} ` +
         (s.velocity ? `vel=${s.velocity.c10.toFixed(2)}¢/10s` + (s.velocity.c30 !== undefined ? `/${s.velocity.c30.toFixed(2)}¢30s ` : ' ') : '') +
         `kBal=$${s.kalshiBalanceUsd.toFixed(2)} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +

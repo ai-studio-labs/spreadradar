@@ -52,12 +52,14 @@ interface HarnessOptions {
   tilt?: { imbalanceRatio: number; reserveMult: number }
   /** v0.96 fast-tape gate threshold in cents/10s (absent = off). */
   maxVelocityCentsPer10s?: number
+  /** v0.97 minimum time-to-expiry in minutes (absent = off). */
+  minMinutesToClose?: number
   /** Maker-completion thresholds so a plan qualifies as maker-eligible. */
   makerCompletion?: { minGrossEdgePct: number; minWorstCaseNetEdgePct: number }
 }
 
 function harness(options: HarnessOptions = {}) {
-  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, maxVelocityCentsPer10s, makerCompletion, ...deps } = options
+  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, maxVelocityCentsPer10s, minMinutesToClose, makerCompletion, ...deps } = options
   let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
@@ -74,6 +76,7 @@ function harness(options: HarnessOptions = {}) {
       maxAttemptsPerLadder,
       tilt,
       maxVelocityCentsPer10s,
+      minMinutesToClose,
       makerCompletion,
     },
     log: (obj) => logs.push(obj),
@@ -911,6 +914,44 @@ describe('createMicroArbSession — sustained-velocity window (v0.96b)', () => {
     expect(h.session.stats().tickets).toBe(1)
     expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket', velocityCentsPer10s: 0 })
     expect(h.session.stats().velocityRejects).toBe(0)
+  })
+})
+
+describe('createMicroArbSession — minimum time-to-expiry gate (v0.97)', () => {
+  it('tickets while more than the minimum remains, rejects once inside the window', () => {
+    const h = harness({ minMinutesToClose: 15, maxAttempts: 2 }) // starts T-60min
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
+    h.advance(50 * 60_000) // now T-10min — inside the 15-minute window
+    gapA(h) // Kalshi + PM update each evaluate → two receipts, both rejected
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket', 'expiry_reject', 'expiry_reject'])
+    expect(h.logs[1]).toMatchObject({
+      eventKey: pairA.eventKey,
+      minMinutesToClose: 15,
+    })
+    expect((h.logs[1].minutesToClose as number) <= 10).toBe(true)
+    expect((h.logs[1].minutesToClose as number) > 9).toBe(true)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.session.stats().expiryRejects).toBe(2)
+  })
+
+  it('gate off preserves exact v0.96 behavior inside the last minutes', () => {
+    const h = harness({ maxAttempts: 2 }) // no minMinutesToClose
+    h.advance(50 * 60_000) // T-10min
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
+    expect(h.session.stats().expiryRejects).toBe(0)
+  })
+
+  it('a settled pair still retires silently (closed check runs before the gate)', () => {
+    const h = harness({ minMinutesToClose: 15, maxAttempts: 2 })
+    h.advance(61 * 60_000) // past the close
+    gapA(h)
+    expect(h.session.stats().tickets).toBe(0)
+    expect(h.logs).toHaveLength(0) // silent retirement — no reject receipt for an already-dead pair
+    expect(h.session.stats().expiryRejects).toBe(0)
   })
 })
 

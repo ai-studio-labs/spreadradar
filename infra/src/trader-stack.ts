@@ -123,6 +123,11 @@ export class TraderStack extends Stack {
         // drift over the naked-leg window, so halve the window — 25s rest + 25s retry held one
         // leg through the 6:50 AM crash (−$3.39 in 52s). 15s+15s caps the exposure at ~2/3.
         TRADER_MAKER_TTL_SEC: '15',
+        // v0.97 (2026-12-28 evening incident): both near-expiry losses (8:57 PM PT −$8.95
+        // settled-wrong, 9:57 PM PT −$1.59 unwind) were plans on markets expiring ~3 min out —
+        // phantom books, no time to complete/unwind. No plan may ticket inside 15 min of the
+        // pair's close. Set to '0' to disable without an image redeploy.
+        TRADER_MIN_MINUTES_TO_CLOSE: '15',
         // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
         // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
         TRADER_ALLOW_SINGLE_HOURLY: '1',
