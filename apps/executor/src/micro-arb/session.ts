@@ -245,6 +245,12 @@ export interface MicroArbSession {
   isStopRequested(): boolean
   /** For shutdown: no further evaluation on either feed. */
   stop(): void
+  /**
+   * v0.96b: ms timestamp of the last still-open watched pair's close (0 when every pair has
+   * closed). The runner's stop timer reads this each tick so a session that picks up later-
+   * settling pairs mid-run (hourly ladders listing after boot) outlives the earliest close.
+   */
+  lastOpenPairClosesAtMs(): number
 }
 
 export interface MicroArbSessionStats {
@@ -263,8 +269,8 @@ export interface MicroArbSessionStats {
   balanceTiltSkips: number
   /** v0.96: maker plans rejected by the fast-tape (BTC velocity) gate. */
   velocityRejects: number
-  /** v0.96: last velocity measurement (cents/10s of the near-50¢ Kalshi mid). */
-  velocity?: { centsPer10s: number; eventKey: string }
+  /** v0.96: last velocity reading (10s/30s windows, cents/10s of the near-50¢ Kalshi mid). */
+  velocity?: { c10: number; c30: number | undefined; eventKey: string }
   /** v0.94: last Kalshi balance fed by the runner's background preflight (stats snapshot). */
   kalshiBalanceUsd: number
   liveState?: MicroArbSessionState
@@ -386,7 +392,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let makerDepthRejects = 0
   let balanceTiltSkips = 0
   let velocityRejects = 0
-  let lastVelocity: { centsPer10s: number; eventKey: string } | undefined
+  let lastVelocity: { c10: number; c30: number | undefined; eventKey: string } | undefined
   let pmShortCapacityUsd = 0
   let kalshiBalanceUsd = 0
   // v0.94 tilt hysteresis: activates at imbalanceRatio, deactivates at imbalanceRatio × 1.5/1.8.
@@ -408,27 +414,45 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   }
 
   // v0.96 BTC-velocity proxy: the watch whose latest Kalshi mid is closest to 50¢ (binary delta
-  // tracks spot dollar-for-dollar at the money). Trailing-10s absolute mid move, in cents/10s.
-  // Undefined when no watch has ≥2 samples spanning ≥2s inside the window — the gate then
-  // degrades open (live books update many times a second, so this is a cold-start edge only).
-  const VELOCITY_WINDOW_MS = 10_000
-  const btcVelocityCentsPer10s = (): { centsPer10s: number; eventKey: string } | undefined => {
+  // tracks spot dollar-for-dollar at the money). Two trailing windows — 10s (instantaneous) and
+  // 30s (sustained). The 30s window exists because of the 2026-12-28 2:51 PM unwind: the gate
+  // blocked the same crash at 4.01¢/10s, a ~20s lull dropped the 10s reading to 0.5, the gate
+  // opened, and the crash resumed underneath us (−$2.72). A violent move with quiet breaths
+  // still reads hot on the 30s window. Undefined when unmeasurable — degrades open.
+  const VELOCITY_WINDOW_10S_MS = 10_000
+  const VELOCITY_WINDOW_30S_MS = 30_000
+  interface VelocityReading {
+    c10: number
+    c30: number | undefined
+    eventKey: string
+  }
+  const btcVelocity = (): VelocityReading | undefined => {
     const now = nowMs()
     let proxy: PairWatch | undefined
     for (const w of watches) {
       const last = w.mids.at(-1)
-      if (!last || now - last.ts > VELOCITY_WINDOW_MS) continue
+      if (!last || now - last.ts > VELOCITY_WINDOW_30S_MS) continue
       if (!proxy || Math.abs(last.mid - 0.5) < Math.abs(proxy.mids.at(-1)!.mid - 0.5)) proxy = w
     }
     if (!proxy) return undefined
-    const samples = proxy.mids.filter((m) => now - m.ts <= VELOCITY_WINDOW_MS)
+    const samples = proxy.mids.filter((m) => now - m.ts <= VELOCITY_WINDOW_30S_MS)
     if (samples.length < 2) return undefined
-    const first = samples[0]
     const last = samples.at(-1)!
-    const spanMs = last.ts - first.ts
-    if (spanMs < 2_000) return undefined
-    // cents moved × (10s / span) → cents per 10 seconds
-    return { centsPer10s: (Math.abs(last.mid - first.mid) * 100 * 10_000) / spanMs, eventKey: proxy.entry.eventKey }
+    const windowed = (windowMs: number, minSpanMs: number): number | undefined => {
+      const inWin = samples.filter((m) => now - m.ts <= windowMs)
+      if (inWin.length < 2) return undefined
+      const first = inWin[0]
+      const spanMs = last.ts - first.ts
+      if (spanMs < minSpanMs) return undefined
+      // cents moved × (10s / span) → cents per 10 seconds
+      return (Math.abs(last.mid - first.mid) * 100 * 10_000) / spanMs
+    }
+    const c10 = windowed(VELOCITY_WINDOW_10S_MS, 2_000)
+    if (c10 === undefined) return undefined
+    // The 30s window needs a longer minimum span or it just re-measures noise; when too young,
+    // fall back to the 10s reading so a fresh proxy in a real crash still reads hot.
+    const c30 = windowed(VELOCITY_WINDOW_30S_MS, 8_000) ?? c10
+    return { c10, c30, eventKey: proxy.entry.eventKey }
   }
   let liveInFlight = false
   let liveBackoffUntil = 0
@@ -637,22 +661,30 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
 
     // v0.96 — fast-tape gate (maker-completion plans only): the resting completion holds one
     // naked Kalshi leg for up to 2×TTL; the Dec 28 unwind anatomy shows the loss is the drift
-    // over that window, and drift scales with tape velocity. Above the threshold the plan dies
-    // pre-ticket. The measurement is attached to every ticketed plan's receipt so Friday's
-    // judgment can tune the threshold against realized outcomes.
-    let velocityField: { velocityCentsPer10s?: number; velocityProxy?: string } = {}
+    // over that window, and drift scales with tape velocity. Reject when EITHER the trailing
+    // 10s or the trailing 30s (sustained) pace exceeds the threshold. The measurement rides
+    // every ticketed maker plan's receipt so the threshold gets tuned against outcomes.
+    let velocityField: { velocityCentsPer10s?: number; velocityCentsPer10s30s?: number; velocityProxy?: string } = {}
     if (makerEligible && config.maxVelocityCentsPer10s !== undefined && config.maxVelocityCentsPer10s > 0) {
-      const vel = btcVelocityCentsPer10s()
+      const vel = btcVelocity()
       if (vel) {
         lastVelocity = vel
-        velocityField = { velocityCentsPer10s: round2(vel.centsPer10s), velocityProxy: vel.eventKey }
-        if (vel.centsPer10s > config.maxVelocityCentsPer10s) {
+        const over10 = vel.c10 > config.maxVelocityCentsPer10s
+        const over30 = vel.c30 !== undefined && vel.c30 > config.maxVelocityCentsPer10s
+        velocityField = {
+          velocityCentsPer10s: round2(vel.c10),
+          velocityCentsPer10s30s: round2(vel.c30 ?? vel.c10),
+          velocityProxy: vel.eventKey,
+        }
+        if (over10 || over30) {
           velocityRejects += 1
           w.velocityRejects += 1
           deps.log({
             kind: 'velocity_reject',
             eventKey: w.entry.eventKey,
-            velocityCentsPer10s: round2(vel.centsPer10s),
+            velocityCentsPer10s: round2(vel.c10),
+            velocityCentsPer10s30s: round2(vel.c30 ?? vel.c10),
+            window: over10 ? '10s' : '30s',
             velocityProxy: vel.eventKey,
             maxCentsPer10s: config.maxVelocityCentsPer10s,
             contracts: plan.contracts,
@@ -843,6 +875,15 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     }),
     isLiveInFlight: () => liveInFlight,
     isStopRequested: () => stopRequested,
+    lastOpenPairClosesAtMs() {
+      const now = nowMs()
+      let last = 0
+      for (const w of watches) {
+        const closesAt = Date.parse(microArbPairClosesAt(w.entry))
+        if (closesAt > now && closesAt > last) last = closesAt
+      }
+      return last
+    },
     stop() {
       stopped = true
     },

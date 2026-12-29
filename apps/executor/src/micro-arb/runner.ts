@@ -31,7 +31,6 @@ import {
   handsOffLivePhrase,
   isHandsOffLiveConfirmation,
   MICRO_ARB_PM_FEE_PROFILES,
-  microArbPairClosesAt,
   selectSessionPairs,
   type MicroArbSession,
   type MicroArbSessionStats,
@@ -544,7 +543,7 @@ async function main(): Promise<void> {
         `makerDepthRejects=${s.makerDepthRejects} ` +
         `balanceTiltSkips=${s.balanceTiltSkips} ` +
         `velRejects=${s.velocityRejects} ` +
-        (s.velocity ? `vel=${s.velocity.centsPer10s.toFixed(2)}¢/10s ` : '') +
+        (s.velocity ? `vel=${s.velocity.c10.toFixed(2)}¢/10s` + (s.velocity.c30 !== undefined ? `/${s.velocity.c30.toFixed(2)}¢30s ` : ' ') : '') +
         `kBal=$${s.kalshiBalanceUsd.toFixed(2)} ` +
         `k_connected=${kalshiUp} pm_connected=${pmUp} pmShortCap=$${s.pmShortCapacityUsd.toFixed(2)}` +
         (s.liveState
@@ -572,16 +571,18 @@ async function main(): Promise<void> {
     const stop = (): void => resolve()
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    // Stop when EVERY watched pair has closed — the extended window watches the daily ladder plus
-    // the 6/7/8 PM ET hourlies, and the session must outlive the earliest settlement (Math.min
-    // here would end the run at the 5pm ET daily close, one hour before the first hourly).
-    const closesAt = Math.max(...entries.map((e) => Date.parse(microArbPairClosesAt(e))))
+    // Stop when every watched pair has closed — checked LIVE each tick via the session (a run
+    // that picks up later-settling hourly ladders mid-session must not die at the earliest
+    // close: the Dec 28 flagship exited at the 5pm ET daily close with 6/6 attempts unused
+    // because this was computed once from the boot-time entries). Math.max at boot would still
+    // end a run early the moment a later ladder arms after boot.
+    const hadPairs = entries.length > 0
     const timer = setInterval(() => {
       if (killed()) {
         console.log('\nKill switch tripped — stopping.')
         clearInterval(timer)
         resolve()
-      } else if (Date.now() >= closesAt) {
+      } else if (hadPairs && session.lastOpenPairClosesAtMs() === 0) {
         console.log('\nEvery watched pair has closed — stopping.')
         clearInterval(timer)
         resolve()

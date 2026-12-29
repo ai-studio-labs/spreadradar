@@ -880,3 +880,46 @@ describe('createMicroArbSession — fast-tape velocity gate (v0.96)', () => {
     expect(h.session.stats().velocityRejects).toBe(0)
   })
 })
+
+describe('createMicroArbSession — sustained-velocity window (v0.96b)', () => {
+  const MAKER = { minGrossEdgePct: 0.04, minWorstCaseNetEdgePct: 0.0155 }
+  /** Crash −10¢ then a ~12s lull: the 10s window reads quiet, the 30s window still reads hot. */
+  function crashThenLull(h: ReturnType<typeof harness>, lullMs: number): void {
+    h.kalshi(pairA, 0.59, 0.6) // mid 0.595
+    h.advance(4_000)
+    h.kalshi(pairA, 0.49, 0.5) // mid 0.495 — the crash
+    h.advance(lullMs)
+    h.kalshi(pairA, 0.49, 0.5) // quiet breath
+    h.advance(6_000)
+    h.kalshi(pairA, 0.49, 0.5) // fresh proxy sample at the post-crash level
+    h.pmUs(pairA, 0.56, 0.59) // completes a ~2.5%-net maker-eligible plan → gate evaluates
+  }
+
+  it('rejects on the 30s window when a crash pauses — the 2026-12-28 2:51 PM replay', () => {
+    const h = harness({ makerCompletion: MAKER, maxVelocityCentsPer10s: 2 })
+    crashThenLull(h, 6_000) // ~12s lull: c10 quiet, c30 ≈ 6¢/10s
+    expect(h.logs.map((l) => l.kind)).toEqual(['velocity_reject'])
+    expect(h.logs[0]).toMatchObject({ window: '30s', maxCentsPer10s: 2 })
+    expect(h.logs[0].velocityCentsPer10s as number).toBeLessThanOrEqual(2) // 10s window quiet…
+    expect(h.logs[0].velocityCentsPer10s30s as number).toBeGreaterThan(2) // …30s window hot
+    expect(h.session.stats().tickets).toBe(0)
+  })
+
+  it('tickets when the same crash is more than 30s old and tape stayed quiet since', () => {
+    const h = harness({ makerCompletion: MAKER, maxVelocityCentsPer10s: 2 })
+    crashThenLull(h, 25_000) // crash falls out of the 30s window
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.logs.at(-1)).toMatchObject({ kind: 'shadow_ticket', velocityCentsPer10s: 0 })
+    expect(h.session.stats().velocityRejects).toBe(0)
+  })
+})
+
+describe('createMicroArbSession — live pair-close tracking (v0.96b)', () => {
+  it('reports the last open pair close while pairs are live, zero once all have closed', () => {
+    const h = harness()
+    const open = h.session.lastOpenPairClosesAtMs()
+    expect(open).toBeGreaterThan(0)
+    h.advance(6 * 3_600_000) // 6h past the ladder close
+    expect(h.session.lastOpenPairClosesAtMs()).toBe(0)
+  })
+})

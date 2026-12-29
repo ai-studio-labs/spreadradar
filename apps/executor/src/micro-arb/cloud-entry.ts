@@ -242,6 +242,32 @@ async function main(): Promise<void> {
   const bucket = process.env.TRADER_RUNS_BUCKET
   const keyPrefix = `runs/${cfg.ladderDate}/${startedMs}/`
 
+  // v0.95b/v0.96b: incremental receipt sync — session ledgers used to reach S3 only when the
+  // task exited, so an hourly task booting mid-day seeded the calendar-day breaker from
+  // hours-old ledgers (Dec 28: a drag-halt evaded ~10 min after tripping). Mirror the session
+  // logs to the runs bucket every N seconds (full-file overwrite of this run's own keys; two
+  // tasks never share a keyPrefix). Started BEFORE the claims/runner phases so the auto-ladder
+  // receipt (written ~2 min in) uploads while the task is still booting, not after it. Failures
+  // log and retry next tick; the final upload still runs over everything at exit.
+  const syncSec = Number(process.env.TRADER_RECEIPT_SYNC_SEC ?? 60)
+  let lastSync: Promise<unknown> = Promise.resolve()
+  const syncTimer =
+    bucket && syncSec > 0
+      ? setInterval(() => {
+          lastSync = lastSync
+            .catch(() => undefined)
+            .then(async () => {
+              const files = await planUploads(LOG_DIR, startedMs - 60_000, keyPrefix, mode)
+              if (files.length > 0) await uploadAll(bucket, files, new S3Client({}))
+            })
+            .catch((err) =>
+              console.error(`CLOUD ENTRY: receipt sync failed (${err instanceof Error ? err.message : err})`),
+            )
+        }, syncSec * 1000)
+      : undefined
+  syncTimer?.unref()
+
+
   // v0.91.3 — single-writer ladder claims (SHADOW phase: write + log, never drop). Coordinates
   // overlapping tasks (flagship × hourly) so two writers never trade the same ladder; enforcement
   // (dropping held ladders) comes after a full shadow day verifies claim accuracy.
@@ -332,30 +358,6 @@ async function main(): Promise<void> {
     }
     process.on('SIGTERM', () => forward('SIGTERM'))
     process.on('SIGINT', () => forward('SIGINT'))
-
-    // v0.95b: incremental receipt sync. Session ledgers used to reach S3 only when the task
-    // exited, so an hourly task booting mid-day seeded the calendar-day breaker from hours-old
-    // ledgers — on Dec 28 a drag-halt was evaded ~10 minutes later by a task seeded from stale
-    // data. Mirror the session logs to the runs bucket every N seconds (full-file overwrite of
-    // this run's own keys; two tasks never share a keyPrefix). Failures log and retry next tick;
-    // the final upload below still runs over everything.
-    const syncSec = Number(process.env.TRADER_RECEIPT_SYNC_SEC ?? 60)
-    let lastSync: Promise<unknown> = Promise.resolve()
-    const syncTimer =
-      bucket && syncSec > 0
-        ? setInterval(() => {
-            lastSync = lastSync
-              .catch(() => undefined)
-              .then(async () => {
-                const files = await planUploads(LOG_DIR, startedMs - 60_000, keyPrefix, mode)
-                if (files.length > 0) await uploadAll(bucket, files, new S3Client({}))
-              })
-              .catch((err) =>
-                console.error(`CLOUD ENTRY: receipt sync failed (${err instanceof Error ? err.message : err})`),
-              )
-          }, syncSec * 1000)
-        : undefined
-    syncTimer?.unref()
 
     code = await new Promise<number>((resolve) => {
       child.on('close', (c) => resolve(c ?? 1))
