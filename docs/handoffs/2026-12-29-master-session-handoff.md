@@ -136,15 +136,16 @@ instead of ~1. Layers, by time (all PT):
    listing ~1h ahead, same as BTC hourlies). Check Kalshi ETH-market fee schedule at plan time.
    New lane posture: shadow receipts → small clip.
 4. **Sports first game (operator said "lets do it" 2026-12-29 ~5:40 PM PT — SHADOW ONLY, no
-   money without explicit per-game go):** slate recon same evening found **NO games until
-   Thursday 2026-12-31** (holiday-week Tuesday is dark; Kalshi close times: the 9-game slate
-   CHI@ATL / LAC@IND / ORL@CHA / MIA@DAL / MIL@OKC / SAS@MEM / BKN@POR / PHI@SAC / HOU@LAL
-   tips Dec 31 4:00–7:30 PM PT; books open game-day morning). **Thursday plan:** AM — pull both
-   venues' odds, pick the tightest game, verify the PM US event exists; midday — per-game
-   resolution audit (wording both venues, official NBA result primary) + curated pair + suite;
-   ~4 PM PT — shadow the live game (velocity gate + taker fallback active, zero money);
-   receipts to operator Thursday night → operator decides on first real-money sports go.
-   Checklist in the v0.99 handoff.
+   money without explicit per-game go):** slate recon 12-29/12-30 had two corrections: (a) the
+   Kalshi "DEC29" 9-game slate played TUESDAY 12-29 evening with NO PM US counterparts — nothing
+   tradeable; (b) **WEDNESDAY 12-30 is the shadow day** — the 6 overlapping games (Kalshi "DEC30"
+   set == PM US 2026-12-30 set): BOS-CHI (8 PM ET / 5 PM PT, Celtics +16.5 underdog — AVOID per
+   pair-selection data), HOU-GS (7 PM PT), NY-UTA, PHI-PHO, NO-DET, WAS-TOR. Moneyline family
+   `aec-nba-<away>-<home>-2026-12-30-v2`. **12-30 2:07 PM PT (cron `01MB47JWW23DSTGVZ4F8T0JXG0`):**
+   pick the tightest moneyline both venues → triple-read Kalshi close (replica hazard) →
+   per-game resolution audit + curated pair + suite → launch SHADOW ~1h pre-tip (one-off Fargate,
+   `--shadow --event NBA-<AWAY>-<HOME>-2026-12-30-K-US`, TRADER_DURATION_SEC=14400; NO live
+   arming) → receipts to operator → operator decides on first real-money sports go.
 5. **Friday tuning queue (from earlier handoffs):** taker-fallback threshold from receipts;
    balance-tilt on/off (`TRADER_TILT_IMBALANCE_RATIO`, built ships-off); claims enforce-vs-shadow;
    velocity calm-streak.
