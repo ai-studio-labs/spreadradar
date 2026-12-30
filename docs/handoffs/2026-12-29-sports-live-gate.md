@@ -51,3 +51,22 @@ Comments updated in `cloud-entry.ts` (BTC tripwire note: the sports gate is a no
 
 - ETH resolution audit (both venues' ETH settlement source) — gates the ETH ladder port; same quiet-window/next-day slot.
 - `expiry_reject` receipt-log throttling (S3/CloudWatch bloat — a single hourly run folder produced a 396 MB full-record file today).
+
+## Addendum 2026-12-30 (slate recon corrections)
+
+- **Kalshi close_time replica instability (ARMING HAZARD):** the KXNBAGAME close times flip-flopped
+  between API reads on 2026-12-30 (e.g., CHIATL read 2027-01-01T00:00Z at 9 AM and
+  2026-12-30T02:33Z at 11:15 — a 46-hour swing; the event endpoint and a triple-read finally
+  agreed on TONIGHT). Rule: **triple-read close_time (event endpoint) before arming any window;
+  never arm from a single read.**
+- **Kalshi DEC30-slate close convention differs from Dec 19:** BOSCHI/NOPDET close
+  2027-01-02T01:00Z — ~49h AFTER tipoff (markets trade through the game and the next day). Use
+  the venue's close_time verbatim in the pair entry; the in-game window is what the arb needs.
+- **PM US NBA slug convention changed:** game moneylines now `aec-nba-<away>-<home>-<YYYY-MM-DD>
+  -v2` (Dec 19 era was `aec-nba-<away>-<home>-<date>` no suffix; search-index slugs dropped the
+  aec- prefix). The moneyline market is the single `aec` instrument inside a ~749-market event
+  (spreads/quarters/player props) — always select by description "settle to the winner", never by
+  position.
+- **Tomorrow's (Wed 12-30) 6-game overlapping slate:** BOS@CHI 8:00 PM ET (5:00 PM PT) + HOU@GS,
+  NY@UTA, PHI@PHO, NO@DET, WAS@TOR (times per PM US event pages). Plan: AM moneyline prices both
+  venues → pick tightest → midday per-game audit + curated pair → shadow from ~1h before tip.
