@@ -1965,6 +1965,28 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     active: false,
   },
   {
+    eventKey: 'NBA-PHI-PHX-2026-12-30-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNBAGAME-26DEC30PHIPHX-PHI',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nba-phi-pho-2026-12-30-v2',
+    polymarketUsLeague: 'nba',
+    polymarketUsYesLabel: '76ers',
+    resolutionSource: 'Official NBA game result (76ers at Suns, Dec 30 2026 9:00pm ET)',
+    closeTime: '2027-01-02T02:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2026-12-30, close triple-read consistent)',
+      auditedAt: '2026-12-30T21:15:00Z',
+      notes: `${PM_US_NBA_AUDIT_NOTES} Kalshi KXNBAGAME-26DEC30PHIPHX-PHI rules_primary read verbatim: "If Philadelphia wins the Philadelphia vs Phoenix Pro Basketball game originally scheduled for Dec 30, 2026, then the market resolves to Yes." PM US aec-nba-phi-pho-2026-12-30-v2 description read verbatim: "This market will settle to the winner of the PHI 76ers vs PHO Suns professional basketball game scheduled for December 30, 2026 at 9:00PM ET... Overtime is included if played." outcomes ["76ers","Suns"] → YES = 76ers = Kalshi -PHI (NOT -PHX). Slug carries the -v2 suffix (PM US convention change 2026-12-30). Kalshi close 2027-01-02T02:00:00Z (this slate trades through the game and the following day — venue-verified, triple-read consistent).`,
+    },
+    notes:
+      'Wednesday Dec 30 9:00pm ET (6:00pm PT). Tightest moneyline of the 6-game Kalshi×PM-US overlap at pick time: ' +
+      'PM US 76ers 0.429 / Suns 0.430 (~57/43 game). Kalshi book not yet open at audit (11:15 AM PT). ' +
+      'First SHADOW-only sports pair under the v0.99 gate (operator "lets do it" 2026-12-29).',
+    active: true,
+  },
+  {
     eventKey: 'NHL-NYI-COL-2026-12-16-K-US',
     legVenue: 'kalshi',
     kalshiTicker: 'KXNHLGAME-26DEC16NYICOL-NYI',
