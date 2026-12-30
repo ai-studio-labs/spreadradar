@@ -14,8 +14,12 @@ Companion to `AGENTS.md` (house rules + doctrines — READ IT FIRST) and the day
    sports gate + v0.99b throttle). Both schedules verified ENABLED;
    `TRADER_ALLOW_SPORTS_LIVE` verified ABSENT from the task definition (default deploy refuses
    sports — correct). The 17:02 PT hourly task still runs pre-deploy code by design; the 18:02 PT
-   hourly task boots the new image (`:latest` pin). Throttle verification (new run folder should
-   be KB-scale, not 396 MB) scheduled ~18:13 PT; see evening watch. **If redeploying:** same
+   hourly task boots the new image (`:latest` pin). **Throttle VERIFIED live 6:14 PM PT:** the
+   18:02 task (taskDef rev :12, started 18:02:28) produced a 1,317-byte full-record log in its
+   first 11 minutes containing exactly ONE receipt (`start`) — zero `expiry_reject` spam; the
+   pre-fix image generated ~333 lines/sec in the same conditions (the 17:02 task's folder hit
+   322 MB by 17:48). One `expiry_reject` line per pair appears only when pairs enter their final
+   15 minutes (~45 min into each hourly task) — that's correct behavior, not spam. **If redeploying:** same
    command — `bash scripts/deploy-trader.sh -c traderScheduleEnabled=1 -c traderHourlyScheduleEnabled=1`
    (~30s), never a bare `cdk deploy TraderStack` (resets schedules to DISABLED).
 3. Then continue with "Tonight" and "This week" below.
