@@ -75,8 +75,9 @@ export function todayLadderDate(now: Date = new Date()): string {
 }
 
 /**
- * Tripwire: resolve today's ladder the same way the runner will (live rules — non-sports,
- * active only). Throws when the ladder is missing/retired/thinner than the floor.
+ * Tripwire: resolve today's ladder the same way the runner will (live rules — active,
+ * not-closed). Throws when the ladder is missing/retired/thinner than the floor. (The sports
+ * gate is a no-op here: the ladder filter only ever selects CRYPTO-BTC- pairs.)
  */
 export function assertLadderLoaded(
   ladderDate: string,
@@ -328,8 +329,8 @@ async function main(): Promise<void> {
     if (autoFile) childEnv.ARB_AUTO_LADDER_FILE = autoFile
     if (mode === 'live') {
       // Standing approval (operator decision 2026-12-21 #4): the schedule IS the go, daily BTC
-      // window only, with every other lock still enforced by the runner itself (caps, non-sports,
-      // loss breaker, unwind, kill switch).
+      // window only, with every other lock still enforced by the runner itself (caps, sports
+      // gate unless TRADER_ALLOW_SPORTS_LIVE=1, loss breaker, unwind, kill switch).
       childEnv.ARB_LIVE_ENABLED = 'true'
       childEnv.ARB_CLOUD_SCHEDULED = 'true'
       delete childEnv.ARB_LIVE_CONFIRM

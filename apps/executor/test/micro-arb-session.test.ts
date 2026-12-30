@@ -622,12 +622,16 @@ describe('selectSessionPairs', () => {
     expect(() => selectSessionPairs({ ladderDate: 'tomorrow' }, { live: false, now: beforeSettlement })).toThrow(/YYYY-MM-DD/)
   })
 
-  it('refuses sports pairs for a live session but allows them in shadow', () => {
+  it('refuses sports pairs for a live session unless armed, and allows them in shadow', () => {
     const liveSports = { ...SEA_PHI, active: true, closeTime: '2027-01-19T22:00:00Z' }
     const pairs = [...CURATED_US_PAIRS.filter((e) => e.eventKey !== SEA_PHI.eventKey), liveSports]
+    // Default (unarmed) live session still refuses — operator decision 2026-12-29 lifted the
+    // non-sports constraint, but each sports window must arm explicitly.
     expect(() => selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: true, now: beforeSettlement, pairs })).toThrow(
-      /non-sports only — 'NFL-SEA-PHI-2026-12-19-K-US' is a NFL pair/,
+      /Live sports pair 'NFL-SEA-PHI-2026-12-19-K-US' requires TRADER_ALLOW_SPORTS_LIVE=1/,
     )
+    // Armed session (explicit opt-in) passes the gate like any other audited pair.
+    expect(selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: true, now: beforeSettlement, pairs, allowSportsLive: true })).toEqual([liveSports])
     expect(selectSessionPairs({ eventKeys: [SEA_PHI.eventKey] }, { live: false, now: beforeSettlement, pairs })).toEqual([liveSports])
   })
 })

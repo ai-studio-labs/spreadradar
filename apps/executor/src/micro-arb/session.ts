@@ -36,8 +36,18 @@ export const MICRO_ARB_PM_FEE_PROFILES: readonly PolymarketUsFeeProfile[] = [
   'api_base',
   'web_tier1',
 ]
-/** Leagues the operator does not trade with real money (AGENTS.md: non-sports only). */
+/** Leagues classed as sports for the real-money gate (operator decision 2026-12-29: venue choice is data-driven). */
 export const MICRO_ARB_SPORTS_LEAGUES: readonly string[] = ['nfl', 'nba', 'nhl']
+
+/**
+ * Operator decision 2026-12-29 lifts the 2026-12-20 non-sports-only real-money constraint:
+ * Kalshi sports contracts are CFTC-regulated and available to the operator's account, and the
+ * replay lane shows competitive in-game sports carrying the larger, longer-lived edges. The lift
+ * is opt-in per session (TRADER_ALLOW_SPORTS_LIVE=1) so a default deploy stays conservative and
+ * each sports window arms deliberately — every other gate (resolution audit, active, not closed,
+ * YES-side Kalshi leg, clip/attempt/loss caps) still applies unchanged.
+ */
+export const MICRO_ARB_ALLOW_SPORTS_LIVE = process.env.TRADER_ALLOW_SPORTS_LIVE === '1'
 
 /** A Kalshi top older than this against the tick that triggered the check is not traded on. */
 const KALSHI_MAX_LAG_MS = 2_000
@@ -62,11 +72,12 @@ export function microArbPairClosesAt(entry: CuratedUsPairEntry): string {
 
 /**
  * Resolves the command-line selection to curated pairs and refuses anything the session must not
- * watch: unknown, retired, closed, or (when live) sports. Throws on the first problem.
+ * watch: unknown, retired, closed, or (when live) sports on a session not armed for sports.
+ * Throws on the first problem.
  */
 export function selectSessionPairs(
   selection: MicroArbPairSelection,
-  options: { live: boolean; now?: Date; pairs?: CuratedUsPairEntry[] },
+  options: { live: boolean; now?: Date; pairs?: CuratedUsPairEntry[]; allowSportsLive?: boolean },
 ): CuratedUsPairEntry[] {
   const now = options.now ?? new Date()
   const all = options.pairs ?? CURATED_US_PAIRS
@@ -95,12 +106,13 @@ export function selectSessionPairs(
     const entry = all.find((e) => e.eventKey === eventKey)
     if (!entry) throw new Error(`Unknown US pair '${eventKey}'`)
     if (!entry.active) throw new Error(`Pair '${eventKey}' is retired (active: false)`)
-    // Standing operator decision (2026-12-20): real money trades non-sports pairs only. Shadow mode
-    // on sports stays allowed; lifting this for live requires a deliberate code change.
-    if (options.live && MICRO_ARB_SPORTS_LEAGUES.includes(entry.polymarketUsLeague)) {
+    // Operator decision 2026-12-29: sports are tradable live, but only when the session is
+    // explicitly armed (TRADER_ALLOW_SPORTS_LIVE=1 or allowSportsLive). Shadow mode is unaffected.
+    const sportsLiveArmed = options.allowSportsLive ?? MICRO_ARB_ALLOW_SPORTS_LIVE
+    if (options.live && !sportsLiveArmed && MICRO_ARB_SPORTS_LEAGUES.includes(entry.polymarketUsLeague)) {
       throw new Error(
-        `Real-money trading is non-sports only — '${eventKey}' is a ${entry.polymarketUsLeague.toUpperCase()} pair. ` +
-          'Shadow mode is fine.',
+        `Live sports pair '${eventKey}' requires TRADER_ALLOW_SPORTS_LIVE=1 — the 2026-12-20 non-sports-only ` +
+          'constraint was lifted by operator decision 2026-12-29, but each sports window must arm explicitly.',
       )
     }
     const closesAt = microArbPairClosesAt(entry)
