@@ -340,6 +340,14 @@ interface PairWatch {
   velocityRejects: number
   /** v0.97: plans rejected by the minimum time-to-expiry gate. */
   expiryRejects: number
+  /**
+   * v0.99b: the expiry gate below fires on every book update once a pair enters its final
+   * `minMinutesToClose` window (~333 lines/sec → a 396 MB full-record file from ONE hourly run
+   * folder on 2026-12-29). Counters keep incrementing per evaluation; the receipt log fires
+   * once per pair per window entry instead (time-to-close only decreases, so no reset is
+   * needed within a run — a fresh session re-logs once per pair).
+   */
+  expiryRejectLogged: boolean
   /** v0.96: (ts, mid) ring buffer (~60s) for the session-wide BTC-velocity proxy. */
   mids: Array<{ ts: number; mid: number }>
   lastTicketAt: number
@@ -410,6 +418,7 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     balanceTiltSkips: 0,
     velocityRejects: 0,
     expiryRejects: 0,
+    expiryRejectLogged: false,
     mids: [],
     lastTicketAt: 0,
     previewInFlight: false,
@@ -599,15 +608,20 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       if (minutesToClose < config.minMinutesToClose) {
         expiryRejects += 1
         w.expiryRejects += 1
-        deps.log({
-          kind: 'expiry_reject',
-          eventKey: w.entry.eventKey,
-          minutesToClose: round2(minutesToClose),
-          minMinutesToClose: config.minMinutesToClose,
-          closesAt: new Date(closesAtMs).toISOString(),
-          kalshiTop: w.kalshiTop,
-          pmQuote: w.pmQuote,
-        })
+        // v0.99b throttle: the counters above stay per-evaluation; the receipt logs once per
+        // pair per window entry (this branch is hit on every book update inside the window).
+        if (!w.expiryRejectLogged) {
+          w.expiryRejectLogged = true
+          deps.log({
+            kind: 'expiry_reject',
+            eventKey: w.entry.eventKey,
+            minutesToClose: round2(minutesToClose),
+            minMinutesToClose: config.minMinutesToClose,
+            closesAt: new Date(closesAtMs).toISOString(),
+            kalshiTop: w.kalshiTop,
+            pmQuote: w.pmQuote,
+          })
+        }
         return
       }
     }

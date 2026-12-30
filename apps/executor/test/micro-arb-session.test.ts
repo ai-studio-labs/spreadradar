@@ -922,14 +922,14 @@ describe('createMicroArbSession — sustained-velocity window (v0.96b)', () => {
 })
 
 describe('createMicroArbSession — minimum time-to-expiry gate (v0.97)', () => {
-  it('tickets while more than the minimum remains, rejects once inside the window', () => {
+  it('tickets while more than the minimum remains, rejects once inside the window (receipt throttled to once per pair)', () => {
     const h = harness({ minMinutesToClose: 15, maxAttempts: 2 }) // starts T-60min
     gapA(h)
     expect(h.session.stats().tickets).toBe(1)
     expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket'])
     h.advance(50 * 60_000) // now T-10min — inside the 15-minute window
-    gapA(h) // Kalshi + PM update each evaluate → two receipts, both rejected
-    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket', 'expiry_reject', 'expiry_reject'])
+    gapA(h) // Kalshi + PM update each evaluate → counters +2, but ONE throttled receipt
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket', 'expiry_reject'])
     expect(h.logs[1]).toMatchObject({
       eventKey: pairA.eventKey,
       minMinutesToClose: 15,
@@ -938,6 +938,9 @@ describe('createMicroArbSession — minimum time-to-expiry gate (v0.97)', () => 
     expect((h.logs[1].minutesToClose as number) > 9).toBe(true)
     expect(h.session.stats().tickets).toBe(1)
     expect(h.session.stats().expiryRejects).toBe(2)
+    gapA(h) // still inside the window: counters keep counting, no second receipt line
+    expect(h.session.stats().expiryRejects).toBe(4)
+    expect(h.logs.map((l) => l.kind)).toEqual(['shadow_ticket', 'expiry_reject'])
   })
 
   it('gate off preserves exact v0.96 behavior inside the last minutes', () => {
