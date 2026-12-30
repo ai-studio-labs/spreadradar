@@ -10,20 +10,14 @@ Companion to `AGENTS.md` (house rules + doctrines — READ IT FIRST) and the day
 
 1. **Read `AGENTS.md`** at the repo root — doctrines, git discipline (never `git add -A`, check
    `git status --short` before touching shared files), build/test/deploy commands.
-2. **Pending deploy (behavior-neutral but required):** v0.99 + v0.99b are committed and pushed
-   (`2960fb7`) but NOT yet deployed. The previous session scheduled it for the 5:15 PM PT quiet
-   window via a cron that dies with that session. **If any hourly/flagship BTC task is running,
-   wait for the top of the hour or past 5:15 PM PT, then:**
-   ```bash
-   cd /Users/dana/DANASZOVA/REPOSITORIES/CRYPTO/spreadradar
-   bash scripts/deploy-trader.sh -c traderScheduleEnabled=1 -c traderHourlyScheduleEnabled=1
-   ```
-   (~80s; image tagged `:latest` + sha `2960fb7`). Verify: both schedules ENABLED
-   (`aws ecs describe-schedules` / the script prints it), the next hourly task boots on the new
-   image, **no stray old-image tasks** (`aws ecs list-tasks` + describe), and
-   `TRADER_ALLOW_SPORTS_LIVE` is NOT in the stack's task-def env (a default deploy must refuse
-   sports — check via `aws ecs describe-task-definition`). Confirm the throttle live: the next
-   hourly run folder's full-record file should be KBs, not the 396 MB seen pre-fix.
+2. **Deploy: DONE 2026-12-29 5:17 PM PT** — image `:latest` = commit `479868a` (includes v0.99
+   sports gate + v0.99b throttle). Both schedules verified ENABLED;
+   `TRADER_ALLOW_SPORTS_LIVE` verified ABSENT from the task definition (default deploy refuses
+   sports — correct). The 17:02 PT hourly task still runs pre-deploy code by design; the 18:02 PT
+   hourly task boots the new image (`:latest` pin). Throttle verification (new run folder should
+   be KB-scale, not 396 MB) scheduled ~18:13 PT; see evening watch. **If redeploying:** same
+   command — `bash scripts/deploy-trader.sh -c traderScheduleEnabled=1 -c traderHourlyScheduleEnabled=1`
+   (~30s), never a bare `cdk deploy TraderStack` (resets schedules to DISABLED).
 3. Then continue with "Tonight" and "This week" below.
 
 **Env traps:** every Bash call starts fresh in `/Users/dana/DANASZOVA/REPOSITORIES/CRYPTO` — `cd`
