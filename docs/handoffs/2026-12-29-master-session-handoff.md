@@ -167,3 +167,17 @@ instead of ~1. Layers, by time (all PT):
 - Current limits posture (capital step 2026-12-27): clip $10/leg, calendar-day wall $30, unwind
   drag $2. Next capital consideration (~$50/exchange) awaits the +$1 all-time milestone or
   operator override.
+
+## Morning-after scorecard (2026-12-30 9:00 AM PT)
+
+- Overnight 12 AM–7 AM PT: 6 attempts → 1 hedged arb 6:30 AM **+$0.3843**, 5 no-fills, **zero
+  unwinds**. Back-to-back positive days: Dec 29 +$0.3115 (17 attempts), Dec 30 +$0.3843 so far.
+- All-time trading P&L: **−$16.42** (was −$17.12). Milestone for next $60 add: +$1.
+- Balances 9:00 AM PT: Kalshi **$30.42** (crypto shard 2: $30.41); PM US buying power **$9.51**,
+  margin $20.16 (frozen Fed NO position, settles Jan 27 2027 — expected +$17). Combined visible
+  ≈ $42.7, consistent with the overnight win after cross-venue leg placement.
+- Still zero `arb_maker_taker_fallback` receipts (path not yet exercised live — Friday tuning item
+  stays open).
+- Today's agenda: NBA 9-game slate tips 4:00–7:30 PM PT (books open this morning) → pick
+  competitive game → per-game audit → curated pair → shadow ~4 PM PT. ETH ladder port in the
+  build window if time allows.
