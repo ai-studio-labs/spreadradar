@@ -1,0 +1,24 @@
+{
+  "purpose": "Mention-reply automation log for @ailabsitx. The 3-hourly cron checks mentions, replies autonomously to substantive technical questions in the receipts voice (operator authorization 2026-12-29), and records ids here to avoid double-answering.",
+  "answered": [
+    { "tweetId": "2136372481506087368", "author": "arbplay_app", "topic": "flatten budget per leg", "answeredBy": "2137273706066190464", "date": "2026-12-27" },
+    { "tweetId": "2137291790558658972", "author": "mcelia", "topic": "timestamp alignment", "answeredBy": "2137291790558658972", "date": "2026-12-27" },
+    { "tweetId": "2137661546155413796", "author": "mcelia", "topic": "2s cutoff asymmetry", "date": "2026-12-28" },
+    { "tweetId": "2137678864856080727", "author": "mcelia", "topic": "PM US staleness", "date": "2026-12-28" },
+    { "tweetId": "2137732084697338034", "author": "mcelia", "topic": "second-leg fill wait", "date": "2026-12-29" },
+    { "tweetId": "2137298408889352296", "author": "mcelia", "topic": "typical skew", "answeredBy": "2138142499449528336", "date": "2026-12-29" },
+    { "tweetId": "2137298705162051588", "author": "polytutor", "topic": "re-rest reprice/void risk", "answeredBy": "2138145152007066093", "date": "2026-12-29" },
+    { "tweetId": "2136381537453236407", "author": "arbplay_app", "topic": "flatten as own ledger line + pre-trade deduction", "answeredBy": "2138145572372787655", "date": "2026-12-29" }
+  ],
+  "skipped": [
+    { "tweetId": "2136166374213120250", "author": "unknown", "topic": "agreement drive-by (facts.)", "reason": "no question; like-worthy only" },
+    { "tweetId": "2135647951326228584", "author": "polytutor", "topic": "crash-between-legs on Story 0 thread", "reason": "6 days old at automation start; content folded into v0.82 receipts note instead" }
+  ],
+  "guardrails": [
+    "Reply only to substantive technical questions; skip spam/scam/hype replies entirely",
+    "Receipts voice: every number traceable to ledger/session receipts; say 'we don't know' rather than guess",
+    "Max 3 replies per check, spaced >=60s apart, only in distinct conversations",
+    "If a reply needs numbers we don't have receipts for, do NOT post — queue a draft for operator review",
+    "Never discuss operator identity, never promise returns, never argue with hostile accounts"
+  ]
+}
