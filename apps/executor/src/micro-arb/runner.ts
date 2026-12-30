@@ -421,6 +421,12 @@ async function main(): Promise<void> {
           }
         : undefined,
       makerDepthFactor: Number(process.env.TRADER_MAKER_DEPTH_FACTOR ?? 1.5),
+      // v1.00 size-to-depth (operator go 2026-12-30): convert depth-gate misses into smaller
+      // tickets instead of walking away (overnight anatomy: 808 pm + 335 maker rejects vs 6
+      // tickets). Default OFF until the shadow night receipts land; the dust floor (spend per
+      // ticket) keeps out sub-$2 noise.
+      sizeToDepth: process.env.TRADER_SIZE_TO_DEPTH === '1',
+      minTicketNotionalUsd: Number(process.env.TRADER_MIN_TICKET_NOTIONAL_USD ?? 2),
       // v0.94 balance-aware planner tilt (spec 2026-12-27). SHIPS OFF (ratio 0): the Friday
       // judgment turns it on via the task env once the Dec 26–28 imbalance data is reviewed.
       tilt: {

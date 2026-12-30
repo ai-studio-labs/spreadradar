@@ -218,6 +218,20 @@ export interface MicroArbSessionConfig {
    * receipt. Undefined/0 = off. Runner default: 15.
    */
   minMinutesToClose?: number
+  /**
+   * v1.00 size-to-depth (built 2026-12-30 from the overnight anatomy: 808 pm_depth_rejects +
+   * 335 maker_depth_rejects vs 6 tickets — detection was fine, the fixed clip was bigger than
+   * the quoted book). When true, a depth-gate miss downsizes the plan to
+   * floor(displayedDepth ÷ factor) contracts (rebuilt through planMicroArb — edge percentages are
+   * size-invariant) instead of rejecting, provided the resized ticket's notional clears
+   * minTicketNotionalUsd. False/undefined preserves the exact v0.89–v0.99 reject behavior.
+   */
+  sizeToDepth?: boolean
+  /**
+   * v1.00: absolute spend floor (contracts × both legs' limit prices) for a sized-down ticket;
+   * below it the plan rejects as before. Undefined = 2.00 when sizeToDepth is on.
+   */
+  minTicketNotionalUsd?: number
 }
 
 export interface MicroArbSessionDeps {
@@ -297,6 +311,9 @@ export interface MicroArbSessionStats {
   velocityRejects: number
   /** v0.97: plans rejected by the minimum time-to-expiry gate. */
   expiryRejects: number
+  /** v1.00: depth-gate misses converted into smaller tickets (pm / maker). */
+  pmDepthSizedDown: number
+  makerDepthSizedDown: number
   /** v0.96: last velocity reading (10s/30s windows, cents/10s of the near-50¢ Kalshi mid). */
   velocity?: { c10: number; c30: number | undefined; eventKey: string }
   /** v0.94: last Kalshi balance fed by the runner's background preflight (stats snapshot). */
@@ -315,6 +332,9 @@ export interface MicroArbSessionStats {
     velocityRejects: number
     /** v0.97: plans rejected by the minimum time-to-expiry gate. */
     expiryRejects: number
+    /** v1.00: depth-gate misses converted into smaller tickets (pm / maker). */
+    pmDepthSizedDown: number
+    makerDepthSizedDown: number
   }>
 }
 
@@ -340,6 +360,9 @@ interface PairWatch {
   velocityRejects: number
   /** v0.97: plans rejected by the minimum time-to-expiry gate. */
   expiryRejects: number
+  /** v1.00: depth-gate misses converted into smaller tickets (pm / maker). */
+  pmDepthSizedDown: number
+  makerDepthSizedDown: number
   /**
    * v0.99b: the expiry gate below fires on every book update once a pair enters its final
    * `minMinutesToClose` window (~333 lines/sec → a 396 MB full-record file from ONE hourly run
@@ -419,6 +442,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     velocityRejects: 0,
     expiryRejects: 0,
     expiryRejectLogged: false,
+    pmDepthSizedDown: 0,
+    makerDepthSizedDown: 0,
     mids: [],
     lastTicketAt: 0,
     previewInFlight: false,
@@ -432,6 +457,9 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
   let depthRejects = 0
   let ladderBudgetRejects = 0
   let makerDepthRejects = 0
+  // v1.00: depth-gate misses converted into smaller tickets (see resizeToDepth).
+  let pmDepthSizedDown = 0
+  let makerDepthSizedDown = 0
   let balanceTiltSkips = 0
   let velocityRejects = 0
   let expiryRejects = 0
@@ -627,6 +655,9 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
     }
     const pmQuote = w.pmQuote
     if (pmQuote.bidSize === undefined || pmQuote.askSize === undefined) return
+    // Captured for the closures below — TS narrowing doesn't survive into closure bodies.
+    const pmBidSize: number = pmQuote.bidSize
+    const pmAskSize: number = pmQuote.askSize
     w.updates += 1
     updates += 1
     const kalshiLagMs = Date.parse(recvTs) - Date.parse(w.kalshiAsOf)
@@ -652,60 +683,130 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       ),
     )
 
-    const plan = planMicroArb(
-      {
-        kalshiTicker: w.entry.kalshiTicker ?? '',
-        pmUsSlug: w.entry.polymarketUsSlug,
-        kalshi: {
-          yesBid: kalshiTop.yesBid,
-          yesAsk: kalshiTop.yesAsk,
-          yesBidSize: kalshiTop.yesBidSize,
-          yesAskSize: kalshiTop.yesAskSize,
-          asOf: w.kalshiAsOf,
+    const buildWithClip = (clipUsdPerLeg: number): MicroArbPlan | null =>
+      planMicroArb(
+        {
+          kalshiTicker: w.entry.kalshiTicker ?? '',
+          pmUsSlug: w.entry.polymarketUsSlug,
+          kalshi: {
+            yesBid: kalshiTop.yesBid,
+            yesAsk: kalshiTop.yesAsk,
+            yesBidSize: kalshiTop.yesBidSize,
+            yesAskSize: kalshiTop.yesAskSize,
+            asOf: w.kalshiAsOf,
+          },
+          polymarketUs: {
+            yesBid: pmQuote.bidPrice,
+            yesAsk: pmQuote.askPrice,
+            yesBidSize: pmBidSize,
+            yesAskSize: pmAskSize,
+            asOf: pmQuote.asOf,
+          },
         },
-        polymarketUs: {
-          yesBid: pmQuote.bidPrice,
-          yesAsk: pmQuote.askPrice,
-          yesBidSize: pmQuote.bidSize,
-          yesAskSize: pmQuote.askSize,
-          asOf: pmQuote.asOf,
+        {
+          clipUsdPerLeg,
+          priceProtectionCents: config.priceProtectionCents,
+          pmUsFeeProfile: config.pmFeeProfile,
+          polymarketUsShortCapacityUsd: pmShortCapacityUsd,
         },
-      },
-      {
-        clipUsdPerLeg: config.clipUsd,
-        priceProtectionCents: config.priceProtectionCents,
-        pmUsFeeProfile: config.pmFeeProfile,
-        polymarketUsShortCapacityUsd: pmShortCapacityUsd,
-      },
-    )
+      )
+    let plan = buildWithClip(config.clipUsd)
     if (!plan) return
+
+    /**
+     * v1.00 size-to-depth: a depth-gate miss converts into a smaller ticket when the displayed
+     * book covers something viable — floor(displayedDepth ÷ factor) contracts, rebuilt through
+     * planMicroArb (edge percentages are size-invariant, so a rebuild at a smaller clip keeps the
+     * same margins). Returns undefined (caller falls through to the normal reject) when there is
+     * nothing worth trading: no actual shrink, sized notional under the dust floor, or the
+     * rebuild didn't reproduce the target size. Every outcome receipts.
+     */
+    const resizeToDepth = (
+      gate: 'pm_depth' | 'maker_depth',
+      factor: number,
+      displayedDepth: number,
+      current: MicroArbPlan,
+    ): MicroArbPlan | null => {
+      const sizedContracts = Math.max(1, Math.floor(displayedDepth / factor))
+      const kalshiPrice = current.kalshi.contractLimitPrice ?? 0
+      const pmPrice = current.polymarketUs.contractLimitPrice ?? 0
+      const perContractSpend = kalshiPrice + pmPrice
+      const sizedNotional = Math.round(sizedContracts * perContractSpend * 10_000) / 10_000
+      const minNotional = config.minTicketNotionalUsd ?? 2
+      const fail = (reason: string): null => {
+        deps.log({
+          kind: `${gate}_sized_down`,
+          eventKey: w.entry.eventKey,
+          outcome: 'reject',
+          reason,
+          requestedContracts: current.contracts,
+          sizedContracts,
+          sizedNotional,
+          displayedDepth,
+          minNotional,
+        })
+        return null
+      }
+      if (sizedContracts >= current.contracts) return fail('no_shrink')
+      if (sizedNotional < minNotional) return fail('below_floor')
+      const rebuilt = buildWithClip(
+        Math.round(sizedContracts * Math.max(kalshiPrice, pmPrice) * 10_000) / 10_000,
+      )
+      if (!rebuilt || rebuilt.contracts !== sizedContracts) return fail('rebuild_mismatch')
+      deps.log({
+        kind: `${gate}_sized_down`,
+        eventKey: w.entry.eventKey,
+        outcome: 'resized',
+        requestedContracts: current.contracts,
+        contracts: sizedContracts,
+        sizedNotional,
+        displayedDepth,
+        factor,
+        detectionNetEdgePct: rebuilt.detectionNetEdgePct,
+      })
+      if (gate === 'pm_depth') {
+        pmDepthSizedDown += 1
+        w.pmDepthSizedDown += 1
+      } else {
+        makerDepthSizedDown += 1
+        w.makerDepthSizedDown += 1
+      }
+      return rebuilt
+    }
 
     // Change 2 — PM US depth gate (profit-completion spec 2026-12-24): the displayed depth at
     // the quoted price, on the side this plan would hit, must cover pmDepthFactor × the clip.
     // BUY_LONG lifts the YES ask; BUY_SHORT (buy NO) executes against the YES bid. Mirage quotes
     // for 1–2 lots die here — logged and counted — before a ticket exists, let alone an order.
+    // v1.00: with sizeToDepth armed, a short book first offers a downsized ticket.
     if (config.pmDepthFactor !== undefined && config.pmDepthFactor > 0) {
       const needed = Math.ceil(plan.contracts * config.pmDepthFactor)
       const depth = plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG' ? pmQuote.askSize : pmQuote.bidSize
       if ((depth ?? 0) < needed) {
-        depthRejects += 1
-        w.depthRejects += 1
-        deps.log({
-          kind: 'pm_depth_reject',
-          eventKey: w.entry.eventKey,
-          needed,
-          displayedDepth: depth ?? 0,
-          contracts: plan.contracts,
-          intent: plan.polymarketUs.order.intent,
-          detectionNetEdgePct: plan.detectionNetEdgePct,
-        })
-        return
+        const resized = config.sizeToDepth === true ? resizeToDepth('pm_depth', config.pmDepthFactor, depth ?? 0, plan) : undefined
+        if (resized) {
+          plan = resized
+        } else {
+          depthRejects += 1
+          w.depthRejects += 1
+          deps.log({
+            kind: 'pm_depth_reject',
+            eventKey: w.entry.eventKey,
+            needed,
+            displayedDepth: depth ?? 0,
+            contracts: plan.contracts,
+            intent: plan.polymarketUs.order.intent,
+            detectionNetEdgePct: plan.detectionNetEdgePct,
+          })
+          return
+        }
       }
     }
 
     // v0.93C — maker-side liquidity preflight: maker-completion plans rest a quote on PM US, and
     // a rest into an empty book is a Kalshi-leg trap (Dec 26: every rest expiry unwound at a
     // loss). The side the rest would quote must show ≥ factor × clip of displayed size.
+    // v1.00: with sizeToDepth armed, a short book first offers a downsized rest.
     const makerEligible =
       config.makerCompletion !== undefined &&
       plan.detectionGrossEdgePct >= config.makerCompletion.minGrossEdgePct &&
@@ -715,18 +816,23 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       const restSideDepth =
         plan.polymarketUs.order.intent === 'ORDER_INTENT_BUY_LONG' ? pmQuote.bidSize : pmQuote.askSize
       if ((restSideDepth ?? 0) < needed) {
-        makerDepthRejects += 1
-        w.makerDepthRejects += 1
-        deps.log({
-          kind: 'maker_depth_reject',
-          eventKey: w.entry.eventKey,
-          needed,
-          displayedDepth: restSideDepth ?? 0,
-          contracts: plan.contracts,
-          intent: plan.polymarketUs.order.intent,
-          detectionGrossEdgePct: plan.detectionGrossEdgePct,
-        })
-        return
+        const resized = config.sizeToDepth === true ? resizeToDepth('maker_depth', config.makerDepthFactor, restSideDepth ?? 0, plan) : undefined
+        if (resized) {
+          plan = resized
+        } else {
+          makerDepthRejects += 1
+          w.makerDepthRejects += 1
+          deps.log({
+            kind: 'maker_depth_reject',
+            eventKey: w.entry.eventKey,
+            needed,
+            displayedDepth: restSideDepth ?? 0,
+            contracts: plan.contracts,
+            intent: plan.polymarketUs.order.intent,
+            detectionGrossEdgePct: plan.detectionGrossEdgePct,
+          })
+          return
+        }
       }
     }
 
@@ -929,6 +1035,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
       balanceTiltSkips,
       velocityRejects,
       expiryRejects,
+      pmDepthSizedDown,
+      makerDepthSizedDown,
       velocity: lastVelocity,
       kalshiBalanceUsd,
       liveState,
@@ -944,6 +1052,8 @@ export function createMicroArbSession(deps: MicroArbSessionDeps): MicroArbSessio
         balanceTiltSkips: w.balanceTiltSkips,
         velocityRejects: w.velocityRejects,
         expiryRejects: w.expiryRejects,
+        pmDepthSizedDown: w.pmDepthSizedDown,
+        makerDepthSizedDown: w.makerDepthSizedDown,
       })),
     }),
     isLiveInFlight: () => liveInFlight,

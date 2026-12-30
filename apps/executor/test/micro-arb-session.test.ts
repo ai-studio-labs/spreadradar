@@ -56,10 +56,18 @@ interface HarnessOptions {
   minMinutesToClose?: number
   /** Maker-completion thresholds so a plan qualifies as maker-eligible. */
   makerCompletion?: { minGrossEdgePct: number; minWorstCaseNetEdgePct: number }
+  /** v1.00: PM depth gate factor (absent = off). */
+  pmDepthFactor?: number
+  /** v1.00: maker-side depth gate factor (absent = off). */
+  makerDepthFactor?: number
+  /** v1.00: convert depth-gate misses into smaller tickets. */
+  sizeToDepth?: boolean
+  /** v1.00: absolute spend floor for a sized-down ticket. */
+  minTicketNotionalUsd?: number
 }
 
 function harness(options: HarnessOptions = {}) {
-  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, maxVelocityCentsPer10s, minMinutesToClose, makerCompletion, ...deps } = options
+  const { live = false, maxAttempts = 1, maxAttemptsPerLadder, tilt, maxVelocityCentsPer10s, minMinutesToClose, makerCompletion, pmDepthFactor, makerDepthFactor, sizeToDepth, minTicketNotionalUsd, ...deps } = options
   let now = options.startNowMs ?? LADDER_CLOSE_MS - 3_600_000 // one hour before the active ladder closes
   const lines: string[] = []
   const errors: string[] = []
@@ -78,6 +86,10 @@ function harness(options: HarnessOptions = {}) {
       maxVelocityCentsPer10s,
       minMinutesToClose,
       makerCompletion,
+      pmDepthFactor,
+      makerDepthFactor,
+      sizeToDepth,
+      minTicketNotionalUsd,
     },
     log: (obj) => logs.push(obj),
     emit: (line) => lines.push(line),
@@ -102,14 +114,14 @@ function harness(options: HarnessOptions = {}) {
         recvTs: new Date(now - kalshiAgeMs).toISOString(),
       })
     },
-    pmUs: (pair: typeof pairA, bid: number, ask: number): void => {
+    pmUs: (pair: typeof pairA, bid: number, ask: number, bidQty = 224, askQty = 3): void => {
       session.onPmUsMessage(
         {
           marketData: {
             marketSlug: pair.polymarketUsSlug,
             state: 'MARKET_STATE_OPEN',
-            bids: [{ px: { value: bid.toFixed(4), currency: 'USD' }, qty: '224' }],
-            offers: [{ px: { value: ask.toFixed(4), currency: 'USD' }, qty: '3' }],
+            bids: [{ px: { value: bid.toFixed(4), currency: 'USD' }, qty: String(bidQty) }],
+            offers: [{ px: { value: ask.toFixed(4), currency: 'USD' }, qty: String(askQty) }],
           },
         },
         iso(),
@@ -969,5 +981,64 @@ describe('createMicroArbSession — live pair-close tracking (v0.96b)', () => {
     expect(open).toBeGreaterThan(0)
     h.advance(6 * 3_600_000) // 6h past the ladder close
     expect(h.session.lastOpenPairClosesAtMs()).toBe(0)
+  })
+})
+
+describe('createMicroArbSession — v1.00 size-to-depth', () => {
+  // gapA at clip $5 → 6 contracts (floor(5 / 0.81)); the PM leg is BUY_SHORT, so the PM depth
+  // gate reads the displayed BID size. needed = ceil(6 × 1.5) = 9.
+  it('downsizes a PM depth miss into a smaller ticket instead of rejecting', () => {
+    const h = harness({ pmDepthFactor: 1.5, sizeToDepth: true, maxAttempts: 1 })
+    h.kalshi(pairA, 0.8, 0.81)
+    h.pmUs(pairA, 0.85, 0.88, /* bidQty */ 6) // floor(6/1.5)=4 contracts ≈ $3.84 ≥ $2 floor
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.session.stats().pmDepthSizedDown).toBe(1)
+    const sized = h.logs.find((l) => l.kind === 'pm_depth_sized_down')
+    expect(sized).toMatchObject({ outcome: 'resized', requestedContracts: 6, contracts: 4 })
+    expect(h.logs.some((l) => l.kind === 'pm_depth_reject')).toBe(false)
+    // Edge percentages are size-invariant: the resized plan keeps gapA's detection edge.
+    expect(sized?.detectionNetEdgePct).toBeGreaterThan(0)
+  })
+
+  it('still rejects when the flag is off — exact pre-v1.00 behavior', () => {
+    const h = harness({ pmDepthFactor: 1.5, maxAttempts: 1 })
+    h.kalshi(pairA, 0.8, 0.81)
+    h.pmUs(pairA, 0.85, 0.88, 6)
+    expect(h.session.stats().tickets).toBe(0)
+    expect(h.session.stats().depthRejects).toBe(1)
+    expect(h.logs.map((l) => l.kind)).toEqual(['pm_depth_reject'])
+  })
+
+  it('rejects a resize that lands under the notional floor, with a receipt for both events', () => {
+    const h = harness({ pmDepthFactor: 1.5, sizeToDepth: true, maxAttempts: 1 })
+    h.kalshi(pairA, 0.8, 0.81)
+    h.pmUs(pairA, 0.85, 0.88, /* bidQty */ 2) // floor(2/1.5)=1 contract ≈ $0.96 < $2 floor
+    expect(h.session.stats().tickets).toBe(0)
+    expect(h.session.stats().pmDepthSizedDown).toBe(0)
+    const sized = h.logs.find((l) => l.kind === 'pm_depth_sized_down')
+    expect(sized).toMatchObject({ outcome: 'reject', reason: 'below_floor' })
+    expect(h.logs.some((l) => l.kind === 'pm_depth_reject')).toBe(true)
+  })
+
+  it('downsizes a maker-side depth miss when the plan qualifies for maker completion', () => {
+    // Books shaped for a NO_KALSHI__YES_PMUS plan (PM leg BUY_LONG → maker rest quotes on the
+    // ask side, default ask qty 3): NO Kalshi @ 0.15 + YES PM @ 0.43 → gross edge 42% ≥ 4%.
+    const h = harness({
+      makerCompletion: { minGrossEdgePct: 0.04, minWorstCaseNetEdgePct: 0.015 },
+      makerDepthFactor: 1.5,
+      // PM depth gate off so the maker gate is the one that fires.
+      sizeToDepth: true,
+      minTicketNotionalUsd: 1,
+      maxAttempts: 1,
+    })
+    h.kalshi(pairA, 0.85, 0.86)
+    // BUY_LONG rests as a BID → the maker gate reads bidSize; thin it to 3 so needed
+    // (ceil(11×1.5)=17) misses and the resize offers floor(3/1.5)=2 contracts.
+    h.pmUs(pairA, 0.4, 0.43, /* bidQty */ 3)
+    expect(h.session.stats().tickets).toBe(1)
+    expect(h.session.stats().makerDepthSizedDown).toBe(1)
+    const sized = h.logs.find((l) => l.kind === 'maker_depth_sized_down')
+    expect(sized).toMatchObject({ outcome: 'resized', contracts: 2 })
+    expect(h.logs.some((l) => l.kind === 'maker_depth_reject')).toBe(false)
   })
 })
