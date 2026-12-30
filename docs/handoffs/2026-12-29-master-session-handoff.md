@@ -131,9 +131,16 @@ instead of ~1. Layers, by time (all PT):
    hourly/15m slots). First: probe KXETHD hourly-shape listing during an active hour (lazy
    listing ~1h ahead, same as BTC hourlies). Check Kalshi ETH-market fee schedule at plan time.
    New lane posture: shadow receipts → small clip.
-4. **Sports first game (awaits operator game pick):** competitive NBA slate → curate + audit the
-   exact pair both venues (per-game resolution audit is doctrine) → shadow on the live game →
-   explicit operator go → arm ($5/leg). Checklist in the v0.99 handoff.
+4. **Sports first game (operator said "lets do it" 2026-12-29 ~5:40 PM PT — SHADOW ONLY, no
+   money without explicit per-game go):** slate recon same evening found **NO games until
+   Thursday 2026-12-31** (holiday-week Tuesday is dark; Kalshi close times: the 9-game slate
+   CHI@ATL / LAC@IND / ORL@CHA / MIA@DAL / MIL@OKC / SAS@MEM / BKN@POR / PHI@SAC / HOU@LAL
+   tips Dec 31 4:00–7:30 PM PT; books open game-day morning). **Thursday plan:** AM — pull both
+   venues' odds, pick the tightest game, verify the PM US event exists; midday — per-game
+   resolution audit (wording both venues, official NBA result primary) + curated pair + suite;
+   ~4 PM PT — shadow the live game (velocity gate + taker fallback active, zero money);
+   receipts to operator Thursday night → operator decides on first real-money sports go.
+   Checklist in the v0.99 handoff.
 5. **Friday tuning queue (from earlier handoffs):** taker-fallback threshold from receipts;
    balance-tilt on/off (`TRADER_TILT_IMBALANCE_RATIO`, built ships-off); claims enforce-vs-shadow;
    velocity calm-streak.
