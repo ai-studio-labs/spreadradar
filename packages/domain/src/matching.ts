@@ -837,7 +837,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.4 at audit. PM slug nba-cha-orl-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-CHI-MIA-2026-12-23',
@@ -858,7 +858,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.26 at audit. PM slug nba-chi-mia-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-CLE-WAS-2026-12-23',
@@ -879,7 +879,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.75 at audit. PM slug nba-cle-was-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-DAL-SAC-2026-12-23',
@@ -900,7 +900,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.72 at audit. PM slug nba-dal-sac-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-DEN-LAL-2026-12-23',
@@ -921,7 +921,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.41 at audit. PM slug nba-den-lal-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-DET-ATL-2026-12-23',
@@ -942,7 +942,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.44 at audit. PM slug nba-det-atl-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-GSW-LAC-2026-12-23',
@@ -963,7 +963,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.63 at audit. PM slug nba-gsw-lac-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-HOU-PHI-2026-12-23',
@@ -984,7 +984,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.66 at audit. PM slug nba-hou-phi-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-IND-PHX-2026-12-23',
@@ -1005,7 +1005,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.47 at audit. PM slug nba-ind-phx-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-MIN-MIL-2026-12-23',
@@ -1026,7 +1026,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.82 at audit. PM slug nba-min-mil-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-OKC-NOP-2026-12-23',
@@ -1047,7 +1047,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.57 at audit. PM slug nba-okc-nop-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-POR-BOS-2026-12-23',
@@ -1068,7 +1068,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.21 at audit. PM slug nba-por-bos-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-SAS-BKN-2026-12-23',
@@ -1089,7 +1089,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.83 at audit. PM slug nba-sas-bkn-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-TOR-MEM-2026-12-23',
@@ -1110,7 +1110,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.32 at audit. PM slug nba-tor-mem-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-UTA-NYK-2026-12-23',
@@ -1131,7 +1131,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.32 at audit. PM slug nba-uta-nyk-2026-12-23.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-DEN-GSW-2026-12-25',
@@ -1152,7 +1152,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.54 at audit. PM slug nba-den-gsw-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-MIA-BOS-2026-12-25',
@@ -1173,7 +1173,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.34 at audit. PM slug nba-mia-bos-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-OKC-MIN-2026-12-25',
@@ -1194,7 +1194,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.4 at audit. PM slug nba-okc-min-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-PHI-LAL-2026-12-25',
@@ -1215,7 +1215,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.31 at audit. PM slug nba-phi-lal-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-SAS-NYK-2026-12-25',
@@ -1236,7 +1236,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.63 at audit. PM slug nba-sas-nyk-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-CHA-ATL-2026-12-26',
@@ -1257,7 +1257,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.4 at audit. PM slug nba-cha-atl-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-DET-CHI-2026-12-26',
@@ -1278,7 +1278,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.62 at audit. PM slug nba-det-chi-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-IND-UTA-2026-12-26',
@@ -1299,7 +1299,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.58 at audit. PM slug nba-ind-uta-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-MEM-LAC-2026-12-26',
@@ -1320,7 +1320,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.66 at audit. PM slug nba-mem-lac-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-NOP-BKN-2026-12-26',
@@ -1341,7 +1341,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.44 at audit. PM slug nba-nop-bkn-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-PHX-DAL-2026-12-26',
@@ -1362,7 +1362,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.4 at audit. PM slug nba-phx-dal-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-POR-WAS-2026-12-26',
@@ -1383,7 +1383,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.63 at audit. PM slug nba-por-was-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NBA-TOR-ORL-2026-12-26',
@@ -1404,7 +1404,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.47 at audit. PM slug nba-tor-orl-2026-12-26.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-BUF-DEN-2026-12-25',
@@ -1425,7 +1425,7 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.63 at audit. PM slug nfl-buf-den-2026-12-25.',
-    active: true,
+    active: false,
   },
   {
     eventKey: 'NFL-GB-CHI-2026-12-25',
@@ -1446,9 +1446,889 @@ export const CURATED_PAIRS: CuratedPairEntry[] = [
     },
     notes:
       'Curated in the 2026-12-23 weekly slate refresh. Kalshi away-YES at 0.38 at audit. PM slug nfl-gb-chi-2026-12-25.',
+    active: false,
+  },
+
+  {
+    eventKey: 'NBA-SAS-CHA-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31SASCHA-SAS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0192de177e98eb68d216b7250791881323000000000000000000000000000000',
+    polymarketYesTokenId: '711805341140927561944764806136089679437989350488922264641086866326393192448',
+    polymarketYesLabel: 'Spurs',
+    resolutionSource: 'Official NBA game result (Spurs at Hornets, Dec 31, 2026)',
+    closeTime: '2027-01-02T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.78 at audit. PM slug nba-sas-cha-2026-12-31.',
     active: true,
   },
-]
+  {
+    eventKey: 'NBA-LAC-CLE-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31LACCLE-LAC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x010c236c87f1698e68b2bd06857954db58000000000000000000000000000000',
+    polymarketYesTokenId: '473759500473455369574090573557486328508256363988898293020138271250438946816',
+    polymarketYesLabel: 'Clippers',
+    resolutionSource: 'Official NBA game result (Clippers at Cavaliers, Dec 31, 2026)',
+    closeTime: '2027-01-02T20:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.18 at audit. PM slug nba-lac-cle-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIL-ATL-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31MILATL-MIL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01762cb6d8cfbf22e5797025fe1a27f438000000000000000000000000000000',
+    polymarketYesTokenId: '661109408609584950951575352615713821713903135757356545210404929199130279936',
+    polymarketYesLabel: 'Bucks',
+    resolutionSource: 'Official NBA game result (Bucks at Hawks, Dec 31, 2026)',
+    closeTime: '2027-01-02T20:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.21 at audit. PM slug nba-mil-atl-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-ORL-IND-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31ORLIND-ORL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01b4e7ff154e60c1bd5d78b7364b16acc1000000000000000000000000000000',
+    polymarketYesTokenId: '771946500679685257429930321195874941198798100943356992769838928729280086016',
+    polymarketYesLabel: 'Magic',
+    resolutionSource: 'Official NBA game result (Magic at Pacers, Dec 31, 2026)',
+    closeTime: '2027-01-02T20:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.44 at audit. PM slug nba-orl-ind-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-DEN-MIN-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31DENMIN-DEN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01e101ead6cb2925a98f5232d523b4feef000000000000000000000000000000',
+    polymarketYesTokenId: '849866671152675660568528848129160937182356263452541169339864696981454585856',
+    polymarketYesLabel: 'Nuggets',
+    resolutionSource: 'Official NBA game result (Nuggets at Timberwolves, Dec 31, 2026)',
+    closeTime: '2027-01-02T21:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.55 at audit. PM slug nba-den-min-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-BKN-SAC-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31BKNSAC-BKN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01d21a6aa6b4b633315183de7b8b8574d1000000000000000000000000000000',
+    polymarketYesTokenId: '823533052902271276337583179196532994546277920421515884902817997889155891200',
+    polymarketYesLabel: 'Nets',
+    resolutionSource: 'Official NBA game result (Nets at Kings, Dec 31, 2026)',
+    closeTime: '2027-01-02T23:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.64 at audit. PM slug nba-bkn-sac-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAL-NOP-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31LALNOP-LAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01520cde823f6b0d168e019900a0674992000000000000000000000000000000',
+    polymarketYesTokenId: '597283127676102135822979652346144811255963968256781108550666726122643783680',
+    polymarketYesLabel: 'Lakers',
+    resolutionSource: 'Official NBA game result (Lakers at Pelicans, Dec 31, 2026)',
+    closeTime: '2027-01-03T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.86 at audit. PM slug nba-lal-nop-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIA-OKC-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31MIAOKC-MIA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01d12d5005314b12e107c4b19aa4788cf5000000000000000000000000000000',
+    polymarketYesTokenId: '821896621050127188706700849748500086460564845899438900464620487725505576960',
+    polymarketYesLabel: 'Heat',
+    resolutionSource: 'Official NBA game result (Heat at Thunder, Dec 31, 2026)',
+    closeTime: '2027-01-03T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.45 at audit. PM slug nba-mia-okc-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-NYK-PHX-2026-12-31',
+    kalshiTicker: 'KXNBAGAME-26DEC31NYKPHX-NYK',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01a19d2265ff1ace97a2479c7fa9c172e5000000000000000000000000000000',
+    polymarketYesTokenId: '737859727568704518316278835299286657587193678509934963866027465513199730688',
+    polymarketYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Suns, Dec 31, 2026)',
+    closeTime: '2027-01-03T02:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.54 at audit. PM slug nba-nyk-phx-2026-12-31.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAS-WAS-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01SASWAS-SAS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0138ad639f7c3bf4247f874a70d0a859ea000000000000000000000000000000',
+    polymarketYesTokenId: '552452972159332084708471725268734395856896975990877446482473438993090347008',
+    polymarketYesLabel: 'Spurs',
+    resolutionSource: 'Official NBA game result (Spurs at Wizards, Jan 1, 2027)',
+    closeTime: '2027-01-03T22:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.87 at audit. PM slug nba-sas-was-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAC-TOR-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01LACTOR-LAC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0166e2917801148cd7ca8e4e3453ed073b000000000000000000000000000000',
+    polymarketYesTokenId: '634094965695222393462057485595023509242680760524626769327260135409665966080',
+    polymarketYesLabel: 'Clippers',
+    resolutionSource: 'Official NBA game result (Clippers at Raptors, Jan 1, 2027)',
+    closeTime: '2027-01-04T00:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.24 at audit. PM slug nba-lac-tor-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-ORL-DET-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01ORLDET-ORL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01d8a7ae2611360bd2f69e59452a00e55f000000000000000000000000000000',
+    polymarketYesTokenId: '835109101254978838576245973105623443917906910593876402981133101088622247936',
+    polymarketYesLabel: 'Magic',
+    resolutionSource: 'Official NBA game result (Magic at Pistons, Jan 1, 2027)',
+    closeTime: '2027-01-04T00:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.34 at audit. PM slug nba-orl-det-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-PHI-MIL-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01PHIMIL-PHI',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01e7ae3891c7f4fc2ba327d818ddba18b7000000000000000000000000000000',
+    polymarketYesTokenId: '861656949520967906491850752497754856058625985926018005794536651347780960256',
+    polymarketYesLabel: '76ers',
+    resolutionSource: 'Official NBA game result (76ers at Bucks, Jan 1, 2027)',
+    closeTime: '2027-01-04T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.84 at audit. PM slug nba-phi-mil-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-DAL-HOU-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01DALHOU-DAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x012a1810bf58ec4d87a4809c9c34f44cd0000000000000000000000000000000',
+    polymarketYesTokenId: '526686518726656711153672309679411344682862982052558649732754278696599158784',
+    polymarketYesLabel: 'Mavericks',
+    resolutionSource: 'Official NBA game result (Mavericks at Rockets, Jan 1, 2027)',
+    closeTime: '2027-01-04T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.37 at audit. PM slug nba-dal-hou-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-BOS-UTA-2027-01-01',
+    kalshiTicker: 'KXNBAGAME-27JAN01BOSUTA-BOS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0153cbde063c378f292d3b0c40594b8762000000000000000000000000000000',
+    polymarketYesTokenId: '600368195233076478218414450792402724234667080402820168835188208339838304256',
+    polymarketYesLabel: 'Celtics',
+    resolutionSource: 'Official NBA game result (Celtics at Jazz, Jan 1, 2027)',
+    closeTime: '2027-01-04T02:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.76 at audit. PM slug nba-bos-uta-2027-01-01.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-CLE-CHA-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02CLECHA-CLE',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01e0dbe77111293e0df6067308531d91ed000000000000000000000000000000',
+    polymarketYesTokenId: '849604313198600350365246619517971604238167230741134398059690527863865344000',
+    polymarketYesLabel: 'Cavaliers',
+    resolutionSource: 'Official NBA game result (Cavaliers at Hornets, Jan 2, 2027)',
+    closeTime: '2027-01-04T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.54 at audit. PM slug nba-cle-cha-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-NYK-DEN-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02NYKDEN-NYK',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01044a738654721b9b2ab1e92c6823ab30000000000000000000000000000000',
+    polymarketYesTokenId: '459894080612495193249382940059532332500830571867977424027301504791684841472',
+    polymarketYesLabel: 'Knicks',
+    resolutionSource: 'Official NBA game result (Knicks at Nuggets, Jan 2, 2027)',
+    closeTime: '2027-01-04T22:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.43 at audit. PM slug nba-nyk-den-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIA-NOP-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02MIANOP-MIA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0122f008a137a354b4bc88fb6c0c3fbe53000000000000000000000000000000',
+    polymarketYesTokenId: '514042300566701637003537834692738891173799357075027044125250086306895101952',
+    polymarketYesLabel: 'Heat',
+    resolutionSource: 'Official NBA game result (Heat at Pelicans, Jan 2, 2027)',
+    closeTime: '2027-01-05T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.70 at audit. PM slug nba-mia-nop-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MIN-IND-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02MININD-MIN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x014647b2c9d1b5ca70e013bcf7199e4aa7000000000000000000000000000000',
+    polymarketYesTokenId: '576486987232922539315229602691365790719921954570973398613315863895418601472',
+    polymarketYesLabel: 'Timberwolves',
+    resolutionSource: 'Official NBA game result (Timberwolves at Pacers, Jan 2, 2027)',
+    closeTime: '2027-01-05T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.56 at audit. PM slug nba-min-ind-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-DAL-ATL-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02DALATL-DAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01357836f4031a35ef516012ffc575d710000000000000000000000000000000',
+    polymarketYesTokenId: '546785434112731066119824331094966551136535460934178243564148800342477242368',
+    polymarketYesLabel: 'Mavericks',
+    resolutionSource: 'Official NBA game result (Mavericks at Hawks, Jan 2, 2027)',
+    closeTime: '2027-01-05T00:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.42 at audit. PM slug nba-dal-atl-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAL-CHI-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02LALCHI-LAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x013659e6f74e798f4073bdcd9967737542000000000000000000000000000000',
+    polymarketYesTokenId: '548343072338315666705710081567464613419803815451751357885927146443023319040',
+    polymarketYesLabel: 'Lakers',
+    resolutionSource: 'Official NBA game result (Lakers at Bulls, Jan 2, 2027)',
+    closeTime: '2027-01-05T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.71 at audit. PM slug nba-lal-chi-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-UTA-OKC-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02UTAOKC-UTA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01bb3b1ac8cbd088e37230720ffb8fb3e5000000000000000000000000000000',
+    polymarketYesTokenId: '783121174836201039556985494344375178465433114429550411431897978815433932800',
+    polymarketYesLabel: 'Jazz',
+    resolutionSource: 'Official NBA game result (Jazz at Thunder, Jan 2, 2027)',
+    closeTime: '2027-01-05T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.24 at audit. PM slug nba-uta-okc-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-BKN-GSW-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02BKNGSW-BKN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01f38fa7a55bc67648c544888b4a94755a000000000000000000000000000000',
+    polymarketYesTokenId: '882648154777380515446604986473282503740514214196533800060936210536172879872',
+    polymarketYesLabel: 'Nets',
+    resolutionSource: 'Official NBA game result (Nets at Warriors, Jan 2, 2027)',
+    closeTime: '2027-01-05T01:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.25 at audit. PM slug nba-bkn-gsw-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAC-PHX-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02SACPHX-SAC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x014112e846772dba6918eed7c69311a432000000000000000000000000000000',
+    polymarketYesTokenId: '567288401356618038602048684879155109057705139667325442724291445483911512064',
+    polymarketYesLabel: 'Kings',
+    resolutionSource: 'Official NBA game result (Kings at Suns, Jan 2, 2027)',
+    closeTime: '2027-01-05T02:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.23 at audit. PM slug nba-sac-phx-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-BOS-POR-2027-01-02',
+    kalshiTicker: 'KXNBAGAME-27JAN02BOSPOR-BOS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01bdae8469eeb298de6e249cc66956f413000000000000000000000000000000',
+    polymarketYesTokenId: '787451417559667789552465939555927175595113164634816507116218523836471050240',
+    polymarketYesLabel: 'Celtics',
+    resolutionSource: 'Official NBA game result (Celtics at Trail Blazers, Jan 2, 2027)',
+    closeTime: '2027-01-05T03:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.59 at audit. PM slug nba-bos-por-2027-01-02.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-DET-DEN-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03DETDEN-DET',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01d64ab22db214efd75e95cbc6ede921b8000000000000000000000000000000',
+    polymarketYesTokenId: '830933653358321611593214572736303718002612804832944423428411633808588144640',
+    polymarketYesLabel: 'Pistons',
+    resolutionSource: 'Official NBA game result (Pistons at Nuggets, Jan 3, 2027)',
+    closeTime: '2027-01-05T22:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.43 at audit. PM slug nba-det-den-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-CHA-MIL-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03CHAMIL-CHA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x010a15bb99deac22e72b362e8e17217e19000000000000000000000000000000',
+    polymarketYesTokenId: '470131313618742331332225290043448229179340578735129996682134316431450308608',
+    polymarketYesLabel: 'Hornets',
+    resolutionSource: 'Official NBA game result (Hornets at Bucks, Jan 3, 2027)',
+    closeTime: '2027-01-05T22:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.65 at audit. PM slug nba-cha-mil-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-MEM-ORL-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03MEMORL-MEM',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01bef50c6f2a8245727fac56bc5870154f000000000000000000000000000000',
+    polymarketYesTokenId: '789705053972634615864744063349604512129326410281671791857782603272255700992',
+    polymarketYesLabel: 'Grizzlies',
+    resolutionSource: 'Official NBA game result (Grizzlies at Magic, Jan 3, 2027)',
+    closeTime: '2027-01-05T23:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.52 at audit. PM slug nba-mem-orl-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-CLE-HOU-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03CLEHOU-CLE',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01d64cf4f1df6977032d78181c15fc769f000000000000000000000000000000',
+    polymarketYesTokenId: '830949256867352149248712563825641124121580510319506478283521822134515007488',
+    polymarketYesLabel: 'Cavaliers',
+    resolutionSource: 'Official NBA game result (Cavaliers at Rockets, Jan 3, 2027)',
+    closeTime: '2027-01-06T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.32 at audit. PM slug nba-cle-hou-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAC-WAS-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03LACWAS-LAC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x012b6e5fc49b2791e6c60012cf2523d681000000000000000000000000000000',
+    polymarketYesTokenId: '529049046366853310928235578042616934823610130464782792053883710647211917312',
+    polymarketYesLabel: 'Clippers',
+    resolutionSource: 'Official NBA game result (Clippers at Wizards, Jan 3, 2027)',
+    closeTime: '2027-01-06T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES untraded at audit (last 0.00). PM slug nba-lac-was-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-LAL-TOR-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03LALTOR-LAL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0182401207cb508835ddc4527d80e3ab1e000000000000000000000000000000',
+    polymarketYesTokenId: '682445164870515764027190475181912954245221175597352864421798276108713459712',
+    polymarketYesLabel: 'Lakers',
+    resolutionSource: 'Official NBA game result (Lakers at Raptors, Jan 3, 2027)',
+    closeTime: '2027-01-06T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES untraded at audit (last 0.00). PM slug nba-lal-tor-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAS-MIN-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03SASMIN-SAS',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x014e50dd8e7f387855f05b19430665f30f000000000000000000000000000000',
+    polymarketYesTokenId: '590685032498617981995181772680279831855757453763024757407297671271555268608',
+    polymarketYesLabel: 'Spurs',
+    resolutionSource: 'Official NBA game result (Spurs at Timberwolves, Jan 3, 2027)',
+    closeTime: '2027-01-06T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.70 at audit. PM slug nba-sas-min-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-SAC-OKC-2027-01-03',
+    kalshiTicker: 'KXNBAGAME-27JAN03SACOKC-SAC',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01af7eec49ffeedef6d5f520fc0a8bc772000000000000000000000000000000',
+    polymarketYesTokenId: '762387075299674762796025462464071525901028081515169177695883520305377837056',
+    polymarketYesLabel: 'Kings',
+    resolutionSource: 'Official NBA game result (Kings at Thunder, Jan 3, 2027)',
+    closeTime: '2027-01-06T01:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES untraded at audit (last 0.00). PM slug nba-sac-okc-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NBA-ATL-PHI-2027-01-04',
+    kalshiTicker: 'KXNBAGAME-27JAN04ATLPHI-ATL',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0130d329acede63cde1ce2ef30cf9feef3000000000000000000000000000000',
+    polymarketYesTokenId: '538578899741195288164294950632644428688638950892548408921377686871804477440',
+    polymarketYesLabel: 'Hawks',
+    resolutionSource: 'Official NBA game result (Hawks at 76ers, Jan 4, 2027)',
+    closeTime: '2027-01-07T00:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NBA template as NBA-SAS-BOS-2026-12-11 (verbatim-verified on both venues): YES on the away team winning the originally-scheduled game, no ties possible in the NBA (OT until a winner). PM source nba.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES untraded at audit (last 0.00). PM slug nba-atl-phi-2027-01-04.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-BUF-MIA-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03BUFMIA-BUF',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x013d69486acdb60e6e4a5210bd3af09c1b000000000000000000000000000000',
+    polymarketYesTokenId: '560817155265048455259214852516742791745102529340423245155079863268412489728',
+    polymarketYesLabel: 'Bills',
+    resolutionSource: 'Official NFL game result (Bills at Dolphins, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.91 at audit. PM slug nfl-buf-mia-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-IND-CLE-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03INDCLE-IND',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01a73d6c5d04b8ad51aadac733671df635000000000000000000000000000000',
+    polymarketYesTokenId: '747800236398636242348228472714038374784089359265450026428018589239592615936',
+    polymarketYesLabel: 'Colts',
+    resolutionSource: 'Official NFL game result (Colts at Browns, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.29 at audit. PM slug nfl-ind-cle-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-MIN-NYJ-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03MINNYJ-MIN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0158ec71d1901fb2dd2fd4f6fb71b30d21000000000000000000000000000000',
+    polymarketYesTokenId: '609427270965138231071767722656763443817036043873940541115406811147240734720',
+    polymarketYesLabel: 'Vikings',
+    resolutionSource: 'Official NFL game result (Vikings at Jets, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.67 at audit. PM slug nfl-min-nyj-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-NO-ATL-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03NOATL-NO',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0122b20186db5a2f2f5f8414e947113119000000000000000000000000000000',
+    polymarketYesTokenId: '513614200797490221793308633683922485565831522618889805078841629856841596928',
+    polymarketYesLabel: 'Saints',
+    resolutionSource: 'Official NFL game result (Saints at Falcons, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.55 at audit. PM slug nfl-no-atl-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-NYG-DAL-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03NYGDAL-NYG',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0107f13c9f6997cb26dbc8802d56947ab3000000000000000000000000000000',
+    polymarketYesTokenId: '466345733291184426370984771259376375021920331012387740527306660926384504832',
+    polymarketYesLabel: 'Giants',
+    resolutionSource: 'Official NFL game result (Giants at Cowboys, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.42 at audit. PM slug nfl-nyg-dal-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-PIT-TEN-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03PITTEN-PIT',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01db96fd44059feed971c05b243dd7ade9000000000000000000000000000000',
+    polymarketYesTokenId: '840294445751807646821559718057758767122375329528421887724316349396978499584',
+    polymarketYesLabel: 'Steelers',
+    resolutionSource: 'Official NFL game result (Steelers at Titans, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.56 at audit. PM slug nfl-pit-ten-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-SEA-CAR-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03SEACAR-SEA',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x013d4447c11a4170d0d321185775a11706000000000000000000000000000000',
+    polymarketYesTokenId: '560561772778616189293639689428577519929400261080400434023010111182929395712',
+    polymarketYesLabel: 'Seahawks',
+    resolutionSource: 'Official NFL game result (Seahawks at Panthers, Jan 3, 2027)',
+    closeTime: '2027-01-05T18:00:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.65 at audit. PM slug nfl-sea-car-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-LV-ARI-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03LVARI-LV',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x01f18ac77795f7cd95d2696b3a92d20ee9000000000000000000000000000000',
+    polymarketYesTokenId: '879080809813956830077814675181586546995667853817915423672238090419590660096',
+    polymarketYesLabel: 'Raiders',
+    resolutionSource: 'Official NFL game result (Raiders at Cardinals, Jan 3, 2027)',
+    closeTime: '2027-01-05T21:05:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.71 at audit. PM slug nfl-lv-ari-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-DET-CHI-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03DETCHI-DET',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x0152d049f098c988bb7ebed36127d57867000000000000000000000000000000',
+    polymarketYesTokenId: '598631864549136069125675158924948741769400332416049221372056039563999576064',
+    polymarketYesLabel: 'Lions',
+    resolutionSource: 'Official NFL game result (Lions at Bears, Jan 3, 2027)',
+    closeTime: '2027-01-05T21:25:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.32 at audit. PM slug nfl-det-chi-2027-01-03.',
+    active: true,
+  },
+  {
+    eventKey: 'NFL-DEN-NE-2027-01-03',
+    kalshiTicker: 'KXNFLGAME-27JAN03DENNE-DEN',
+    kalshiSide: 'YES',
+    polymarketConditionId: '0x011cb9f2e5ef5a96896c009367c06a7201000000000000000000000000000000',
+    polymarketYesTokenId: '503067937993290113115518447343993147256332457641877985685694988920995971072',
+    polymarketYesLabel: 'Broncos',
+    resolutionSource: 'Official NFL game result (Broncos at Patriots, Jan 3, 2027)',
+    closeTime: '2027-01-06T01:20:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-scanner (live API read 2026-12-30)',
+      auditedAt: '2026-12-31T06:35:08Z',
+      notes:
+        'Same NFL template as NFL-KC-LAR-2026-12-03 (verbatim-verified on both venues): YES on team win, OT included, tie -> 50/50 fair-price on Kalshi vs PM full refund (disclosed). PM source nfl.com. Kalshi rules_primary re-read live 2026-12-30 and contains "wins".',
+    },
+    notes:
+      'Curated in the 2026-12-30 weekly slate refresh. Kalshi away-YES at 0.59 at audit. PM slug nfl-den-ne-2027-01-03.',
+    active: true,
+  },]
 
 /**
  * Polymarket US pairs (CFTC-regulated gateway.polymarket.us) paired against
