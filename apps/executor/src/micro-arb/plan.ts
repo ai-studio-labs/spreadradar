@@ -193,7 +193,11 @@ export function planMicroArb(
     for (let slip = maxSlip; slip >= 0; slip--) {
       const kLimit = round2(Math.min(0.99, c.kAsk + slip / 100))
       const pLimit = round2(Math.min(0.99, c.pAsk + slip / 100))
-      let contracts = Math.min(c.available, Math.floor(clip / Math.max(kLimit, pLimit)))
+      // v1.02: floor AFTER the min — `c.available` is fractional venue depth, and a fractional
+      // contracts value here reaches the Kalshi order endpoint verbatim (2026-12-30 04:21 PT:
+      // contracts 4.999999999999886 -> venue rejection "Order count must be a positive integer",
+      // a 6.0%-gross maker plan died at $0). floor(<1) -> 0 -> the contracts < 1 guard skips.
+      let contracts = Math.floor(Math.min(c.available, Math.floor(clip / Math.max(kLimit, pLimit))))
       if (c.pmUsOutcome === 'NO' && config.polymarketUsShortCapacityUsd !== undefined) {
         // A NO buy on PM US is a short YES position: $1/share margin + the premium must fit.
         contracts = Math.min(contracts, Math.floor(config.polymarketUsShortCapacityUsd / (1 + pLimit)))

@@ -420,7 +420,9 @@ export function buildUnwindOrder(
   if (!Number.isInteger(residualYes) || residualYes === 0) return null
   const excessOnKalshi =
     plan.direction === 'YES_KALSHI__NO_PMUS' ? residualYes > 0 : residualYes < 0
-  const contracts = Math.abs(residualYes)
+  // v1.02: venue order counts must be positive integers — floor the residual (a fractional
+  // value here would be rejected or, worse, mis-sized; the plan fix is in plan.ts).
+  const contracts = Math.floor(Math.abs(residualYes))
 
   if (excessOnKalshi) {
     const outcome: OutcomeSide = plan.direction === 'YES_KALSHI__NO_PMUS' ? 'YES' : 'NO'

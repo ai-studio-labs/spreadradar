@@ -147,3 +147,27 @@ describe('planMicroArb', () => {
     expect(bestGrossMicroArbEdge(edge.kalshi, edge.polymarketUs)).toBeCloseTo(0.05, 6)
   })
 })
+
+describe('planMicroArb — v1.02 integer contracts', () => {
+  it('floors fractional venue depth — never emits fractional contracts to an order endpoint', () => {
+    // 2026-12-30 04:21 PT live incident: available depth came back 4.999999999999886 (FP dust)
+    // and the pre-v1.02 min() passed it through verbatim; Kalshi rejected the order
+    // ("Order count must be a positive integer") and a 6.0%-gross maker plan died at $0.
+    const q = quotes(0.47, 0.48, 0.53, 0.54)
+    q.polymarketUs.yesBidSize = 4.999999999999886 // fractional depth on the PM bid side
+    q.kalshi.yesAskSize = 5000
+    const plan = planMicroArb(q, { minNetEdgePct: 0.01, clipUsdPerLeg: 5 })
+    expect(plan).not.toBeNull()
+    expect(Number.isInteger(plan!.contracts)).toBe(true)
+    expect(plan!.contracts).toBe(4)
+    expect(Number.isInteger(plan!.kalshi.order.count as number)).toBe(true)
+    expect(Number.isInteger(plan!.polymarketUs.order.quantity as number)).toBe(true)
+  })
+
+  it('skips when fractional depth floors to zero', () => {
+    const q = quotes(0.47, 0.48, 0.53, 0.54)
+    q.polymarketUs.yesBidSize = 0.5
+    q.kalshi.yesAskSize = 5000
+    expect(planMicroArb(q, { minNetEdgePct: 0.01, clipUsdPerLeg: 5 })).toBeNull()
+  })
+})
