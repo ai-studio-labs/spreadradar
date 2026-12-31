@@ -26,6 +26,7 @@ import {
 } from './live.js'
 import { createFeedSupervisor, type FeedSupervisor } from './feed-supervisor.js'
 import { createTraderNotifier } from './notify.js'
+import { withTransientRetry } from './retry.js'
 import {
   createMicroArbSession,
   handsOffLivePhrase,
@@ -297,7 +298,14 @@ async function main(): Promise<void> {
       )
       process.exit(1)
     }
-    const [kBal, pBal] = await Promise.all([kalshi.getBalance(), pmUs.getBalances()])
+    // v1.03: the startup balance read must survive transient 429s/network blips — a whole
+    // hourly window died 2026-12-31 12:12 PM PT when Kalshi rate-limited this very first call
+    // (four overlapping tasks poll the same endpoint). Retry backoff; a persistent failure
+    // still aborts, as before.
+    const [kBal, pBal] = await withTransientRetry(
+      () => Promise.all([kalshi.getBalance(), pmUs.getBalances()]),
+      { label: 'startup balance pre-flight', log: (line) => console.log(line) },
+    )
     const shardNote = kBal.balanceBreakdown?.length
       ? ` [shards: ${kBal.balanceBreakdown.map((s) => `${s.exchangeIndex}:$${s.balanceDollars.toFixed(2)}`).join(' · ')}]`
       : ''
