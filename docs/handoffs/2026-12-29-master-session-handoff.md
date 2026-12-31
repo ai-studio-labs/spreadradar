@@ -182,3 +182,23 @@ instead of ~1. Layers, by time (all PT):
 - Today's agenda: NBA 9-game slate tips 4:00–7:30 PM PT (books open this morning) → pick
   competitive game → per-game audit → curated pair → shadow ~4 PM PT. ETH ladder port in the
   build window if time allows.
+
+## APPROVED PLAN 2026-12-30 evening (operator: "love it - approved")
+
+- **Thu 12-31 build window: ETH LADDER PORT.** Settlement audit PASSED 12-29
+  (`docs/handoffs/2026-12-29-eth-settlement-audit.md` — all 4 axes). Work, in order:
+  1. Probe KXETHD hourly-shape listing during an active hour (lazy listing ~1h ahead, same as BTC
+     hourlies; the 12-29 probe saw only daily-shape KXETHD markets + KXETH15M intraday).
+  2. Parameterize `apps/executor/src/micro-arb/ladder-build.ts` BTC templates by underlying
+     (BTC→ETH): strike band around spot, `T{X-0.01}` mapping, ≥ wording, 5pm ET daily anchor +
+     hourly/15m slots. Expected near-zero new decision logic.
+  3. Check Kalshi ETH-market fee schedule at plan time (planner prices actuals; verify no
+     surprise category fee on KXETH*).
+  4. Tests + suite green + deploy (both schedule flags). First ETH window runs SHADOW-postured:
+     receipts first, small clip, operator go per the usual new-lane protocol.
+- **Fri 1-1 tuning day:** arm v1.00 size-to-depth live IF the 12-31 7:13 AM overnight receipts
+  pass; sports velocity threshold from the 12-30 game receipts → one re-shadow Friday evening;
+  fold in standing Friday items (fallback thresholds, tilt decision).
+- **First real-money sports game: Fri eve or Sat** — only if Friday's re-shadow validates;
+  per-game operator go, $5 clip, armed tip−1h.
+- Cron `01MB4C8N3K1VWC0G2Y6QD1V3ZS` fires 9:07 AM PT 12-31 to start the ETH port.
