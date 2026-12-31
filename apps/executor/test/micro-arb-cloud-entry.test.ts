@@ -49,6 +49,31 @@ describe('buildRunnerArgv', () => {
     expect(argv).not.toContain('--live')
     expect(argv).toContain('--ladder')
   })
+
+  it('v1.00b: explicit events replace the ladder selection and repeat', () => {
+    const argv = buildRunnerArgv({
+      mode: 'shadow',
+      ladderDate: '2026-12-30',
+      clipUsd: 5,
+      durationSec: 28800,
+      maxAttempts: 1,
+      events: ['NBA-PHI-PHX-2026-12-30-K-US'],
+    })
+    expect(argv).not.toContain('--ladder')
+    expect(argv).toEqual(
+      expect.arrayContaining(['--event', 'NBA-PHI-PHX-2026-12-30-K-US', '--duration', '28800']),
+    )
+    const liveArgv = buildRunnerArgv({
+      mode: 'live',
+      ladderDate: '2026-12-30',
+      clipUsd: 5,
+      durationSec: 4500,
+      maxAttempts: 1,
+      events: ['A', 'B'],
+    })
+    expect(liveArgv[0]).toBe('--live')
+    expect(liveArgv.filter((a) => a === '--event')).toHaveLength(2)
+  })
 })
 
 describe('assertLadderLoaded (cloud tripwire)', () => {

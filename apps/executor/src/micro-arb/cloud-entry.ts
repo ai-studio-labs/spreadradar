@@ -50,13 +50,22 @@ export interface CloudRunConfig {
   clipUsd: number
   durationSec: number
   maxAttempts: number
+  /**
+   * v1.00b: explicit curated-pair selection (--event <eventKey>, repeatable) — sports/one-off
+   * shadows. When set, the BTC ladder tripwire, auto-ladder builder, and ladder claims are all
+   * skipped; the runner watches exactly these pairs.
+   */
+  events?: string[]
 }
 
 /** Exact runner argv for a cloud run — one place that knows the live flag set. */
 export function buildRunnerArgv(cfg: CloudRunConfig): string[] {
+  const selection =
+    cfg.events !== undefined && cfg.events.length > 0
+      ? cfg.events.flatMap((eventKey) => ['--event', eventKey])
+      : ['--ladder', cfg.ladderDate]
   const argv = [
-    '--ladder',
-    cfg.ladderDate,
+    ...selection,
     '--duration',
     String(cfg.durationSec),
     '--clip',
@@ -141,29 +150,41 @@ async function uploadAll(bucket: string, files: PlannedUpload[], s3: S3Client): 
 }
 
 async function main(): Promise<void> {
-  const shadow = process.argv.slice(2).includes('--shadow')
+  const rest = process.argv.slice(2)
+  const shadow = rest.includes('--shadow')
   const mode: CloudRunConfig['mode'] = shadow ? 'shadow' : 'live'
+  const events: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--event' && rest[i + 1]) {
+      events.push(rest[i + 1])
+      i++
+    }
+  }
+  const explicitSelection = events.length > 0
   const cfg: CloudRunConfig = {
     mode,
     ladderDate: todayLadderDate(),
     clipUsd: Number(process.env.TRADER_CLIP_USD ?? 5),
     durationSec: Number(process.env.TRADER_DURATION_SEC ?? 4500),
     maxAttempts: Number(process.env.TRADER_MAX_ATTEMPTS ?? 1),
+    events: explicitSelection ? events : undefined,
   }
 
   // Tripwire before any credential is touched. v0.88: a failed tripwire (or a passing daily with
   // hourlies still unlisted) falls forward to the auto-ladder builder — the manual ritual's audit
   // templates run against both venues right now. The curated list stays primary; auto only adds
   // what passes the same verbatim audit. The run still retires when neither can arm it.
+  // v1.00b: an explicit --event selection (sports/one-off) skips the ladder machinery entirely.
   let staticStrikes = 0
   let tripwireErr: Error | undefined
-  try {
-    staticStrikes = assertLadderLoaded(cfg.ladderDate)
-  } catch (err) {
-    tripwireErr = err instanceof Error ? err : new Error(String(err))
+  const autoLadderEnabled = !explicitSelection && (process.env.TRADER_AUTO_LADDER ?? '1') !== '0'
+  if (!explicitSelection) {
+    try {
+      staticStrikes = assertLadderLoaded(cfg.ladderDate)
+    } catch (err) {
+      tripwireErr = err instanceof Error ? err : new Error(String(err))
+    }
   }
-
-  const autoLadderEnabled = (process.env.TRADER_AUTO_LADDER ?? '1') !== '0'
   let autoFile: string | undefined
   if (autoLadderEnabled) {
     try {
@@ -224,9 +245,11 @@ async function main(): Promise<void> {
       )
     }
   }
-  const refused = staticStrikes === 0 && !autoFile
+  const refused = explicitSelection ? (cfg.events ?? []).length === 0 : staticStrikes === 0 && !autoFile
   if (refused) {
     console.log(`CLOUD ENTRY: refusing run — ${tripwireErr?.message ?? 'no ladder, no auto-build'}`)
+  } else if (explicitSelection) {
+    console.log(`CLOUD ENTRY: ${mode} run, explicit selection — ${(cfg.events ?? []).join(', ')}`)
   } else {
     console.log(
       `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +
