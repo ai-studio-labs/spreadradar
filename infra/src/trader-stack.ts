@@ -132,6 +132,13 @@ export class TraderStack extends Stack {
         // phantom books, no time to complete/unwind. No plan may ticket inside 15 min of the
         // pair's close. Set to '0' to disable without an image redeploy.
         TRADER_MIN_MINUTES_TO_CLOSE: '15',
+        // v1.00 size-to-depth (operator go 2026-12-31, overnight-shadow receipts: 13/13 gate
+        // events correctly rejected as below the $2 floor, zero false resizes, zero errors).
+        // Depth-gate misses downsize to floor(displayedDepth ÷ factor) contracts instead of
+        // rejecting — strictly additive (resized tickets pass the same margin gates). Set '0'
+        // to disarm without an image redeploy.
+        TRADER_SIZE_TO_DEPTH: '1',
+        TRADER_MIN_TICKET_NOTIONAL_USD: '2',
         // Continuous hourly tasks (v0.90) may anchor on ONE real hourly — their window IS the
         // ladder. The flagship's extended window keeps the stricter daily/2-hourly anchor.
         TRADER_ALLOW_SINGLE_HOURLY: '1',
