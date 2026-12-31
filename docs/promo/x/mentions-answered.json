@@ -8,7 +8,10 @@
     { "tweetId": "2137732084697338034", "author": "mcelia", "topic": "second-leg fill wait", "date": "2026-12-29" },
     { "tweetId": "2137298408889352296", "author": "mcelia", "topic": "typical skew", "answeredBy": "2138142499449528336", "date": "2026-12-29" },
     { "tweetId": "2137298705162051588", "author": "polytutor", "topic": "re-rest reprice/void risk", "answeredBy": "2138145152007066093", "date": "2026-12-29" },
-    { "tweetId": "2136381537453236407", "author": "arbplay_app", "topic": "flatten as own ledger line + pre-trade deduction", "answeredBy": "2138145572372787655", "date": "2026-12-29" }
+    { "tweetId": "2136381537453236407", "author": "arbplay_app", "topic": "flatten as own ledger line + pre-trade deduction", "answeredBy": "2138145572372787655", "date": "2026-12-29" },
+    { "tweetId": "2138262070303035613", "author": "mcelia", "topic": "size on the four trades", "answeredBy": "2138484587303145672", "date": "2026-12-30" },
+    { "tweetId": "2138185275134144888", "author": "polytutor", "topic": "quote edge at worst hedge price not mid", "answeredBy": "2138519584919650703", "date": "2026-12-30" },
+    { "tweetId": "2138185324865990705", "author": "polytutor", "topic": "book rest-window cost; fill and void same event", "answeredBy": "2138520170683666508", "date": "2026-12-30" }
   ],
   "skipped": [
     { "tweetId": "2136166374213120250", "author": "unknown", "topic": "agreement drive-by (facts.)", "reason": "no question; like-worthy only" },
