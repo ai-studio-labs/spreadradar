@@ -19,7 +19,8 @@ One page every session works from. The scanner is the promoted product; **its fi
 
 ## Active handoffs (read first)
 
-- **v1.00 SIZE-TO-DEPTH (SHIPPED 2026-12-30 ~10:00 AM PT `33c0976`, FLAG OFF — shadow receipts gate live arming):** `docs/handoffs/2026-12-30-v100-size-to-depth.md` — depth-gate misses downsize to floor(depth/factor) contracts instead of rejecting (808+335 overnight rejects vs 6 tickets motivated it). `TRADER_SIZE_TO_DEPTH=1` arms; $2 dust floor. 418/418 green.
+- **v1.00 SIZE-TO-DEPTH (ARMED LIVE 2026-12-31 ~9:45 AM PT `4383d64`, operator go on overnight-shadow receipts: 13/13 gate events correctly dust-rejected, zero false resizes):** `docs/handoffs/2026-12-30-v100-size-to-depth.md` — depth-gate misses downsize to floor(depth/factor) contracts instead of rejecting. Task env `TRADER_SIZE_TO_DEPTH=1`, `TRADER_MIN_TICKET_NOTIONAL_USD=2` (set '0' to disarm without image redeploy). Live receipts now measure it.
+- **ETH LADDER PORT — BLOCKED on Kalshi venue defect (2026-12-31):** `docs/handoffs/2026-12-31-eth-ladder-port.md` — KXETHD ladders mis-banded ~35% below the index (CF ETHUSD_RTI $1,581 / Coinbase $1,578.83 vs Kalshi strikes $950–1,000) for days; PM US bands correctly. Settlement audit itself PASSED; full naming map ready. Re-probe banding daily; port proceeds when Kalshi's strikes center on the index.
 
 - **MASTER SESSION HANDOFF (2026-12-29 late afternoon PT — START HERE in any fresh session):** `docs/handoffs/2026-12-29-master-session-handoff.md` — bootstrap order incl. the PENDING v0.99+v0.99b deploy command (the scheduling cron dies with its session), the reconciled books ($60 in / $42.35 visible / −$17.12 all-time / +$1 milestone), the **ledger schema gotcha (`kind`/`attemptPnlUsd`, never `type`/`netUsd`)**, the frozen Fed position, the operator-ratified "own the clock" strategy map (BTC overnight / ETH+politics daytime / sports evenings), today's 4 commits, and the priority-ordered open items.
 
