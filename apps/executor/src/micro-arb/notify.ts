@@ -33,6 +33,7 @@ export type TradeNotifyEvent =
       reason?: string
     }
   | { kind: 'halt'; eventKey: string; ticket: number; reason: string }
+  | { kind: 'heartbeat'; eventKey: string; ticket: number; reason: string }
 
 // v0.95a: Telegram rejects the whole sendMessage when the HTML contains a bare `<` (e.g. a
 // reason like "depth 1.2x < 1.5x required") — every ping since ~Dec 27 6:43 PM PT 400'd.
@@ -43,6 +44,8 @@ function escapeHtml(s: string): string {
 
 export function formatTradeNotify(event: TradeNotifyEvent): string {
   switch (event.kind) {
+    case 'heartbeat':
+      return `💓 <b>spreadradar · heartbeat</b> — ${escapeHtml(event.eventKey)}\n${escapeHtml(event.reason)}`
     case 'attempt_start':
       return (
         `🎯 <b>spreadradar · LIVE attempt</b> — ${escapeHtml(event.eventKey)}\n` +

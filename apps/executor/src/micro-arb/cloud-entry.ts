@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createTraderNotifier } from './notify.js'
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -250,6 +251,15 @@ async function main(): Promise<void> {
     console.log(`CLOUD ENTRY: refusing run — ${tripwireErr?.message ?? 'no ladder, no auto-build'}`)
   } else if (explicitSelection) {
     console.log(`CLOUD ENTRY: ${mode} run, explicit selection — ${(cfg.events ?? []).join(', ')}`)
+    // v1.04b heartbeat: an explicit-selection task is the macro Fed window (the only scheduled
+    // --event run) — one startup ping so the operator gets a daily "fleet alive" signal without
+    // asking. Fire-and-forget; failures log inside the notifier.
+    createTraderNotifier(process.env)?.({
+      kind: 'heartbeat',
+      eventKey: `heartbeat · ${mode} · ${(cfg.events ?? []).join(' + ')}`,
+      ticket: 0,
+      reason: `day seed ${process.env.ARB_DAY_PNL_START ?? '0'} · clip $${cfg.clipUsd} · receipts → runs bucket`,
+    })
   } else {
     console.log(
       `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +

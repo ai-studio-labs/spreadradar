@@ -2867,6 +2867,38 @@ export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
     active: true,
   },
   {
+    eventKey: 'NFL-WAS-JAC-2027-01-02-K-US',
+    legVenue: 'kalshi',
+    kalshiTicker: 'KXNFLGAME-27JAN02WASJAC-WAS',
+    kalshiSide: 'YES',
+    polymarketUsSlug: 'aec-nfl-was-jax-2027-01-02',
+    polymarketUsLeague: 'nfl',
+    polymarketUsYesLabel: 'Commanders',
+    resolutionSource: 'Official NFL game result (Commanders vs Jaguars, Jan 2 2027 9:30pm UTC)',
+    closeTime: '2027-01-04T21:30:00Z',
+    resolutionAudit: {
+      audited: true,
+      auditor: 'kimi-executor (live API read 2027-01-01)',
+      auditedAt: '2027-01-02T00:30:00Z',
+      notes:
+        'Kalshi KXNFLGAME-27JAN02WASJAC-WAS rules_primary read verbatim 2027-01-01: "If Washington wins ' +
+        'the Washington vs Jacksonville Pro Football game originally scheduled for Jan 2, 2027, then the ' +
+        'market resolves to Yes." PM US aec-nfl-was-jax-2027-01-02 (event nfl-was-jax-2027-01-02) question ' +
+        'read verbatim: "Who will win in the upcoming football event Washington Commanders vs Jacksonville ' +
+        'Jaguars scheduled for January 2, 2027 at 9:30 PM UTC?" outcomes ["Commanders","Jaguars"] → YES = ' +
+        'Commanders = Kalshi -WAS. Team-name equivalence: Washington = Commanders, Jacksonville = Jaguars; ' +
+        'game date matches on both venues (Jan 2, 2027, 9:30 PM UTC). No -v2 suffix on this PM slug ' +
+        '(convention differs from the 2026-12-30 NBA slate — recorded per the live read). Kalshi close read ' +
+        '2027-01-04T21:30:00Z (trades through the game + following day, same pattern as the Dec 30 NBA slate; ' +
+        'close_time replica-flip hazard documented — triple-read the event endpoint before arming). Books at ' +
+        'audit: Kalshi WAS/JAC vol $332,930/$140,484; PM ~0.27 each side.',
+    },
+    notes:
+      'Saturday Jan 2 2027 1:30pm PT NFL game. First real-money-sports-gate candidate under the v0.99 ' +
+      'sports gate: SHADOW this game first (sports velocity threshold), receipts → operator go → live.',
+    active: true,
+  },
+  {
     eventKey: 'NHL-NYI-COL-2026-12-16-K-US',
     legVenue: 'kalshi',
     kalshiTicker: 'KXNHLGAME-26DEC16NYICOL-NYI',
