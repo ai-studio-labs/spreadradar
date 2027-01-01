@@ -40,6 +40,15 @@ export {
   RESOLUTION_AUDIT_REQUIRED,
   scoreCandidates,
 } from './matching.js'
+export {
+  FAMILY_PATTERNS,
+  kalshiSeriesOf,
+  matchFamily,
+  tierCandidate,
+  titleTokens,
+  titlesMatch,
+} from './arb-universe.js'
+export type { UniverseCandidate } from './arb-universe.js'
 export type {
   BtcDailyLadderSpec,
   BtcHourlyLadderSpec,
