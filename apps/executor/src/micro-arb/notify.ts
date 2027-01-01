@@ -82,6 +82,25 @@ class TelegramClient {
   }
 }
 
+const RETRY_DELAY_MS = 3_000
+
+/**
+ * v1.04: one retry after a short backoff on network-level failures only (fetch failed / timeout /
+ * DNS / socket). Fargate → api.telegram.org blipped 3× in 2 days (2026-12-31 ×2, 2027-01-01) and
+ * silently ate attempt pings. Telegram 4xx (bad token, blocked chat) never retries — those are
+ * permanent.
+ */
+async function sendWithNetworkRetry(client: TelegramClient, chatId: string, html: string): Promise<void> {
+  try {
+    await client.sendMessage(chatId, html)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!/fetch failed|timeout|network|econn|eai_again|socket/i.test(msg)) throw err
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))
+    await client.sendMessage(chatId, html)
+  }
+}
+
 /**
  * Fire-and-forget notifier from the process env. Returns undefined when TELEGRAM_BOT_TOKEN or
  * TELEGRAM_CHAT_ID is missing. Send failures log to stderr and never propagate.
@@ -92,7 +111,7 @@ export function createTraderNotifier(env: NodeJS.ProcessEnv): ((event: TradeNoti
   if (!token || !chatId) return undefined
   const client = new TelegramClient(token)
   return (event) => {
-    void client.sendMessage(chatId, formatTradeNotify(event)).catch((err: unknown) => {
+    void sendWithNetworkRetry(client, chatId, formatTradeNotify(event)).catch((err: unknown) => {
       console.error(`trade notify failed (${event.kind}): ${err instanceof Error ? err.message : String(err)}`)
     })
   }

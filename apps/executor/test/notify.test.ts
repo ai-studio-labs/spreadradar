@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { formatTradeNotify } from '../src/micro-arb/notify.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createTraderNotifier, formatTradeNotify } from '../src/micro-arb/notify.js'
 
 // v0.95a regression: Telegram sendMessage with parse_mode=HTML rejects any text containing a
 // bare `<` ("Unsupported start tag"). Reasons from the session include comparisons like
@@ -59,5 +59,59 @@ describe('formatTradeNotify HTML safety', () => {
     })
     expect(result).toContain('✅ <b>LIVE result</b>')
     expect(result).not.toMatch(bareAngleBracket)
+  })
+})
+
+// v1.04: one retry on network-level failures only (Fargate → api.telegram.org blipped 3× in 2
+// days and silently ate attempt pings). Telegram 4xx must never retry.
+describe('createTraderNotifier network retry', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  function stubFetch(failFirstWith?: Error) {
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls.push(String(JSON.parse(String(init?.body)).text))
+        if (calls.length === 1 && failFirstWith) throw failFirstWith
+        return { ok: true, json: async () => ({ ok: true }) } as unknown as Response
+      }),
+    )
+    return calls
+  }
+
+  it('delivers on the second attempt after a network-level failure', async () => {
+    vi.useFakeTimers()
+    const calls = stubFetch(new TypeError('fetch failed'))
+    const notify = createTraderNotifier({ TELEGRAM_BOT_TOKEN: 'tok', TELEGRAM_CHAT_ID: 'chat' })
+    expect(notify).toBeDefined()
+    notify!({ kind: 'halt', eventKey: 'X', ticket: 1, reason: 'breaker' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toContain('trader HALTED')
+    expect(calls[1]).toContain('trader HALTED')
+  })
+
+  it('does not retry a Telegram 4xx (permanent failure)', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls.push(String(JSON.parse(String(init?.body)).text))
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ ok: false, description: 'Bad Request: chat not found' }),
+        } as unknown as Response
+      }),
+    )
+    const notify = createTraderNotifier({ TELEGRAM_BOT_TOKEN: 'tok', TELEGRAM_CHAT_ID: 'chat' })!
+    notify({ kind: 'halt', eventKey: 'X', ticket: 1, reason: 'breaker' })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(calls).toHaveLength(1)
   })
 })

@@ -208,6 +208,104 @@ export class TraderStack extends Stack {
       }),
     })
 
+    // ── v1.04 "Daylight" — the first non-BTC universe (operator 2027-01-01) ──────────────
+    // Jan-2027 FOMC pairs (CURATED_PAIRS, resolution-audited 2026-12-19) reprice on EVENTS,
+    // not an index — gaps persist for seconds-to-minutes, which is where our maker-completion
+    // mechanics excel. Two structural overrides vs the BTC task def:
+    //   • TRADER_MAX_VELOCITY_CENTS_PER_10S / TAKER_FALLBACK vel = 100 — the velocity proxy is
+    //     BTC-driven; gating event books on BTC tape wrongly rejects slow-venue plans (the
+    //     receipts still log vel for review).
+    //   • TRADER_MIN_TICKET_NOTIONAL_USD = 1.50 — slow books legitimately ticket smaller
+    //     (2 contracts of a ~80¢ Fed share); the $2 BTC floor dust-rejects them.
+    // HIKE25-K-US is deliberately excluded: the operator's frozen PM position (20 NO, "25 bps
+    // Increase") lives on that market — no entanglement with the inventory/baseline tracking.
+    // SHADOW-FIRST per doctrine: the schedule fires with --shadow; receipts earn the operator's
+    // live go; flip with -c traderMacroLive=1 (a deploy; the confirmation is re-logged).
+    const macroEnabled = this.node.tryGetContext('traderMacroScheduleEnabled') === '1'
+    const macroLive = this.node.tryGetContext('traderMacroLive') === '1'
+
+    const macroTaskDef = new FargateTaskDefinition(this, 'MacroTask', {
+      cpu: 512,
+      memoryLimitMiB: 1024,
+      runtimePlatform: {
+        cpuArchitecture: CpuArchitecture.ARM64,
+        operatingSystemFamily: OperatingSystemFamily.LINUX,
+      },
+    })
+    runs.grantReadWrite(macroTaskDef.taskRole)
+    kalshiSecret.grantRead(macroTaskDef.obtainExecutionRole())
+    pmUsSecret.grantRead(macroTaskDef.obtainExecutionRole())
+    telegramSecret.grantRead(macroTaskDef.obtainExecutionRole())
+
+    macroTaskDef.addContainer('trader', {
+      image: ContainerImage.fromEcrRepository(repo, 'latest'),
+      logging: LogDrivers.awsLogs({ logGroup, streamPrefix: 'macro' }),
+      // Explicit --event selection: cloud-entry v1.00b skips the BTC tripwire/auto-ladder/claims
+      // and the runner watches exactly these curated pairs (shadow → receipts → operator go).
+      command: [
+        'npx',
+        'tsx',
+        'apps/executor/src/micro-arb/cloud-entry.ts',
+        '--event',
+        'FED-JAN-2027-NOCHANGE-K-US',
+        '--event',
+        'FED-JAN-2027-HIKE50-K-US',
+        ...(macroLive ? [] : ['--shadow']),
+      ],
+      environment: {
+        TRADER_RUNS_BUCKET: runs.bucketName,
+        // New universe, small clip per doctrine (same posture as the BTC proof stage).
+        TRADER_CLIP_USD: '5',
+        TRADER_MAX_ATTEMPTS: '6',
+        TRADER_MAX_ATTEMPTS_PER_LADDER: '3',
+        // The calendar-day wall is shared with the BTC fleet via the day-PNL seed (both task
+        // defs write the same live ledger family in live mode; shadow never touches it).
+        TRADER_MAX_DAILY_LOSS_USD: '30',
+        TRADER_MAX_UNWIND_DRAG_USD: '2',
+        // 06:07 PT fire + 12h — one continuous daytime window (Fed books don't expire hourly;
+        // news flow concentrates in the US day). The runner self-stops at --duration.
+        TRADER_DURATION_SEC: '43200',
+        TELEGRAM_CHAT_ID: TELEGRAM_FREE_CHANNEL,
+        TRADER_MAKER_COMPLETION: '1',
+        TRADER_MAKER_TTL_SEC: '15',
+        TRADER_MAKER_DEPTH_FACTOR: '1.5',
+        TRADER_MAKER_RETRY: '1',
+        TRADER_TAKER_FALLBACK_MAX_VEL_C10: '100',
+        TRADER_MIN_MINUTES_TO_CLOSE: '15',
+        TRADER_SIZE_TO_DEPTH: '1',
+        TRADER_MIN_TICKET_NOTIONAL_USD: '1.5',
+        TRADER_MAX_VELOCITY_CENTS_PER_10S: '100',
+        TZ: 'America/Los_Angeles',
+      },
+      secrets: {
+        TELEGRAM_BOT_TOKEN: EcsSecret.fromSecretsManager(telegramSecret),
+        KALSHI_KEY_ID: EcsSecret.fromSecretsManager(kalshiSecret, 'keyId'),
+        KALSHI_PRIVATE_KEY_PEM: EcsSecret.fromSecretsManager(kalshiSecret, 'privateKeyPem'),
+        POLYMARKET_US_KEY_ID: EcsSecret.fromSecretsManager(pmUsSecret, 'keyId'),
+        POLYMARKET_US_SECRET_KEY: EcsSecret.fromSecretsManager(pmUsSecret, 'secretKey'),
+      },
+    })
+
+    const macroSchedule = new Schedule(this, 'MacroFedWindow', {
+      scheduleName: 'spreadradar-trader-macro-fed',
+      schedule: ScheduleExpression.cron({
+        minute: '7',
+        hour: '6',
+        timeZone: TimeZone.of('America/Los_Angeles'),
+      }),
+      enabled: macroEnabled,
+      description:
+        'Macro Fed shadow window (v1.04 Daylight, operator 2027-01-01): FED-JAN-2027 NOCHANGE + ' +
+        'HIKE50 curated pairs, velocity-gate bypassed (event books), $1.50 floor, $5 clip. ' +
+        'SHADOW until receipts earn the operator go; live flip = -c traderMacroLive=1.',
+      target: new EcsRunFargateTask(cluster, {
+        taskDefinition: macroTaskDef,
+        vpcSubnets: { subnetType: SubnetType.PUBLIC },
+        securityGroups: [sg],
+        assignPublicIp: true,
+      }),
+    })
+
     new CfnOutput(this, 'TraderCluster', { value: cluster.clusterName })
     new CfnOutput(this, 'TraderRepoUri', { value: repo.repositoryUri })
     new CfnOutput(this, 'TraderRunsBucket', { value: runs.bucketName })
@@ -215,6 +313,9 @@ export class TraderStack extends Stack {
     new CfnOutput(this, 'TraderScheduleEnabled', { value: String(scheduleEnabled) })
     new CfnOutput(this, 'TraderHourlySchedule', { value: hourlySchedule.scheduleName })
     new CfnOutput(this, 'TraderHourlyScheduleEnabled', { value: String(hourlyEnabled) })
+    new CfnOutput(this, 'TraderMacroSchedule', { value: macroSchedule.scheduleName })
+    new CfnOutput(this, 'TraderMacroScheduleEnabled', { value: String(macroEnabled) })
+    new CfnOutput(this, 'TraderMacroLive', { value: String(macroLive) })
     new CfnOutput(this, 'TraderPublicSubnets', { value: vpc.publicSubnets.map((s) => s.subnetId).join(',') })
     new CfnOutput(this, 'TraderSecurityGroup', { value: sg.securityGroupId })
   }
