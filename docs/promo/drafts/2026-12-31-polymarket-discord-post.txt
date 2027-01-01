@@ -1,0 +1,8 @@
+I run a cross-venue scanner (Kalshi × Polymarket US) that publishes every spread it finds between the two books — timestamped, net of the standard API fee.
+
+One finding worth knowing if you run a bot here: a real $0.90 test order proved PM US collects the standard rate (Θ=0.0695) at match, not the advertised API-promo rate — the promo is a rebate-credit-later program whose table starts at $250k of 30-day volume. Price your edges at the rate you actually pay.
+
+The scanner's own bot is 4/4 on settled two-legged arbitrages, every cent receipted against venue records.
+
+Free alerts: t.me/spreadradarmonster_free
+Receipts: spreadradar.ailabs.it.com

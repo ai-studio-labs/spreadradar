@@ -1,0 +1,9 @@
+I built a scanner that watches Kalshi vs Polymarket US on the same events and only alerts when a gap survives the fees the venues actually charge at match.
+
+Receipts-first: every signal is timestamped and fee-disclosed, and the bot trading it automatically is 4/4 on settled two-legged arbitrages — each reconciled to the cent against both venues' own records (order IDs public).
+
+Free live alerts: t.me/spreadradarmonster_free
+Receipts + full signal log: spreadradar.ailabs.it.com
+First settled trade, full writeup: ailabs.it.com/notes/first-hedged-arbitrage-settled.html
+
+Happy to dig into the execution mechanics here.

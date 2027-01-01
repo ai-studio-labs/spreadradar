@@ -1,0 +1,10 @@
+{
+  "purpose": "Marketing funnel baselines. Re-measure after each campaign and append entries — Telegram free-feed members is the primary top-of-funnel metric until a paid tier exists.",
+  "telegramFreeFeedMembers": [
+    { "date": "2026-12-31", "count": 2 }
+  ],
+  "xFollowers": [
+    { "date": "2026-12-31", "count": 3 }
+  ],
+  "campaigns": []
+}

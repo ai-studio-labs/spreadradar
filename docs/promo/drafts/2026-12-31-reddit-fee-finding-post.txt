@@ -1,0 +1,10 @@
+TITLE: PSA: Polymarket US's API "promo" fee isn't what you pay at match — verified with a real order
+
+BODY:
+We placed one small real order through the Polymarket US API (5 contracts, $0.90) under their advertised "API promo" taker profile, effective fee Θ=0.02085. At match the exchange collected the full standard rate: Θ=0.0695, $0.0512 on that fill.
+
+The promo is a rebate-credit-later program. Its volume table starts at $250k of 30-day notional — below that, the fee you PAY at match is standard. If you're building a bot against their fee sheet, verify at match, not at signup; a 3.3x fee miss on paper-thin edges is the difference between profitable and donating.
+
+What we changed after finding it: re-priced every scanner threshold, alert, and public receipt at the standard rate. The scanner watches Kalshi × Polymarket US on the same BTC ladders and only signals on spreads that survive honest fees; its own auto-trader is 4/4 on settled two-legged arbitrages with every cent reconciled against venue records.
+
+Full receipt (order ID, fill, fee line) in the writeup — link in comments if mods are OK with it. Happy to answer mechanics questions.
