@@ -65,4 +65,13 @@ receipts land under `runs/<date>/<ms>/micro-arb-shadow-*.jsonl` (streamPrefix `m
   only on multi-universe receipts).
 - **ETH port**: still blocked — Kalshi KXETHD strikes ~$980–1,000 vs spot $1,609 (~38% mis-banded).
   Re-probe daily; port when strikes center on the index.
-- **Telegram heartbeat ping** (morning status) — still unbuilt; retry-once shipped instead.
+- **Telegram heartbeat ping** — SHIPPED 2027-01-01 in v1.04b (`dd14ffe`): new `heartbeat` kind fires once daily at the macro task's 06:07 PT boot (explicit-selection tasks only — no stack/env change).
+
+## Tomorrow's runbook (2027-01-02)
+
+1. **06:07 AM PT** — macro task boots on `:latest` (`dd14ffe`): heartbeat ping (Telegram) + Fed shadow starts. Verify receipts land under `runs/2027-01-02/*/micro-arb-shadow-*.jsonl` (streamPrefix `macro`).
+2. **Midday** — read macro receipts → if qualifying tickets are clean (no depth-dust everywhere), operator go → live flip: `bash scripts/deploy-trader.sh -c traderScheduleEnabled=1 -c traderHourlyScheduleEnabled=1 -c traderMacroScheduleEnabled=1 -c traderMacroLive=1`.
+3. **~10:30 AM PT (pre-game)** — WAS-JAC shadow via run-task (sports velocity threshold ~24¢/10s from the Dec 30 PHI-PHX measurement):
+   `aws ecs run-task --cluster spreadradar-trader --launch-type FARGATE --profile personal --region us-east-1 --network-configuration "awsvpcConfiguration={subnets=[<public subnet>],securityGroups=[sg-06973ffc83cef6c80],assignPublicIp=ENABLED}" --task-definition <BTC task def ARN> --overrides '{"containerOverrides":[{"name":"trader","command":["npx","tsx","apps/executor/src/micro-arb/cloud-entry.ts","--shadow","--event","NFL-WAS-JAC-2027-01-02-K-US"],"environment":[{"name":"TRADER_MAX_VELOCITY_CENTS_PER_10S","value":"24"},{"name":"TRADER_CLIP_USD","value":"5"},{"name":"TRADER_DURATION_SEC","value":"21600"}]}]}'`
+   (BTC task def env already has the rest; the game runs 1:30 PM PT, so a 10:30 AM start covers pre-game + in-game.)
+4. **Evening** — shadow receipts → operator go → first real-money sports game per the v0.99 gate (per-game arm, $5 clip).
