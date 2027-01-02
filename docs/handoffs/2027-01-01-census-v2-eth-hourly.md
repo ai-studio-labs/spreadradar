@@ -1,8 +1,9 @@
 # Census v2 + ETH hourly port — locally verified (2027-01-01)
 
-**State:** code and generated census are in the local working tree on top of `2434393`; no trader
-image has been deployed with these changes. All real-money gates remain closed. ETH's next step is
-a cloud SHADOW task after an authorized commit/image deploy.
+**State:** SHIPPED `24ae9d1` after Dana's approval; image `24ae9d1` deployed in the 5:15 PM PT
+quiet window with all three schedules ENABLED and macro live OFF. One-off ETH cloud SHADOW task
+`b7e886917b174844851fb0b525a8ec3c` started 5:20 PM PT ($5 clip, 3,600s). Its first cloud audit
+armed 9/9 strikes for 9 PM ET. All real-money ETH gates remain closed.
 
 ## Census v2
 
@@ -66,10 +67,10 @@ End-to-end local cloud shadow (`node apps/executor/dist/micro-arb/cloud-entry.js
 Focused verification: 133 domain/executor tests green. Full root build + typecheck + **442/442
 tests** and offline CDK synth all pass.
 
-## Next gate
+## Cloud shadow runbook and next gate
 
-After an authorized commit and quiet-window image deploy with all three existing schedule flags,
-run exactly one one-off Fargate task using the then-current BTC task definition/network:
+The initial one-off task is running; its final S3 receipts determine whether Dana gets a live-arm
+choice. For a repeat shadow, use the then-current BTC task definition/network:
 
 - command: `npx tsx apps/executor/src/micro-arb/cloud-entry.ts --shadow --underlying ETH`
 - env overrides: `TRADER_DURATION_SEC=3600`, `TRADER_CLIP_USD=5`,
