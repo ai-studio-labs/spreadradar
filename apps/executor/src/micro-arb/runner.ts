@@ -46,8 +46,9 @@ import { loadAutoLadderFile } from './ladder-build.js'
  * Polymarket US's NON-EXECUTING `/v1/order/preview`.
  *
  * Pick pairs with `--event <eventKey>` (repeatable, or comma-separated) and/or
- * `--ladder <YYYY-MM-DD>` (every active strike of that day's BTC ladder). One process,
- * two sockets, one shared set of limits — see `session.ts` for the rules.
+ * `--ladder <YYYY-MM-DD>` (every active strike of that day's BTC ladder; add
+ * `--underlying ETH` for ETH). One process, two sockets, one shared set of limits —
+ * see `session.ts` for the rules.
  *
  * Both price feeds are kept up by `feed-supervisor.ts`: after a drop, and after a connection
  * attempt that fails outright (it used to give up for good after one). While either feed is down
@@ -82,6 +83,7 @@ const REPO_ROOT = path.resolve(HERE, '../../../..')
 interface RunnerArgs {
   eventKeys: string[]
   ladderDate?: string
+  underlying?: 'BTC' | 'ETH'
   durationSec: number
   clipUsd: number
   priceProtectionCents: number
@@ -118,6 +120,9 @@ function parseArgs(argv: string[]): RunnerArgs {
       i++
     } else if (flag === '--ladder' && val) {
       args.ladderDate = val
+      i++
+    } else if (flag === '--underlying' && (val === 'BTC' || val === 'ETH')) {
+      args.underlying = val
       i++
     } else if (flag === '--duration' && val) {
       args.durationSec = Number(val)
@@ -243,7 +248,7 @@ async function main(): Promise<void> {
     }
   }
   entries ??= selectSessionPairs(
-    { eventKeys: args.eventKeys, ladderDate: args.ladderDate },
+    { eventKeys: args.eventKeys, ladderDate: args.ladderDate, underlying: args.underlying },
     { live: args.live, now: new Date() },
   )
 

@@ -50,6 +50,14 @@ describe('buildRunnerArgv', () => {
     expect(argv).toContain('--ladder')
   })
 
+  it('pins ETH through runner selection', () => {
+    const argv = buildRunnerArgv({ mode: 'shadow', underlying: 'ETH', ladderDate: '2027-01-01', clipUsd: 5, durationSec: 3600, maxAttempts: 1 })
+    expect(argv).toEqual(
+      expect.arrayContaining(['--ladder', '2027-01-01', '--underlying', 'ETH']),
+    )
+    expect(argv).not.toContain('--live')
+  })
+
   it('v1.00b: explicit events replace the ladder selection and repeat', () => {
     const argv = buildRunnerArgv({
       mode: 'shadow',

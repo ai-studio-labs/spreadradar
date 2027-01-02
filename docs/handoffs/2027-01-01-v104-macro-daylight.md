@@ -63,8 +63,8 @@ receipts land under `runs/<date>/<ms>/micro-arb-shadow-*.jsonl` (streamPrefix `m
   measured on the Dec 30 PHI-PHX shadow.
 - **BTC fleet**: unchanged, still the proof lane (operator decision 2027-01-01: keep, demote; revisit
   only on multi-universe receipts).
-- **ETH port**: still blocked — Kalshi KXETHD strikes ~$980–1,000 vs spot $1,609 (~38% mis-banded).
-  Re-probe daily; port when strikes center on the index.
+- **ETH port**: banding healed in the 2027-01-01 re-probe; hourly port + local shadow now pass.
+  See `2027-01-01-census-v2-eth-hourly.md`. Cloud shadow remains the next gate.
 - **Telegram heartbeat ping** — SHIPPED 2027-01-01 in v1.04b (`dd14ffe`): new `heartbeat` kind fires once daily at the macro task's 06:07 PT boot (explicit-selection tasks only — no stack/env change).
 
 ## Tomorrow's runbook (2027-01-02)

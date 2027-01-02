@@ -109,6 +109,35 @@ function hourlyFixtures(dateIso: string, hour: number, spot: number) {
   return { n, kalshi, pm }
 }
 
+function ethHourlyFixtures(dateIso: string, hour: number, spot: number) {
+  const n = hourlyNaming(dateIso, hour, 'ETH')
+  const kalshi = new Map<string, Record<string, unknown>>()
+  const pm: Array<Record<string, unknown>> = []
+  for (const strike of hourlyBand(spot, 'ETH')) {
+    kalshi.set(`KXETHD-${n.kalshiSuffix}-T${strike - 0.01}`, {
+      ticker: `KXETHD-${n.kalshiSuffix}-T${strike - 0.01}`,
+      status: 'active',
+      close_time: n.closeTime,
+      rules_primary:
+        `If the simple average of the sixty seconds of CF Benchmarks' Ethereum Real-Time Index (ERTI) ` +
+        `before ${n.hour12} ${n.ampm} EST is above ${strike - 0.01} at ${n.hour12} ${n.ampm} EST on ${n.dateLabel}, ` +
+        `then the market resolves to Yes.`,
+      rules_secondary: 'Resolves per the 60 RTI prices published in the final minute before settlement.',
+    })
+    pm.push({
+      slug: `cpceth-${n.pmUsEventSlug}-${strike}`,
+      outcomes: ['Yes', 'No'],
+      active: true,
+      closed: false,
+      description:
+        `Resolves Yes if the simple average of the 60 ETHUSD_RTI prices in the last minute is at or above ` +
+        `$${strike.toLocaleString('en-US')} at ${n.hourLabel} on ${n.dateLabel}.`,
+      orderPriceMinTickSize: 0.01,
+    })
+  }
+  return { n, kalshi, pm }
+}
+
 /** Full-pass fake fetch for the daily ladder at a spot (and optionally stateless hourly fixtures). */
 function fullPassFetch(spot: number, hours: number[] = []): { fetch: LadderVenueFetch; kalshi: Map<string, Record<string, unknown>> } {
   const kalshi = new Map<string, Record<string, unknown>>()
@@ -166,6 +195,14 @@ describe('bands and naming', () => {
       closeTime: '2026-12-26T22:00:00Z',
       dateLabel: 'Dec 26, 2026',
     })
+  })
+
+  it('ETH uses a ±$20 nine-strike band and the cpceth hourly identity', () => {
+    const strikes = hourlyBand(1563, 'ETH')
+    expect(strikes).toEqual([1545, 1550, 1555, 1560, 1565, 1570, 1575, 1580, 1585])
+    const n = hourlyNaming('2027-01-01', 18, 'ETH')
+    expect(n.pmUsEventSlug).toBe('eth-above-hr-2027-01-01-2300z')
+    expect(n.kalshiSuffix).toBe('27JAN0118')
   })
 
   it('hourlyNaming rolls the UTC date past midnight and labels 12-hour clock', () => {
@@ -321,6 +358,36 @@ describe('buildHourlyLadder', () => {
     expect(entry.kalshiTicker).toBe('KXBTCD-26DEC2616-T49999.99')
     expect(entry.polymarketUsSlug).toBe('cpc-btc-above-hr-2026-12-26-2100z-50000')
     expect(entry.closeTime).toBe('2026-12-26T21:00:00Z')
+  })
+})
+
+describe('ETH hourly ladders', () => {
+  it('audits ERTI/ETHUSD_RTI wording and anchors one nine-pair shadow window', async () => {
+    const h = ethHourlyFixtures(DATE, 18, 1563)
+    const fetch: LadderVenueFetch = {
+      spotUsd: async (underlying) => underlying === 'ETH' ? 1563 : SPOT,
+      kalshiMarket: async (t) => h.kalshi.get(t) ?? null,
+      pmUsEventMarkets: async () => h.pm,
+    }
+    const built = await buildHourlyLadder(DATE, 18, 1563, fetch, new Date('2026-12-26T22:30:00Z'), 'ETH')
+    expect(built.failures).toEqual([])
+    expect(built.entries).toHaveLength(9)
+    expect(built.entries[0]!.kalshiTicker).toBe('KXETHD-26DEC2618-T1544.99')
+    expect(built.entries[0]!.polymarketUsSlug).toBe('cpceth-eth-above-hr-2026-12-26-2300z-1545')
+
+    const result = await autoBuildWindowLadder({
+      underlying: 'ETH',
+      now: new Date('2026-12-26T14:30:00-08:00'),
+      ladderDate: DATE,
+      hours: [18],
+      fetch,
+      probeRounds: 1,
+      sleep: () => Promise.resolve(),
+    })
+    expect(result.ok).toBe(true)
+    expect(result.entries).toHaveLength(9)
+    expect(result.receipt).toMatchObject({ underlying: 'ETH', anchor: 'hourly-1x' })
+    expect(result.receipt.rounds.every((r) => r.kind === 'hourly-18')).toBe(true)
   })
 })
 

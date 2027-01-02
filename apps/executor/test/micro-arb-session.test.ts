@@ -616,6 +616,18 @@ describe('selectSessionPairs', () => {
     )
   })
 
+  it('selects only the requested underlying', () => {
+    const ethPair = { ...pairA, eventKey: pairA.eventKey.replace('CRYPTO-BTC-', 'CRYPTO-ETH-') }
+    const picked = selectSessionPairs(
+      { ladderDate: LADDER_DATE, underlying: 'ETH' },
+      { live: false, now: beforeSettlement, pairs: [pairA, ethPair] },
+    )
+    expect(picked).toEqual([ethPair])
+    expect(() => selectSessionPairs({ ladderDate: LADDER_DATE }, { live: false, now: beforeSettlement, pairs: [ethPair] })).toThrow(/No active BTC/)
+    expect(() => selectSessionPairs({ ladderDate: LADDER_DATE, underlying: 'ETH' }, { live: true, now: beforeSettlement, pairs: [ethPair] })).toThrow(/TRADER_ALLOW_ETH_LIVE=1/)
+    expect(selectSessionPairs({ ladderDate: LADDER_DATE, underlying: 'ETH' }, { live: true, now: beforeSettlement, pairs: [ethPair], allowEthLive: true })).toEqual([ethPair])
+  })
+
   it('keeps explicit keys in order, splitting comma lists and dropping repeats', () => {
     const picked = selectSessionPairs(
       { eventKeys: [`${pairB.eventKey}, ${pairA.eventKey}`, pairB.eventKey] },

@@ -261,6 +261,29 @@ describe('isLiveGameWindow', () => {
   })
 })
 
+describe('buildEthHourlyUsPairs', () => {
+  it('builds self-retiring ETH pairs with the cpceth prefix and audited boundary mapping', async () => {
+    const { buildEthHourlyUsPairs } = await import('../src/matching.js')
+    const pair = buildEthHourlyUsPairs({
+      dateIso: '2027-01-01',
+      kalshiEventSuffix: '27JAN0118',
+      pmUsEventSlug: 'eth-above-hr-2027-01-01-2300z',
+      closeTime: '2027-01-01T23:00:00Z',
+      hourLabel: '6:00 PM EST',
+      dateLabel: 'Jan 1, 2027',
+      auditedAt: '2027-01-01T22:55:00Z',
+      auditor: 'executor-session',
+      aboveStrikes: [1560],
+    })[0]
+    expect(pair.eventKey).toBe('CRYPTO-ETH-ABOVE-HR18-1560-01-01-K-US')
+    expect(pair.kalshiTicker).toBe('KXETHD-27JAN0118-T1559.99')
+    expect(pair.polymarketUsSlug).toBe('cpceth-eth-above-hr-2027-01-01-2300z-1560')
+    expect(pair.expiresAt).toBe('2027-01-01T23:00:00Z')
+    expect(pair.resolutionSource).toContain('ETHUSD_RTI')
+    expect(pair.resolutionAudit.notes).toContain('above 1559.99')
+  })
+})
+
 describe('buildBtcHourlyUsPairs', () => {
   it('builds ABOVE-only hourly pairs with UTC slug rollover and per-ladder self-retiry', async () => {
     const { buildBtcHourlyUsPairs } = await import('../src/matching.js')

@@ -50,6 +50,22 @@ describe('PolymarketUsClient host routing & auth', () => {
     expect(events.at(-1)?.slug).toBe('nba-lal-min-2026-12-16')
   })
 
+  it('batches BBO reads in input order and isolates missing markets', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/missing/')) return new Response('not found', { status: 404 })
+        const slug = decodeURIComponent(url.split('/markets/')[1]!.split('/bbo')[0]!)
+        return new Response(JSON.stringify({ marketData: { marketSlug: slug, sharesTraded: '12', bidShares: '3', askShares: '4' } }), { status: 200 })
+      }),
+    )
+    const results = await new PolymarketUsClient().getMarketBbos(['one', 'missing', 'three'], 2)
+    expect(results.map((r) => r.slug)).toEqual(['one', 'missing', 'three'])
+    expect(results[0]!.bbo).toMatchObject({ marketSlug: 'one', sharesTraded: '12', bidShares: '3' })
+    expect(results[1]!.error).toMatch(/404/)
+    expect(results[2]!.bbo?.marketSlug).toBe('three')
+  })
+
   it('routes authenticated /book to api.polymarket.us with X-PM-* headers, and keyless to gateway', async () => {
     const authedCalls = mockFetchJson({ marketData: { marketSlug: 'aec-nba-sa-cle-2026-12-15', bids: [], offers: [] } })
     await new PolymarketUsClient({ credentials: CREDS }).getMarketBook('aec-nba-sa-cle-2026-12-15')

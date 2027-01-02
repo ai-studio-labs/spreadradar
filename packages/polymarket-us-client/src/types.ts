@@ -50,6 +50,8 @@ export interface PmUsBbo {
   bestAsk?: PmUsMoney | null
   bidDepth?: number
   askDepth?: number
+  bidShares?: string
+  askShares?: string
   longQuote?: PmUsMoney | null
   shortQuote?: PmUsMoney | null
   state?: string

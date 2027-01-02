@@ -1,4 +1,9 @@
-# ETH Ladder Port — BLOCKED on a Kalshi venue defect (2026-12-31)
+# ETH Ladder Port — banding healed; hourly port locally verified (updated 2027-01-01)
+
+**Current status:** the 2026-12-31 blocker below is historical. Live banding healed on 2027-01-01;
+the hourly port and a local end-to-end shadow passed. See `2027-01-01-census-v2-eth-hourly.md`.
+
+# Historical record — BLOCKED on a Kalshi venue defect (2026-12-31)
 
 **Build window outcome:** the port is NOT proceeding — the port's first gate (live instrument
 verification, doctrine: verify primary sources) caught a venue-side defect that makes Kalshi's

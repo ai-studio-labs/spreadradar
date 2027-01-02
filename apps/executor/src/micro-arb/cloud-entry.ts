@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import type { CuratedUsPairEntry } from '@spreadradar/domain'
 import { localDateIso, ladderKeyOf, selectSessionPairs } from './session.js'
-import { autoBuildWindowLadder, fetchDayRealizedPnl, mergeAutoLadderEntries } from './ladder-build.js'
+import { autoBuildWindowLadder, fetchDayRealizedPnl, mergeAutoLadderEntries, type LadderUnderlying } from './ladder-build.js'
 import { claimLadders, heldLadderKeys, newRunId, s3ClaimStore } from './claims.js'
 
 /**
@@ -48,6 +48,7 @@ const DEFAULT_MIN_LADDER_PAIRS = 25
 export interface CloudRunConfig {
   mode: 'live' | 'shadow'
   ladderDate: string
+  underlying?: LadderUnderlying
   clipUsd: number
   durationSec: number
   maxAttempts: number
@@ -67,6 +68,7 @@ export function buildRunnerArgv(cfg: CloudRunConfig): string[] {
       : ['--ladder', cfg.ladderDate]
   const argv = [
     ...selection,
+    ...(cfg.underlying ? ['--underlying', cfg.underlying] : []),
     '--duration',
     String(cfg.durationSec),
     '--clip',
@@ -93,8 +95,9 @@ export function assertLadderLoaded(
   ladderDate: string,
   now: Date = new Date(),
   pairs?: CuratedUsPairEntry[],
+  underlying: LadderUnderlying = 'BTC',
 ): number {
-  const entries = selectSessionPairs({ ladderDate }, { live: true, now, pairs })
+  const entries = selectSessionPairs({ ladderDate, underlying }, { live: true, now, pairs })
   const min = Number(process.env.TRADER_MIN_LADDER_PAIRS ?? DEFAULT_MIN_LADDER_PAIRS)
   if (entries.length < min) {
     throw new Error(
@@ -161,10 +164,17 @@ async function main(): Promise<void> {
       i++
     }
   }
+  const underlyingFlag = rest.indexOf('--underlying')
+  const underlyingArg = underlyingFlag >= 0 ? rest[underlyingFlag + 1] : undefined
+  if (underlyingFlag >= 0 && underlyingArg !== 'BTC' && underlyingArg !== 'ETH') {
+    throw new Error(`--underlying expects BTC or ETH, got '${underlyingArg ?? ''}'`)
+  }
+  const underlying: LadderUnderlying = underlyingArg === 'ETH' ? 'ETH' : 'BTC'
   const explicitSelection = events.length > 0
   const cfg: CloudRunConfig = {
     mode,
     ladderDate: todayLadderDate(),
+    underlying,
     clipUsd: Number(process.env.TRADER_CLIP_USD ?? 5),
     durationSec: Number(process.env.TRADER_DURATION_SEC ?? 4500),
     maxAttempts: Number(process.env.TRADER_MAX_ATTEMPTS ?? 1),
@@ -179,9 +189,9 @@ async function main(): Promise<void> {
   let staticStrikes = 0
   let tripwireErr: Error | undefined
   const autoLadderEnabled = !explicitSelection && (process.env.TRADER_AUTO_LADDER ?? '1') !== '0'
-  if (!explicitSelection) {
+  if (!explicitSelection && underlying === 'BTC') {
     try {
-      staticStrikes = assertLadderLoaded(cfg.ladderDate)
+      staticStrikes = assertLadderLoaded(cfg.ladderDate, new Date(), undefined, underlying)
     } catch (err) {
       tripwireErr = err instanceof Error ? err : new Error(String(err))
     }
@@ -190,6 +200,7 @@ async function main(): Promise<void> {
   if (autoLadderEnabled) {
     try {
       const built = await autoBuildWindowLadder({
+        underlying,
         // Continuous mode: an hourly task may anchor on ONE real hourly (its window is the ladder).
         allowSingleHourly: process.env.TRADER_ALLOW_SINGLE_HOURLY === '1',
         log: (line) => console.log(`CLOUD ENTRY: auto-ladder ${line}`),
@@ -197,11 +208,11 @@ async function main(): Promise<void> {
       if (built.ok) {
         const staticEntries =
           staticStrikes > 0
-            ? selectSessionPairs({ ladderDate: cfg.ladderDate }, { live: mode === 'live', now: new Date() })
+            ? selectSessionPairs({ ladderDate: cfg.ladderDate, underlying }, { live: mode === 'live', now: new Date() })
             : []
         const merged = mergeAutoLadderEntries(staticEntries, built.entries)
         await mkdir(LOG_DIR, { recursive: true })
-        const file = path.join(LOG_DIR, `auto-ladder-${cfg.ladderDate}.json`)
+        const file = path.join(LOG_DIR, `auto-ladder-${underlying.toLowerCase()}-${cfg.ladderDate}.json`)
         await writeFile(
           file,
           JSON.stringify(
@@ -224,7 +235,7 @@ async function main(): Promise<void> {
         // A refusal is receipt-worthy: persist the failed audit (rounds, pass/fail per ladder) so
         // the runs bucket holds it even though no runner ever starts.
         await mkdir(LOG_DIR, { recursive: true })
-        const file = path.join(LOG_DIR, `auto-ladder-${cfg.ladderDate}.json`)
+        const file = path.join(LOG_DIR, `auto-ladder-${underlying.toLowerCase()}-${cfg.ladderDate}.json`)
         await writeFile(
           file,
           JSON.stringify(
@@ -265,7 +276,9 @@ async function main(): Promise<void> {
       `CLOUD ENTRY: ${mode} run, ladder ${cfg.ladderDate} — ` +
         (staticStrikes > 0
           ? `${staticStrikes} curated strike(s) tripwire-passed${autoFile ? ' + auto-ladder file (hourlies topped up)' : ''}`
-          : `static tripwire FAILED (${tripwireErr?.message}) — running on the auto-ladder file`) +
+          : underlying === 'ETH'
+            ? 'ETH auto-ladder — running on the auto-ladder file'
+            : `static tripwire FAILED (${tripwireErr?.message}) — running on the auto-ladder file`) +
         '.',
     )
   }

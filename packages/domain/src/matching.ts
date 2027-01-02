@@ -2592,6 +2592,45 @@ export function buildBtcHourlyUsPairs(spec: BtcHourlyLadderSpec): CuratedUsPairE
   })
 }
 
+const PM_US_ETH_HOURLY_AUDIT_NOTES =
+  'Settlement rules read verbatim on BOTH venues (2027-01-01 live 6pm ET ladder): identical CF Benchmarks Ether-Dollar ' +
+  'Real-Time Index (Kalshi ERTI = PM US ETHUSD_RTI), 60 prices in the final minute, simple average rounded to 2 decimals. ' +
+  'Kalshi above X−0.01 ⟺ PM US at-or-above X, exactly equal settles Yes. PM US strikes step $5 and use the cpceth- prefix.'
+
+export type EthHourlyLadderSpec = BtcHourlyLadderSpec
+
+export function buildEthHourlyUsPairs(spec: EthHourlyLadderSpec): CuratedUsPairEntry[] {
+  const shortDate = spec.dateIso.slice(5)
+  const estHour = Number(spec.kalshiEventSuffix.slice(7))
+  const active = spec.active ?? true
+  const retireNote = active ? '' : ` RETIRED: ${spec.retireReason ?? 'settled'}.`
+  return spec.aboveStrikes.map((strike): CuratedUsPairEntry => {
+    const kTicker = `KXETHD-${spec.kalshiEventSuffix}-T${(Math.round(strike * 100) - 1) / 100}`
+    const pSlug = `cpceth-${spec.pmUsEventSlug}-${strike}`
+    return {
+      legVenue: 'kalshi',
+      kalshiSide: 'YES',
+      polymarketUsLeague: 'crypto',
+      polymarketUsYesLabel: 'Yes',
+      eventKey: `CRYPTO-ETH-ABOVE-HR${estHour}-${strike}-${shortDate}-K-US`,
+      kalshiTicker: kTicker,
+      polymarketUsSlug: pSlug,
+      polymarketUsEventSlug: spec.pmUsEventSlug,
+      closeTime: spec.closeTime,
+      expiresAt: spec.closeTime,
+      active,
+      resolutionSource: `CF Benchmarks ETHUSD_RTI 60s simple average before ${spec.hourLabel} on ${spec.dateLabel} (>= $${strike.toLocaleString('en-US')})`,
+      resolutionAudit: {
+        audited: true,
+        auditor: spec.auditor,
+        auditedAt: spec.auditedAt,
+        notes: `${PM_US_ETH_HOURLY_AUDIT_NOTES} Kalshi ${kTicker} ("above ${strike - 0.01}") ⟺ PM US ${pSlug} ("at or above $${strike.toLocaleString('en-US')}"), ${spec.hourLabel} settlement.`,
+      },
+      notes: `Non-sports hourly ETH ${spec.hourLabel} >=$${strike.toLocaleString('en-US')} pair (settles ${spec.closeTime}).${retireNote}`,
+    }
+  })
+}
+
 export const CURATED_US_PAIRS: CuratedUsPairEntry[] = [
   {
     eventKey: 'NFL-PIT-JAC-2026-12-14-K-US',

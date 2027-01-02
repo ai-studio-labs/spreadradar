@@ -48,6 +48,7 @@ export const MICRO_ARB_SPORTS_LEAGUES: readonly string[] = ['nfl', 'nba', 'nhl']
  * YES-side Kalshi leg, clip/attempt/loss caps) still applies unchanged.
  */
 export const MICRO_ARB_ALLOW_SPORTS_LIVE = process.env.TRADER_ALLOW_SPORTS_LIVE === '1'
+export const MICRO_ARB_ALLOW_ETH_LIVE = process.env.TRADER_ALLOW_ETH_LIVE === '1'
 
 /** A Kalshi top older than this against the tick that triggered the check is not traded on. */
 const KALSHI_MAX_LAG_MS = 2_000
@@ -61,8 +62,9 @@ function round2(value: number): number {
 export interface MicroArbPairSelection {
   /** Event keys in the order given; a value may hold several comma-separated keys. */
   eventKeys?: string[]
-  /** Settlement date (YYYY-MM-DD) of a daily BTC ladder: every active strike that settles that day. */
+  /** Settlement date (YYYY-MM-DD) of a crypto ladder: every active strike that settles that day. */
   ladderDate?: string
+  underlying?: 'BTC' | 'ETH'
 }
 
 /** When a pair stops being tradable: its `expiresAt` where it has one (daily ladder), else one live window. */
@@ -77,7 +79,7 @@ export function microArbPairClosesAt(entry: CuratedUsPairEntry): string {
  */
 export function selectSessionPairs(
   selection: MicroArbPairSelection,
-  options: { live: boolean; now?: Date; pairs?: CuratedUsPairEntry[]; allowSportsLive?: boolean },
+  options: { live: boolean; now?: Date; pairs?: CuratedUsPairEntry[]; allowSportsLive?: boolean; allowEthLive?: boolean },
 ): CuratedUsPairEntry[] {
   const now = options.now ?? new Date()
   const all = options.pairs ?? CURATED_US_PAIRS
@@ -93,12 +95,13 @@ export function selectSessionPairs(
       throw new Error(`--ladder expects YYYY-MM-DD, got '${selection.ladderDate}'`)
     }
     const suffix = `-${selection.ladderDate.slice(5)}-K-US`
+    const underlying = selection.underlying ?? 'BTC'
     for (const entry of all) {
-      if (entry.active && entry.eventKey.startsWith('CRYPTO-BTC-') && entry.eventKey.endsWith(suffix)) {
+      if (entry.active && entry.eventKey.startsWith(`CRYPTO-${underlying}-`) && entry.eventKey.endsWith(suffix)) {
         push(entry.eventKey)
       }
     }
-    if (keys.length === 0) throw new Error(`No active BTC ladder pairs settle on ${selection.ladderDate}`)
+    if (keys.length === 0) throw new Error(`No active ${underlying} ladder pairs settle on ${selection.ladderDate}`)
   }
   if (keys.length === 0) throw new Error('Give --event <eventKey> (repeatable) and/or --ladder <YYYY-MM-DD>')
 
@@ -114,6 +117,10 @@ export function selectSessionPairs(
         `Live sports pair '${eventKey}' requires TRADER_ALLOW_SPORTS_LIVE=1 — the 2026-12-20 non-sports-only ` +
           'constraint was lifted by operator decision 2026-12-29, but each sports window must arm explicitly.',
       )
+    }
+    const ethLiveArmed = options.allowEthLive ?? MICRO_ARB_ALLOW_ETH_LIVE
+    if (options.live && entry.eventKey.startsWith('CRYPTO-ETH-') && !ethLiveArmed) {
+      throw new Error(`Live ETH pair '${eventKey}' requires TRADER_ALLOW_ETH_LIVE=1 after the cloud-shadow gate`)
     }
     const closesAt = microArbPairClosesAt(entry)
     if (now.getTime() >= Date.parse(closesAt)) {

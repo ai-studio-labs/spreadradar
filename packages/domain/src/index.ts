@@ -26,6 +26,7 @@ export {
   assertArbitrable,
   buildBtcDailyUsPairs,
   buildBtcHourlyUsPairs,
+  buildEthHourlyUsPairs,
   CURATED_PAIRS,
   CURATED_US_PAIRS,
   isLiveGameWindow,
@@ -42,9 +43,11 @@ export {
 } from './matching.js'
 export {
   FAMILY_PATTERNS,
+  expectedCryptoPmSlug,
   kalshiSeriesOf,
   matchFamily,
   tierCandidate,
+  universeMarketsMatch,
   titleTokens,
   titlesMatch,
 } from './arb-universe.js'
@@ -52,6 +55,7 @@ export type { UniverseCandidate } from './arb-universe.js'
 export type {
   BtcDailyLadderSpec,
   BtcHourlyLadderSpec,
+  EthHourlyLadderSpec,
   CandidateMeta,
   CuratedPairEntry,
   CuratedUsPairEntry,

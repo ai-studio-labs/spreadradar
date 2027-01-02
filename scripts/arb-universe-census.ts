@@ -3,7 +3,8 @@
  * universe in advance"). Read-only. Pulls open Kalshi markets (keyless, cursor-paged, capped at
  * 40k) and open PM US events (signed /v1/events), flattens PM events → their MARKETS (BTC strikes
  * live in market slugs, not event titles), matches the intersection (family patterns + short-side
- * title containment), tiers on the weaker side's reported volume, and writes
+ * title containment), enriches every match with bounded-batch PM BBO reads, tiers on the weaker
+ * side's lifetime contract count ($1 payout-notional proxy), and writes
  * docs/universe/arb-universe-<PT date>.{json,md}.
  *
  * Census ≠ audit: tier S means "liquid both sides — worth a resolution audit", never
@@ -19,7 +20,7 @@ import {
   matchFamily,
   tierCandidate,
   titleTokens,
-  titlesMatch,
+  universeMarketsMatch,
   type UniverseCandidate,
 } from '@spreadradar/domain'
 import { PolymarketUsClient, pmUsCredentialsFromEnv } from '@spreadradar/polymarket-us-client'
@@ -155,8 +156,8 @@ async function main(): Promise<void> {
   const claimedPm = new Set<number>()
   for (const k of kMarkets) {
     const series = kalshiSeriesOf(k.ticker)
-    const kv = num(k.volume_fp) / 1e6
-    const koi = num(k.open_interest_fp) / 1e6
+    const kv = num(k.volume_fp)
+    const koi = num(k.open_interest_fp)
     let pmIds: number[] = []
     let method: UniverseCandidate['method'] = 'title'
     const famPre = ['KXBTCD', 'KXETHD', 'KXFEDDECISION', 'KXFED'].find((pre) => series.startsWith(pre))
@@ -171,12 +172,9 @@ async function main(): Promise<void> {
         if (t.length < 4) continue
         for (const i of pmIndex.get(t) ?? []) hits.set(i, (hits.get(i) ?? 0) + 1)
       }
-      pmIds = [...hits.entries()]
-        .filter(([i]) => titlesMatch(k.title, pmItems[i].title))
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 1)
-        .map(([i]) => i)
+      pmIds = [...hits.entries()].sort((a, b) => b[1] - a[1]).map(([i]) => i)
     }
+    pmIds = pmIds.filter((i) => universeMarketsMatch(k.ticker, k.title, pmItems[i]!.slug, pmItems[i]!.title))
     for (const i of pmIds) {
       if (claimedPm.has(i)) continue
       const item = pmItems[i]
@@ -200,11 +198,34 @@ async function main(): Promise<void> {
     }
   }
 
+  console.log(`census: enriching ${candidates.length} matched markets with PM US BBO…`)
+  const bboResults = await pm.getMarketBbos(candidates.map((c) => c.pmSlug))
+  const bboBySlug = new Map(bboResults.map((r) => [r.slug, r]))
+  let pmBboFailed = 0
+  for (const c of candidates) {
+    const result = bboBySlug.get(c.pmSlug)
+    const bbo = result?.bbo
+    if (!bbo) {
+      pmBboFailed += 1
+      continue
+    }
+    c.pmSharesTraded = Math.round(num(bbo.sharesTraded))
+    c.pmOpenInterest = Math.round(num(bbo.openInterest))
+    c.pmBidDepth = bbo.bidDepth
+    c.pmAskDepth = bbo.askDepth
+    c.pmBidShares = num(bbo.bidShares)
+    c.pmAskShares = num(bbo.askShares)
+    c.pmBestBid = num(bbo.bestBid?.value)
+    c.pmBestAsk = num(bbo.bestAsk?.value)
+    c.pmBboState = bbo.state
+  }
+  const pmBboEnriched = candidates.length - pmBboFailed
+  console.log(`census: PM BBO enriched=${pmBboEnriched} failed=${pmBboFailed}`)
+
   const byTier: Record<'S' | 'A' | 'B' | 'C', UniverseCandidate[]> = { S: [], A: [], B: [], C: [] }
-  // PM US /v1/events does not report per-market volume → provisional tiers on the Kalshi side
-  // alone until v2 enriches PM liquidity via the batch BBO endpoint (bidDepth/askDepth/sharesTraded).
-  for (const c of candidates) byTier[tierCandidate({ kalshiVolume: c.kalshiVolume, pmVolume: c.kalshiVolume })].push(c)
-  for (const t of ['S', 'A', 'B', 'C'] as const) byTier[t].sort((a, b) => Math.min(b.kalshiVolume, b.pmVolume) - Math.min(a.kalshiVolume, a.pmVolume))
+  for (const c of candidates) byTier[tierCandidate(c)].push(c)
+  const tierVolume = (c: UniverseCandidate): number => Math.min(c.kalshiVolume, c.pmVolume > 0 ? c.pmVolume : (c.pmSharesTraded ?? 0))
+  for (const t of ['S', 'A', 'B', 'C'] as const) byTier[t].sort((a, b) => tierVolume(b) - tierVolume(a))
   const ptDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
   const dir = path.join(ROOT, 'docs', 'universe')
   mkdirSync(dir, { recursive: true })
@@ -214,7 +235,7 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
-        counts: { kalshiOpen: kMarkets.length, series: CENSUS_SERIES.length, pmOpenEvents: pmEvents.length, pmMarkets: pmItems.length, candidates: candidates.length },
+        counts: { kalshiOpen: kMarkets.length, series: CENSUS_SERIES.length, pmOpenEvents: pmEvents.length, pmMarkets: pmItems.length, candidates: candidates.length, pmBboEnriched, pmBboFailed },
         byTier: Object.fromEntries(Object.entries(byTier).map(([t, v]) => [t, v.length])),
         candidates,
       },
@@ -224,15 +245,17 @@ async function main(): Promise<void> {
   )
 
   const row = (c: UniverseCandidate) =>
-    `| ${c.category} | ${c.kalshiTicker} | ${c.pmSlug} | ${c.kalshiVolume} | ${c.pmVolume} | ${c.alreadyAudited ? '✓' : ''} |`
+    `| ${c.category} | ${c.kalshiTicker} | ${c.pmSlug} | ${c.kalshiVolume} | ${c.pmSharesTraded ?? '—'} | ${c.pmBidShares ?? '—'}/${c.pmAskShares ?? '—'} | ${c.pmBidDepth ?? '—'}/${c.pmAskDepth ?? '—'} | ${c.alreadyAudited ? '✓' : ''} |`
   const section = (title: string, list: UniverseCandidate[], cap: number) =>
-    [`## ${title} (${list.length})`, '', '| Category | Kalshi | PM slug | K vol | PM vol | Audited |', '|---|---|---|---|---|---|', ...list.slice(0, cap).map(row), '']
+    [`## ${title} (${list.length})`, '', '| Category | Kalshi | PM slug | K contracts | PM contracts | PM bid/ask shares | PM bid/ask levels | Audited |', '|---|---|---|---:|---:|---:|---:|---|', ...list.slice(0, cap).map(row), '']
   const md = [
     `# Arb universe census — ${ptDate}`,
     '',
     `Kalshi open markets: **${kMarkets.length}** across ${CENSUS_SERIES.length} targeted series · PM US open events: **${pmEvents.length}** → markets: **${pmItems.length}** · matched candidates: **${candidates.length}**`,
     '',
-    `Tiers — PROVISIONAL on Kalshi-side volume (PM list endpoint reports none; v2 enriches via batch BBO) — S=${byTier.S.length} (≥$50k) · A=${byTier.A.length} (≥$10k) · B=${byTier.B.length} (≥$1k) · C=${byTier.C.length} (listed-only/thin)`,
+    `PM BBO enrichment: **${pmBboEnriched}** succeeded · **${pmBboFailed}** failed. PM list endpoints report no executed dollar volume, so tiers use lifetime contracts traded as a **$1 payout-notional proxy**, with current top-of-book shares/levels shown separately.`,
+    '',
+    `Tiers on the weaker side — S=${byTier.S.length} (≥50k contracts) · A=${byTier.A.length} (≥10k) · B=${byTier.B.length} (≥1k) · C=${byTier.C.length} (listed-only/thin)`,
     '',
     ...section('Tier S', byTier.S, 80),
     ...section('Tier A', byTier.A, 60),

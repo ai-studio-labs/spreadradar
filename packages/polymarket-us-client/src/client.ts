@@ -138,6 +138,27 @@ export class PolymarketUsClient {
     return response.marketData
   }
 
+  async getMarketBbos(
+    slugs: string[],
+    concurrency = 8,
+  ): Promise<Array<{ slug: string; bbo?: PmUsBbo; error?: string }>> {
+    const out: Array<{ slug: string; bbo?: PmUsBbo; error?: string }> = new Array(slugs.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (next < slugs.length) {
+        const index = next++
+        const slug = slugs[index]!
+        try {
+          out[index] = { slug, bbo: await this.getMarketBbo(slug) }
+        } catch (err) {
+          out[index] = { slug, error: err instanceof Error ? err.message : String(err) }
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, slugs.length)) }, worker))
+    return out
+  }
+
   async getMarketBook(slug: string): Promise<PmUsBook> {
     const response = await this.fetchJson<PmUsBookResponse>(
       'GET',
